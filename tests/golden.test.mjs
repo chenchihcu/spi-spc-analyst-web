@@ -100,11 +100,11 @@ async function applyImport(dom, expectedRows, cloud) {
     d.querySelector('#inRev').value = 'V1';
     d.querySelector('#inWorkOrder').value = 'WO-GOLDEN';
     d.querySelector('#inImpStencil').value = '120';
-    const body = w.eval(`(()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(part)},stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()`);
+    const body = (()=>{const sp={schema:"spi-part-spec/1",part:JSON.parse(JSON.stringify(part)),stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
     await cloud.upload({ kind: 'spec', part, makeDefault: true }, body);
   } else await seedPartSpec(w, d.querySelector('#inPart').value);
   d.querySelector('#btnApply').click();
-  for (let i = 0; i < 100 && (!w.eval('S.A') || w.eval('S.rows.length') !== expectedRows); i++) await tick(20);
+  for (let i = 0; i < 100 && (!w.SPI_MODULES.S.A || w.SPI_MODULES.S.rows.length !== expectedRows); i++) await tick(20);
 }
 
 async function openHistoricalFixture(dom, filename, expectedRows, autoApply = true) {
@@ -126,14 +126,14 @@ async function openHistoricalFixture(dom, filename, expectedRows, autoApply = tr
     tx.onerror = () => reject(tx.error);
   });
   await hook.openRecord(rec, { autoApply });
-  if (autoApply) for (let i = 0; i < 100 && w.eval('S.rows.length') !== expectedRows; i++) await tick(20);
+  if (autoApply) for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== expectedRows; i++) await tick(20);
   return rec;
 }
 
 async function applyHistoricalPreview(dom, expectedRows) {
   const w = dom.window;
   w.document.querySelector('#btnApply').click();
-  for (let i = 0; i < 100 && w.eval('S.rows.length') !== expectedRows; i++) await tick(20);
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== expectedRows; i++) await tick(20);
 }
 
 // 金標測試骨架 (M-04, TV-21)
@@ -142,13 +142,13 @@ test('[D-10] no_coords: 空間分布與問題地圖顯示不適用，無空間�
   await tick(60);
   await openHistoricalFixture(dom, 'normal_baseline.csv', 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.N, 10);
   const xv = A.xv.rows.find(x => x.k === '空間分布');
   assert.ok(xv, '應有空間分布項目');
   assert.equal(xv.st, 'na');
   assert.equal(xv.ev, '不適用（缺座標）');
-  const issues = JSON.parse(w.eval('JSON.stringify(detectIssues(S))'));
+  const issues = JSON.parse(JSON.stringify(w.SPI_MODULES.detectIssues(w.SPI_MODULES.S)));
   const spatialIssues = issues.filter(iss => iss.cat === '空間分布');
   assert.equal(spatialIssues.length, 0, '無座標時不得出現空間相關的問題卡');
   const d = dom.window.document;
@@ -184,12 +184,12 @@ test('[D-10] partial_spec: area 無規格時顯示無規格，不為 0 或 NaN',
   const d = dom.window.document;
   d.querySelector('[data-tab="capability"]').click();
   await tick(40);
-  w.eval("S.specs.area = { lsl: NaN, usl: NaN, tgt: NaN };");
+  (w.SPI_MODULES.S.specs.area = { lsl: NaN, usl: NaN, tgt: NaN });
   const sel = d.querySelector('#selMetric');
   sel.value = 'area';
   if (sel.onchange) sel.onchange({ target: sel });
   await tick(60);
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.hasSpec, false);
   assert.equal(A.cap.reason, '無規格');
   assert.ok(A.cap.cp === null || Number.isNaN(A.cap.cp));
@@ -203,7 +203,7 @@ test('[D-10] partial_spec: area 無規格時顯示無規格，不為 0 或 NaN',
   sel.value = 'volume';
   if (sel.onchange) sel.onchange({ target: sel });
   await tick(60);
-  const Av = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const Av = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(Av.hasSpec, true);
   assert.ok(Av.cap.cp !== null && !Number.isNaN(Av.cap.cp));
 });
@@ -227,14 +227,14 @@ test('[M-02] sigma_zero_constant: 能力與管制圖拒算並顯示原因', { sk
   await pick(dom, '#fileIn', 'sigma_zero.csv', Buffer.from(rows));
   await applyImport(dom, 10, cloud);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.overallSd, 0, '整體變異應為 0');
   assert.equal(A.cap.reason, '製程變異為零，Cp/Cpk 無法定義');
   assert.ok(A.xs.rejected, 'X̄ 圖應拒絕繪製零寬界限');
   assert.equal(A.xs.reason, '製程變異為零');
   assert.ok(A.xs.pts.every(p => p.ucl === null || Number.isNaN(p.ucl)), 'UCL 不得為數值');
   assert.ok(A.xs.pts.every(p => p.lcl === null || Number.isNaN(p.lcl)), 'LCL 不得為數值');
-  const issues = JSON.parse(w.eval('JSON.stringify(detectIssues(S))'));
+  const issues = JSON.parse(JSON.stringify(w.SPI_MODULES.detectIssues(w.SPI_MODULES.S)));
   assert.equal(issues.length, 0, 'TV-12: 全同值資料問題偵測不得產生誤報');
 });
 
@@ -246,7 +246,7 @@ test('[M-02] sample_lt_10: 樣本數不足 10 顯示原因不輸出數值', { sk
   await pick(dom, '#fileIn', 'normal_baseline.csv', csvBytes);
   await applyImport(dom, 10, cloud);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.N, 10);
   assert.ok(A.cap.groups.every(g => g.reason && g.reason.startsWith('樣本數不足（需 ≥10')));
   assert.ok(A.cap.groups.every(g => g.cp === null || Number.isNaN(g.cp)));
@@ -274,7 +274,7 @@ test('normal_baseline: 5 板 × 2 焊墊，Volume 敘述統計與座標 join 10/
   await applyImport(dom, 10, cloud);
 
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.N, 10, '樣本數應為 10');
   assert.equal(A.boards.length, 5, '板數應為 5');
   assert.ok(Math.abs(A.gMean - 100.1) < 1e-6, `平均應為 100.1，實測 ${A.gMean}`);
@@ -311,7 +311,7 @@ test('[D-42] refdes_suffix_strip_join: 通用位號保留 _N 後綴且列出未�
   dom.window.confirm = () => true;
   await applyImport(dom, 10, cloud);
   const w = dom.window;
-  const rows = JSON.parse(w.eval('JSON.stringify(S.rows)'));
+  const rows = JSON.parse(JSON.stringify(w.SPI_MODULES.S.rows));
   assert.equal(rows.length, 10);
   assert.ok(rows.every(r => r.comp.endsWith('_1') && r.componentX == null && r.componentY == null), '通用格式不得剝除 _N 來借用座標');
   assert.deepEqual([...w.SPI_MODULES.curRun().info.src.unmatchedRefs], ['R1_1', 'R2_1']);
@@ -334,7 +334,7 @@ test('[D-25] partial_coord_match: 同板同位號同焊墊重測即使封裝不�
   await applyImport(dom, 12, cloud);
   const w = dom.window;
   assert.match(d.querySelector('#recNote').textContent, /量測點重複/);
-  assert.equal(w.eval('S.rows.length'), 2900, '重複點不得建立正式回合');
+  assert.equal(w.SPI_MODULES.S.rows.length, 2900, '重複點不得建立正式回合');
   const list = await cloud.fetch('/api/records?kind=spi');
   assert.equal((await list.json()).records.length, 0, '重複點不得保存正式量測');
 });
@@ -351,7 +351,7 @@ test('[D-43] panel_id_instead_of_board: PanelId 自動對應為板號', { skip: 
 
   await applyHistoricalPreview(dom, 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.boards.length, 5, '板數應為 5');
   assert.equal(A.N, 10, '筆數應為 10');
   assert.ok(Math.abs(A.gMean - 100.1) < 1e-6);
@@ -371,7 +371,7 @@ test('[D-43] time_only_measurements: 純時間序推定板號', { skip: !JSDOM &
 
   await applyHistoricalPreview(dom, 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.boards.length, 5, '推定板數應為 5');
   assert.equal(A.N, 10, '筆數應為 10');
   assert.ok(Math.abs(A.gMean - 100.1) < 1e-6);
@@ -389,7 +389,7 @@ test('[D-43] timestamp_alias_measurements: Timestamp 欄位別名', { skip: !JSD
 
   await applyHistoricalPreview(dom, 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.boards.length, 5);
 });
 
@@ -405,7 +405,7 @@ test('[D-43] timestamp_lowercase_measurements: timestamp 小寫別名', { skip: 
 
   await applyHistoricalPreview(dom, 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.boards.length, 5);
 });
 
@@ -421,6 +421,6 @@ test('[D-43] datetime_alias_measurements: DateTime 欄位別名', { skip: !JSDOM
 
   await applyHistoricalPreview(dom, 10);
   const w = dom.window;
-  const A = JSON.parse(w.eval('JSON.stringify(S.A)'));
+  const A = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A));
   assert.equal(A.boards.length, 5);
 });

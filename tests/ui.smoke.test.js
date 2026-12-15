@@ -287,8 +287,8 @@ test("匯入資料中的 HTML 不會被執行（XSS）", { skip: !JSDOM && "未�
   $("#inLot").value = "L1<img src=q onerror=1>"; $("#inPart").value = "P<svg onload=1>";
   $("#inRev").value = "V1"; $("#inWorkOrder").value = "WO-XSS"; $("#inImpStencil").value = "120";
   $("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.runs.length") < 3; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(w.eval("S.runs.length"), 3, `存入資料庫後建立回合：${JSON.stringify({mode:w.SPI_MODULES.RecDB.mode,place:$("#placeState").textContent,note:$("#recNote").textContent,parse:$("#parseErr").textContent,map:$("#mapPrev").textContent.slice(0,200)})}`);
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.runs.length < 3; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(w.SPI_MODULES.S.runs.length, 3, `存入資料庫後建立回合：${JSON.stringify({mode:w.SPI_MODULES.RecDB.mode,place:$("#placeState").textContent,note:$("#recNote").textContent,parse:$("#parseErr").textContent,map:$("#mapPrev").textContent.slice(0,200)})}`);
   $("#btnOpenRecModal").click();
   for (let i = 0; i < 100 && !/L1/.test($("#tblPickSpi").textContent); i++) await new Promise((r) => setTimeout(r, 50));
   assert.match($("#tblPickSpi").textContent, /L1/);

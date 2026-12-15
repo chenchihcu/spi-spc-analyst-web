@@ -152,11 +152,11 @@ test('reportMd 包含一至九完整標準章節，且與 renderReport 標題完
   const w = dom.window;
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 200; i++) {
-    if (w.eval('S.F&&S.F.meta&&S.F.meta.modes')) break;
+    if ((w.SPI_MODULES.S.F&&w.SPI_MODULES.S.F.meta&&w.SPI_MODULES.S.F.meta.modes)) break;
     await tick(20);
   }
 
-  const md = w.eval('SPI_MODULES.reportMd()');
+  const md = w.SPI_MODULES.reportMd();
   // Check that all 9 chapters are present in exact order
   const chapters = [
     '## 一、執行摘要',

@@ -62,13 +62,13 @@ test("xlsx：略過空白說明頁、讀到資料頁、欄位自動對應、日�
   d.querySelector("#optH").dispatchEvent(new w.Event("change", { bubbles: true }));
   d.querySelector("#inLot").value = "X1"; d.querySelector("#inPart").value = "P1";
   d.querySelector('#inRev').value = 'V1'; d.querySelector('#inWorkOrder').value = 'WO-XLSX'; d.querySelector('#inImpStencil').value = '120';
-  const specBytes = w.eval('(()=>{const sp={schema:"spi-part-spec/1",part:"P1",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()');
+  const specBytes = (()=>{const sp={schema:"spi-part-spec/1",part:"P1",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part: 'P1', makeDefault: true }, specBytes);
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 50 && w.eval("S.rows.length") !== 240; i++) await tick(20);
-  assert.equal(w.eval("S.rows.length"), 240);
-  assert.ok(!w.eval("S.rows.some(r=>/[<>]/.test(r.pad))"), "焊墊名稱已過濾");
-  assert.ok(w.eval("S.F.length") > 0, "應偵測到 C 0402 後段體積偏高");
+  for (let i = 0; i < 50 && w.SPI_MODULES.S.rows.length !== 240; i++) await tick(20);
+  assert.equal(w.SPI_MODULES.S.rows.length, 240);
+  assert.ok(!w.SPI_MODULES.S.rows.some(r=>/[<>]/.test(r.pad)), "焊墊名稱已過濾");
+  assert.ok(w.SPI_MODULES.S.F.length > 0, "應偵測到 C 0402 後段體積偏高");
   assert.deepEqual(errs, []);
 });
 

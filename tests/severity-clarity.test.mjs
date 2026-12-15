@@ -84,10 +84,10 @@ test("總覽優先處理：每列以文字標出卡片等級，彙總卡的事�
   const { dom, errs } = page();
   await tick(100);
   const w = dom.window, d = w.document;
-  for (let i = 0; i < 100 && !w.eval("(S.F||[]).length"); i++) await tick(20);
-  w.eval(`${H}.setTab("overview")`);
+  for (let i = 0; i < 100 && !(w.SPI_MODULES.S.F||[]).length; i++) await tick(20);
+  w.SPI_MODULES.setTab("overview");
   await tick(60);
-  const cards = JSON.parse(w.eval(`JSON.stringify(S.F.filter(x=>x.lv!=="info").slice(0,4).map(x=>({lv:x.lv,agg:!!(x.sig&&x.sig.rows&&x.sig.rows.length&&x.sig.rows[0].lv)})))`));
+  const cards = JSON.parse(JSON.stringify(w.SPI_MODULES.S.F.filter(x=>x.lv!=="info").slice(0,4).map(x=>({lv:x.lv,agg:!!(x.sig&&x.sig.rows&&x.sig.rows.length&&x.sig.rows[0].lv)}))));
   const lis = [...d.querySelectorAll("#acts li")];
   assert.equal(lis.length, cards.length);
   assert.ok(cards.some((c) => c.agg), "前提：範例資料前 4 項含跨板彙總卡");
@@ -133,38 +133,43 @@ test("同名回合：舊版高度 % 警示與重新匯入按鈕附上列序，�
   d.querySelector("#inLot").value = "LOT-E"; d.querySelector("#inPart").value = "DEMO-05";
   d.querySelector('#inRev').value = 'V1'; d.querySelector('#inWorkOrder').value = 'WO-LOT-E'; d.querySelector('#inImpStencil').value = '120';
   d.querySelector("#inRunName").value = "同名回合";
-  const specBytes = w.eval('(()=>{const sp={schema:"spi-part-spec/1",part:"DEMO-05",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()');
+  const specBytes = (()=>{const sp={schema:"spi-part-spec/1",part:"DEMO-05",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part: 'DEMO-05', makeDefault: true }, specBytes);
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.rows.length") !== 12; i++) await tick(20);
-  const oldId = w.eval("S.runId");
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== 12; i++) await tick(20);
+  const oldId = w.SPI_MODULES.S.runId;
   // 同一份原始檔再匯入一次的新版回合（記有換算厚度）；舊版回合拿掉換算厚度紀錄
-  const newId = w.eval(`(()=>{const r=S.runs.find(r=>r.id===S.runId);return ${H}.addRun(r.name,r.rows,r.metrics,r.cfg,{...r.info,hPctThk:120})})()`);
-  w.eval(`delete S.runs.find((r) => r.id === ${oldId}).info.hPctThk`);
-  assert.equal(w.eval(`S.runs.find(r=>r.id===${oldId}).name===S.runs.find(r=>r.id===${newId}).name`), true, "前提：兩個回合同名");
-  const pos = w.eval(`S.runs.findIndex(r=>r.id===${oldId})`) + 1;
+  const newId = (()=>{const r=w.SPI_MODULES.S.runs.find(r=>r.id===w.SPI_MODULES.S.runId);return w.SPI_MODULES.addRun(r.name,r.rows,r.metrics,r.cfg,{...r.info,hPctThk:120})})();
+  delete w.SPI_MODULES.S.runs.find((r) => r.id === oldId).info.hPctThk;
+  assert.equal((w.SPI_MODULES.S.runs.find(r=>r.id===oldId).name===w.SPI_MODULES.S.runs.find(r=>r.id===newId).name), true, "前提：兩個回合同名");
+  const pos = w.SPI_MODULES.S.runs.findIndex(r=>r.id===oldId) + 1;
   const runsTab = () => d.querySelector('#p-data .subtab[data-sub="runs"]');
   const waitFor = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await tick(20); return fn(); };
 
-  w.eval(`${H}.setTab("data")`); runsTab().click();
+  w.SPI_MODULES.setTab("data"); runsTab().click();
   assert.ok(await waitFor(() => !d.querySelector("#runLegacy").hidden), "回合管理顯示警示");
-  const name = w.eval(`S.runs.find(r=>r.id===${oldId}).name`);
+  const name = w.SPI_MODULES.S.runs.find(r=>r.id===oldId).name;
   assert.match(d.querySelector("#runLegacy p").textContent, new RegExp(`「${name}」（回合表第 ${pos} 列）是舊版匯入`));
   const btn = d.querySelector("#runLegacy [data-reimp]");
   assert.equal(+btn.dataset.reimp, oldId);
   assert.equal(btn.textContent, `重新匯入「${name}」（回合表第 ${pos} 列）`);
 
   // 試產比較：舊版回合當 A 或 B，都標明是哪一邊
-  w.eval(`S.cmpA = ${oldId}; S.cmpB = ${newId}; ${H}.setTab("improve/compare")`);
+  { w.SPI_MODULES.S.cmpA = oldId;
+w.SPI_MODULES.S.cmpB = newId;
+w.SPI_MODULES.setTab("improve/compare") };
   await tick(100);
   assert.match(d.querySelector("#cmpLegacy p").textContent, new RegExp(`A 回合「${name}」是舊版匯入`));
   assert.equal(d.querySelector("#cmpLegacy [data-reimp]").textContent, `重新匯入 A 回合「${name}」`);
-  w.eval(`S.cmpA = ${newId}; S.cmpB = ${oldId}; ${H}.setTab("improve/compare")`);
+  { w.SPI_MODULES.S.cmpA = newId;
+w.SPI_MODULES.S.cmpB = oldId;
+w.SPI_MODULES.setTab("improve/compare") };
   await tick(100);
   assert.match(d.querySelector("#cmpLegacy p").textContent, new RegExp(`B 回合「${name}」是舊版匯入`));
 
   // 名稱不重複時維持原本的寫法
-  w.eval(`S.runs.find(r=>r.id===${newId}).name="另一個名稱"; ${H}.setTab("data")`); runsTab().click();
+  { w.SPI_MODULES.S.runs.find(r=>r.id===newId).name="另一個名稱";
+w.SPI_MODULES.setTab("data") }; runsTab().click();
   await tick(60);
   assert.match(d.querySelector("#runLegacy p").textContent, new RegExp(`「${name}」是舊版匯入`));
   assert.equal(d.querySelector("#runLegacy [data-reimp]").textContent, "重新匯入");

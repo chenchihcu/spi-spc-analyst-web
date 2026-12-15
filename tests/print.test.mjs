@@ -63,7 +63,7 @@ test("匯出 CSV：以 = + - @ 開頭的文字前加 '，避免被試算表當�
   w.URL.revokeObjectURL = () => {};
   w.HTMLAnchorElement.prototype.click = () => {};
   // 讓第一個問題的標題以 = 開頭，匯出問題清單 CSV
-  w.eval(`S.F[0].title='=1+2 惡意'`);
+  (w.SPI_MODULES.S.F[0].title='=1+2 惡意');
   const triggerIssCsv = () => {
     w.document.querySelector("#btnOpenExportModal").click();
     w.document.querySelector('[data-exp-act="iss-csv"]').click();
@@ -75,7 +75,7 @@ test("匯出 CSV：以 = + - @ 開頭的文字前加 '，避免被試算表當�
   assert.ok(!/,=1\+2/.test(text));
   // 純數值（含負數）不加 '，維持數值
   saved = null;
-  w.eval(`S.F[0].title='-12.5'`);
+  (w.SPI_MODULES.S.F[0].title='-12.5');
   triggerIssCsv();
   for (let i = 0; i < 20 && !saved; i++) await tick(20);
   const t2 = await new Promise((ok) => { const r = new w.FileReader(); r.onload = () => ok(r.result); r.readAsText(saved); });

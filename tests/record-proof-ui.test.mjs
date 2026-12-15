@@ -132,9 +132,9 @@ test("舊紀錄：驗證顯示無座標引用，一鍵重新受控匯入後建�
   assert.match($("#impSourceSummary").textContent, /原紀錄未記錄座標引用；PL-9 V3 TOP（本次重新受控匯入使用）/);
   assert.doesNotMatch($("#impSourceSummary").textContent, /不套用目前選取座標/);
   $("#inRev").value = "V3"; $("#inWorkOrder").value = "WO-RE"; $("#inImpStencil").value = "120";
-  const before = w.eval("S.runs.length");
+  const before = w.SPI_MODULES.S.runs.length;
   $("#btnApply").click();
-  assert.ok(await until(() => w.eval("S.runs.length") === before + 1), `建立回合：${$("#recNote").textContent}`);
+  assert.ok(await until(() => w.SPI_MODULES.S.runs.length === before + 1), `建立回合：${$("#recNote").textContent}`);
   const list = await w.SPI_MODULES.RecDB.list();
   const created = list.find(r => r.sourceLegacyId === legacy.id);
   assert.ok(created, "新紀錄指向舊紀錄");

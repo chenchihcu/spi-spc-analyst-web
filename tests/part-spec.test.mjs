@@ -288,24 +288,24 @@ async function localPage() {
   const w = dom.window;
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(errs, [], "頁面載入無錯誤");
-  w.__spec = (o) => w.partSpecEncode(o).bytes;
+  w.__spec = (o) => w.SPI_MODULES.partSpecEncode(o).bytes;
   w.__s1 = spec(); w.__s2 = spec(undefined, { note: "v2" }); w.__s3 = spec(undefined, { note: "v3" });
   // 結果轉成本 realm 的普通物件，避免跨 realm 陣列在嚴格比較時原型不同
-  const run = (js) => w.eval(`(async()=>{${js}})()`).then((v) => JSON.parse(JSON.stringify(v ?? null)));
+  const run = (fn) => (async () => fn(w.SPI_MODULES))().then((v) => JSON.parse(JSON.stringify(v ?? null)));
   return { w, errs, run };
 }
 
 test("本機模式：歷史料號規格可讀，正式新增與預設切換被拒絕且不產生稽核", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const { errs, run } = await localPage();
-  const historical = await run(`return SPI_MODULES.LocalRec.create({kind:"spec",part:"301-000100124",makeDefault:true},__spec(__s1),"historical@example.test")`);
+  const { w, errs, run } = await localPage();
+  const historical = await run((M) => M.LocalRec.create({kind:"spec",part:"301-000100124",makeDefault:true},w.__spec(w.__s1),"historical@example.test"));
   assert.equal(historical.ver, 1);
-  assert.deepEqual((await run(`return SPI_MODULES.RecDB.specsFor("301-000100124")`)).map(x => [x.ver, x.isDefault]), [[1, true]]);
-  const before = await run(`return SPI_MODULES.RecDB.audit()`);
-  await assert.rejects(run(`return SPI_MODULES.RecDB.create({kind:"spec",part:"301-000100124",makeDefault:true},__spec(__s2))`), /正式新紀錄必須登入/);
-  await assert.rejects(run(`return SPI_MODULES.RecDB.setDefaultSpec(${JSON.stringify(historical.id)})`), /本機舊資料僅供查閱/);
-  await assert.rejects(run(`return SPI_MODULES.RecDB.updateMeta(${JSON.stringify(historical.id)},{note:"x"})`), /本機舊資料僅供查閱/);
-  assert.equal((await run(`return SPI_MODULES.RecDB.specsFor("301-000100124")`)).length, 1);
-  assert.deepEqual(await run(`return SPI_MODULES.RecDB.audit()`), before, '拒絕操作不新增稽核或修改舊資料');
+  assert.deepEqual((await run((M) => M.RecDB.specsFor("301-000100124"))).map(x => [x.ver, x.isDefault]), [[1, true]]);
+  const before = await run((M) => M.RecDB.audit());
+  await assert.rejects(run((M) => M.RecDB.create({kind:"spec",part:"301-000100124",makeDefault:true},w.__spec(w.__s2))), /正式新紀錄必須登入/);
+  await assert.rejects(run((M) => M.RecDB.setDefaultSpec(historical.id)), /本機舊資料僅供查閱/);
+  await assert.rejects(run((M) => M.RecDB.updateMeta(historical.id,{note:"x"})), /本機舊資料僅供查閱/);
+  assert.equal((await run((M) => M.RecDB.specsFor("301-000100124"))).length, 1);
+  assert.deepEqual(await run((M) => M.RecDB.audit()), before, '拒絕操作不新增稽核或修改舊資料');
   assert.deepEqual(errs, []);
 });
 
@@ -341,13 +341,13 @@ test("D1：座標檔上傳勾選預設與切換預設都在同一交易內清除
 });
 
 test("本機模式：舊座標檔仍可查閱，正式新增與預設切換被拒絕且不改舊資料", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const { errs, run } = await localPage();
-  const historical = await run(`return SPI_MODULES.LocalRec.create({kind:"place",part:"P-PL",rev:"V1",side:"TOP",name:"座標檔.csv",unit:"mm",isDefault:true},new TextEncoder().encode("RefDes,X,Y,Layer\\nU1,1,2,TOP\\n"),"historical@example.test")`);
+  const { w, errs, run } = await localPage();
+  const historical = await run((M) => M.LocalRec.create({kind:"place",part:"P-PL",rev:"V1",side:"TOP",name:"座標檔.csv",unit:"mm",isDefault:true},new TextEncoder().encode("RefDes,X,Y,Layer\nU1,1,2,TOP\n"),"historical@example.test"));
   assert.equal(historical.rev, 'V1');
-  const before = await run(`return SPI_MODULES.RecDB.audit()`);
-  await assert.rejects(run(`return SPI_MODULES.RecDB.create({kind:"place",part:"P-PL",rev:"V2",side:"TOP",unit:"mm",name:"新版.csv"},new TextEncoder().encode("RefDes,X,Y,Layer\\nU1,3,4,TOP\\n"))`), /正式新紀錄必須登入/);
-  await assert.rejects(run(`return SPI_MODULES.RecDB.setDefaultPlace(${JSON.stringify(historical.id)})`), /本機舊資料僅供查閱/);
-  assert.deepEqual((await run(`return SPI_MODULES.RecDB.list()`)).filter(r => r.kind === 'place').map(r => [r.id, r.rev, r.isDefault]), [[historical.id, 'V1', true]]);
-  assert.deepEqual(await run(`return SPI_MODULES.RecDB.audit()`), before);
+  const before = await run((M) => M.RecDB.audit());
+  await assert.rejects(run((M) => M.RecDB.create({kind:"place",part:"P-PL",rev:"V2",side:"TOP",unit:"mm",name:"新版.csv"},new TextEncoder().encode("RefDes,X,Y,Layer\nU1,3,4,TOP\n"))), /正式新紀錄必須登入/);
+  await assert.rejects(run((M) => M.RecDB.setDefaultPlace(historical.id)), /本機舊資料僅供查閱/);
+  assert.deepEqual((await run((M) => M.RecDB.list())).filter(r => r.kind === 'place').map(r => [r.id, r.rev, r.isDefault]), [[historical.id, 'V1', true]]);
+  assert.deepEqual(await run((M) => M.RecDB.audit()), before);
   assert.deepEqual(errs, []);
 });

@@ -84,3 +84,11 @@
 - 剩餘：約 200 處 `w.eval("…")` 改成不靠字串求值。盤點結果：多數是讀寫 `S` 的欄位或呼叫核心函式（可用 AST 轉成 `w.SPI_MODULES.名稱` 的一般 JS）；少數會重新指派模組內的函式（例如 `saveRunsSoon=()=>{}`），無法用 import 取代，需保留 eval 或改為在原始碼提供注入點。
 - 建議新 session：目標只有「eval 轉換」，先讀本文件與 `tests/_entry.mjs`、`tests/_globals.mjs`。每轉換一個測試檔就跑該檔，最後跑全套與 `node tools/gen-baseline.mjs --check`、`node tools/mutation-check.mjs`。
 - 驗證指令集：`node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`、`node tools/build-spa.mjs --check`、`npm test`（預期只剩 `ui-gate-ci`）、`node tools/mutation-check.mjs`、`SPI_TEST_MINIFY=1 npm test`（預期只有讀原始碼文字的測試失敗）。
+
+### 進度：eval 轉換（2026-12-15）
+- 完成：測試中 `w.eval("…")` 約 190 處改為一般 JS（經 `w.SPI_MODULES.名稱`），涵蓋 17 個測試檔與 `tests/_load.js` 的 `seedPartSpec`。轉換用 espree AST codemod（dev-only，`npm i --no-save espree`，不進 package.json、不入庫）：字串／模板常值、自由識別字皆為模組匯出者才轉；單一運算式直接取代，多敘述包成 `(() => {…})()` 或區塊。
+- 手動處理：`part-spec.test.mjs` 的 `run(js字串)` 與 `part-spec-ui.test.mjs` 的 `J(w, js字串)` 原本把「程式碼字串」傳給 helper，改成傳 closure；`vendor.test.mjs` 的區域 `H = "SPI_MODULES"` 改直接用 `w.SPI_MODULES.setTab`。
+- 保留 eval（共 2 處）：
+  - `records-ui.test.mjs`：`saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}` 重新指派模組私有綁定，import／`SPI_MODULES` 的 setter 只改攤平物件、不改模組內部綁定，無法取代；若要移除需在原始碼提供注入點（屬產品變更，本次不做）。
+  - `sim3d-realism.test.mjs`：`w.eval(threeCode)` 是在頁面內執行 vendor 的 three.js 原始碼，本質上就是求值。
+- 剩餘：`tests/_entry.mjs`／`tests/_globals.mjs` 的過渡層仍在（上述 2 處與頁面內嵌處理器仍依賴）。
