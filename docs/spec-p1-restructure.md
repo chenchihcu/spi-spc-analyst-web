@@ -23,8 +23,20 @@
 - 離線版（`buildOffline`）以 Chromium 在 `offline: true` 下開啟：無頁面錯誤、無失敗請求，`#btnSample` 載入內建範例 2900 列並可切到問題頁。曾發現離線打包的錨點 `<script id="core">` 落入註解而產生壞腳本（現改為 `<script id="app">`，並由 `tests/offline-build.test.mjs` 檢查每個內嵌腳本語法）。
 - NOT VERIFIED：`npm run verify:ui` 的 UI 矩陣與視覺基準、`test:slow`、iPhone 實機、正式站。
 
+## 階段 2（完成）：核心依主題拆模組
+- `src/core/core.mjs` 變為入口（桶檔），`export *` 各模組，對外名稱與拆分前相同（UI、測試、legacy-globals 不用改）。
+- `core/`（純統計與偵測）：`stats-base`、`analyze`、`advanced`、`issues`（問題偵測引擎，約 2,000 行）、`failure-modes`、`runs-compare`、`dfm`、`aoi`、`doe`、`grr`、`spatial`。
+- `domain/`（資料與流程）：`state`（S、METRICS、規格、鋼板）、`scope`（分析範圍）、`import`（CSV 與欄位對應，欄位定義沿用 `lib/import-schema.mjs`）、`sample-data`、`layout-gerber`、`export`（CSV／XLSX／Markdown 匯出）。
+- 以 AST 自動切分：依原檔行段分配頂層陳述式，匯入／匯出清單由程式產生；已確認沒有跨模組對匯入名稱的賦值。頂層的 `SPI_TEST_HOOK` 掛鉤與 `loadSpiKbRules()` 呼叫留在入口。
+- 模組間仍有函式層級的循環匯入（例如 `stats-base` 的規則載入用到 `S`、`f`）。入口先 `import "./issues.mjs"` 固定求值順序，否則 `issues` 的頂層常數 `ROBZ_A1` 會在 `Phi` 初始化前執行。階段 3 前需把循環拆開（把 `loadSpiKbRules` 等移出 `stats-base`）。
+
+### 階段 2 驗證（實際執行）
+- 基準：`BASELINE IDENTICAL`；`node tools/build-spa.mjs --check` 一致。
+- `npm test`：773 項，767 通過、5 略過、1 失敗（同樣是 `ui-gate-ci` 流程狀態）。
+- 離線 HTML 在 Chromium `offline: true` 下開啟：無頁面錯誤，範例 2900 列載入、可切到問題頁。
+- NOT VERIFIED：`verify:ui` 矩陣、視覺基準、`test:slow`、iPhone、正式站。
+
 ## 後續階段（未做）
-- 階段 2：`src/core/core.mjs` 依主題拆為 `core/`（純統計）與 `domain/`（匯入、規格、回合），以 `lib/import-schema.mjs` 為匯入正本。
 - 階段 3：`src/ui/app.mjs`（約 10,500 行單一閉包）拆為 `ui/` 與 `render/`；需先整理閉包內共用狀態。
 - 階段 4：測試改為直接匯入模組、移除 `window.SPI_TEST_HOOK` 與 `src/legacy-globals.mjs`；約 200 處 `w.eval` 改寫。
 - P1-3：three.js、jsPDF 在網站版已是依需要載入（`ensureThree()`、jsPDF 載入器）；首頁 HTML gzip 的減量須靠精簡／壓縮程式碼或延後載入 Chart.js，另案決定。

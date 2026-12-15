@@ -1,0 +1,69 @@
+/* core/aoi.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
+import { normH, safeId } from "../../lib/import-schema.mjs";
+import { welch } from "./advanced.mjs";
+import { wilson } from "./runs-compare.mjs";
+import { mean, minMax, rng } from "./stats-base.mjs";
+import { OKCODES, csvTable } from "../domain/import.mjs";
+import { hasAnySpec, hasLsl, hasUsl, specTgtFallback } from "../domain/scope.mjs";
+import { S } from "../domain/state.mjs";
+/* ============ SPI × 回焊後 AOI / X-ray 關聯 ============ */
+function normPadKey(k){
+  return String(k||"").trim().toUpperCase().replace(/[\s_]/g,"-").replace(/-0+(\d+)/g,"-$1");
+}
+function parseAOI(textOrTab){const tab=typeof textOrTab==="string"?csvTable(textOrTab):textOrTab,n=tab.head.map(normH),fi=al=>n.findIndex(h=>al.includes(h));
+  const ib=fi(["board","boardid","板號","板","pcb","pcbid","barcode","boardbarcode","serial","panel","panelid","boardno"]),ifg=fi(["figure","figureid","子板"]),ip=fi(["pad","padid","焊墊","pinid"]),ic=fi(["comp","component","componentid","元件","refdes","ref","位號","location"]),ipn=fi(["pin","pinnumber","腳位"]);
+  const ir=fi(["result","判定","judge","status","結果","aoiresult","xrayresult"]),idf=fi(["defect","defecttype","不良","不良類型","code","defectcode"]);
+  if(ib<0||(ip<0&&ic<0)||(ir<0&&idf<0))throw new Error("AOI 檔需包含：板號、焊墊或元件位號、判定或不良類型欄位");
+  return tab.data.map(c0=>{const c=c0.map(safeId),res=ir>=0?c[ir]:"",dft=idf>=0?c[idf]:"",ng=ir>=0?!OKCODES.includes(String(res).trim().toLowerCase()):!!dft&&!OKCODES.includes(String(dft).trim().toLowerCase());
+    const comp=ic>=0?c[ic]:null,pin=ipn>=0?c[ipn]:null,board=ifg>=0&&c[ifg]?`${c[ib]}-${c[ifg]}`:c[ib];
+    let padStr=ip>=0?c[ip]:null;
+    if(comp&&padStr&&!padStr.toUpperCase().startsWith(comp.toUpperCase()+"-")&&!padStr.toUpperCase().startsWith(comp.toUpperCase()))padStr=`${comp}-${padStr}`;
+    else if(!padStr&&comp&&pin)padStr=`${comp}-${pin}`;
+    return{board,pad:padStr,comp,ng,code:dft||res}})}
+function sampleAOI(st){const r=rng(777),out=["Board,Pad,Component,Result,Defect"];
+  for(const x of st.rows){let p=.0008;if(x.volume!=null&&x.volume<78)p+=.05*Math.pow((78-x.volume)/10,1.6);if(x.volume!=null&&x.volume>128)p+=.02*((x.volume-128)/8);
+    if(x.area!=null&&x.area>122)p+=.04*((x.area-122)/6);if(Math.abs(x.offx||0)>55||Math.abs(x.offy||0)>55)p+=.03;
+    const ng=r()<p,code=!ng?"":x.volume<85?"空焊／少錫":x.area>118?"連錫":"偏移";out.push([x.board,x.pad,x.comp,ng?"NG":"OK",code].join(","))}
+  return out.join("\n")}
+function aoiCorr(st,aoi,m,bw){
+  if(Array.isArray(st)&&!aoi){aoi=st;st=S;}
+  else if(Array.isArray(st)&&Array.isArray(aoi)){
+    const isStAOI=st.some(x=>x.ng!=null||x.code!=null);
+    if(isStAOI){const actualAoi=st;st={rows:aoi};aoi=actualAoi;}
+    else{st={rows:st};}
+  }
+  const aoiList=Array.isArray(aoi)?aoi:[];
+  const rows=(st&&st.rows)||(Array.isArray(st)?st:[]);
+  const boardsA=new Set(aoiList.map(a=>String(a.board||"").trim())),boardsSPI=new Set(rows.map(r=>String(r.board||"").trim()));
+  const boardsIntersect=new Set([...boardsA].filter(b=>boardsSPI.has(b)));
+  const boardsAOI=boardsA.size,boardsMatched=boardsIntersect.size;
+
+  const padNG=new Set(),compNG=new Set(),codes={};
+  aoi.forEach(a=>{if(a.ng){
+    const bStr=String(a.board||"").trim();
+    if(a.pad)padNG.add(bStr+"|"+normPadKey(a.pad));
+    if(a.comp)compNG.add(bStr+"|"+String(a.comp).trim().toUpperCase());
+    codes[a.code||"NG"]=(codes[a.code||"NG"]||0)+1;
+  }});
+
+  const matchedBoardRows=(st.rows||[]).filter(r=>boardsIntersect.has(String(r.board||"").trim()));
+  const spiPadsInMatchedBoards=matchedBoardRows.length;
+  const aoiPadSet=new Set(aoi.filter(a=>boardsIntersect.has(String(a.board||"").trim())&&a.pad).map(a=>String(a.board||"").trim()+"|"+normPadKey(a.pad)));
+  const padsMatched=aoiPadSet.size;
+
+  const R=matchedBoardRows.filter(r=>r[m]!=null).map(r=>{
+    const bStr=String(r.board||"").trim();
+    const isNG=padNG.has(bStr+"|"+normPadKey(r.pad))||(r.comp&&compNG.has(bStr+"|"+String(r.comp).trim().toUpperCase()));
+    return{v:r[m],ng:isNG};
+  });
+
+  if(R.length<30)return{n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length};
+  const vs=R.map(r=>r.v),[vLo,vHi]=minMax(vs,v=>v),lo=Math.floor(vLo/bw)*bw,hi=Math.ceil(vHi/bw)*bw,bins=[];
+  for(let x=lo;x<hi;x+=bw){const inb=R.filter(r=>r.v>=x&&r.v<x+bw),k=inb.filter(r=>r.ng).length;bins.push({lo:x,hi:x+bw,n:inb.length,k,rate:inb.length?k/inb.length:NaN,ci:wilson(k,inb.length)})}
+  const sp=st.specs[m],tgt=specTgtFallback(sp,mean(vs)),ci=bins.findIndex(b=>tgt>=b.lo&&tgt<b.hi);
+  const cen=bins.filter((b,i)=>Math.abs(i-ci)<=1),cn=cen.reduce((s,b)=>s+b.n,0),ck=cen.reduce((s,b)=>s+b.k,0),base=cn?ck/cn:NaN,thr=Math.max(3*base,base+.005);
+  let L=ci,H=ci;while(L>0&&bins[L-1].n>=20&&bins[L-1].rate<=thr)L--;while(H<bins.length-1&&bins[H+1].n>=20&&bins[H+1].rate<=thr)H++;
+  const ngv=R.filter(r=>r.ng).map(r=>r.v),okv=R.filter(r=>!r.ng).map(r=>r.v),inSpec=sp&&hasAnySpec(sp)?R.filter(r=>r.ng&&(!hasLsl(sp)||r.v>=sp.lsl)&&(!hasUsl(sp)||r.v<=sp.usl)).length:NaN;
+  return{n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length,bins,base,thr,win:ci>=0?[bins[L].lo,bins[H].hi]:null,nNG:ngv.length,ngMean:ngv.length?mean(ngv):NaN,okMean:okv.length?mean(okv):NaN,escape:ngv.length?inSpec/ngv.length:NaN,codes,welch:welch(ngv,okv)}}
+
+export { aoiCorr, normPadKey, parseAOI, sampleAOI };

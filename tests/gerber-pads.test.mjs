@@ -1,7 +1,7 @@
 // Gerber 焊墊解析（lib/gerber-pads.mjs）與頁面內嵌副本一致性。規格：docs/spec-gerber-layout-rfc.md
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseGerber, quickCheckGerber, unionAreaPerim, gerberLayerFromName, GERBER_LIMITS } from "../lib/gerber-pads.mjs";
@@ -206,7 +206,7 @@ test("副檔名推定圖層", () => {
 });
 
 test("核心模組直接匯入 lib/gerber-pads.mjs（不再有內嵌副本）", () => {
-  const core = readFileSync(join(root, "src", "core", "core.mjs"), "utf8");
+  const core = ["core", "domain"].flatMap((d) => readdirSync(join(root, "src", d)).map((f) => readFileSync(join(root, "src", d, f), "utf8"))).join("\n");
   assert.match(core, /import \* as GERBER from "\.\.\/\.\.\/lib\/gerber-pads\.mjs"/);
   const html = readFileSync(join(root, "spi-spc.html"), "utf8");
   assert.ok(!html.includes("@gerber-pads START"), "頁面不應再有內嵌區塊標記");

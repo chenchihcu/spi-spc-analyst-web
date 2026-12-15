@@ -175,7 +175,7 @@ describe("Task 1: lib/spi-stats-ext.mjs 階段一純統計核心", () => {
   });
 
   it("核心模組直接匯入 lib/spi-stats-ext.mjs（不再有內嵌副本）", () => {
-    const core = fs.readFileSync(path.join(root, "src", "core", "core.mjs"), "utf8");
+    const core = ["core", "domain"].flatMap((d) => fs.readdirSync(path.join(root, "src", d)).map((f) => fs.readFileSync(path.join(root, "src", d, f), "utf8"))).join("\n");
     assert.match(core, /from "\.\.\/\.\.\/lib\/spi-stats-ext\.mjs"/, "核心須由 lib 匯入");
     const html = fs.readFileSync(path.join(root, "spi-spc.html"), "utf8");
     assert.ok(!html.includes("@spi-stats-ext START"), "頁面不應再有內嵌區塊標記");
