@@ -303,10 +303,10 @@ test("受控座標匯入 → buildRows → 3D 示意位置皆為有限值（使�
   for (const [label, head, cells] of [["無 X/Y 欄", "", ""], ["X/Y 欄空白", ",X,Y", ",,"]]) {
     const csv = `Board,Component ID,PAD ID,Volume(%)${head}\n` +
       ["U1", "U1", "U1", "U1", "R5", "R5", "X9"].map((c, i) => `1,${c},${i + 1},${100 + i}${cells}`).join("\n") + "\n";
-    const table = w.csvTable(csv), map = w.autoMap(table.head);
-    const opts = { ...w.guessOpts(table.head, map), side: "TOP",
+    const table = w.SPI_MODULES.csvTable(csv), map = w.SPI_MODULES.autoMap(table.head);
+    const opts = { ...w.SPI_MODULES.guessOpts(table.head, map), side: "TOP",
       place: { controlled: true, items: [{ side: "TOP", ref: "U1", x: 10, y: 20 }, { side: "TOP", ref: "R5", x: 30, y: 5 }] } };
-    const { rows } = w.buildRows(table, map, opts);
+    const { rows } = w.SPI_MODULES.buildRows(table, map, opts);
     assert.equal(rows.length, 7, label);
     assert.ok(rows.every(r => r.x == null && r.y == null), `${label}：受控匯入不產生焊墊 X/Y（前提）`);
     H.T.pos = null;

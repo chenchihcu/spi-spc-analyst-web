@@ -118,7 +118,6 @@ w.SPI_MODULES.updateRailSummary() };
 test("UNKNOWN_UNIT 恢復舊回合時停用高度分析與規格比較", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page([], null);
   const w = dom.window, d = w.document, h = w.SPI_MODULES, S = h.S;
-  w.eval("saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}");
   assert.ok(await until(() => S.runId != null && d.querySelector("#selRun option:checked")?.textContent), "等待舊回合測試頁面完成初始載入");
   const rows = [];
   for (let b = 1; b <= 10; b++) for (let i = 0; i < 6; i++) rows.push({

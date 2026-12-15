@@ -144,9 +144,9 @@ test("D-67 + D-71 / TV-23: 階梯鋼板依區域厚度 × 高度 % 判定，與�
   // 規格不隨資料變動：高度 % 界限仍是使用者（示範）規格 75%–125%；區域厚度 100 µm → 高度界限 75–125 µm
   assert.equal(S.specs.hpct.lsl, 75);
   assert.equal(S.specs.hpct.usl, 125);
-  const lim = JSON.parse(JSON.stringify(dom.window.specFor(rows[0], "height", S)));
+  const lim = JSON.parse(JSON.stringify(dom.window.SPI_MODULES.specFor(rows[0], "height", S)));
   assert.equal(lim.lsl, 75); assert.equal(lim.usl, 125);
-  assert.equal(rows.filter((r) => dom.window.classify(r, S.specs, S).includes("HIH")).length, 5, "130 µm 的 5 筆超過 100 µm × 125%");
+  assert.equal(rows.filter((r) => dom.window.SPI_MODULES.classify(r, S.specs, S).includes("HIH")).length, 5, "130 µm 的 5 筆超過 100 µm × 125%");
 
   // 3. 測試 renderZones 在找不到群組時插入（資料中沒有：...）選項
   S.step.zones.push({ id: 2, name: "無效區", mode: "group", group: "NON_EXISTENT", t: 150 });

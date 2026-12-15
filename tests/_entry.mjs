@@ -1,7 +1,6 @@
 // 測試專用入口：把所有模組的輸出攤平成 window.SPI_MODULES（測試以模組匯入取代原本的 SPI_MODULES），
-// 並替 jsdom 頁面的 w.eval("名稱") 掛回核心全域名稱。正式頁面（src/main.mjs）不含這些。
+// 正式頁面（src/main.mjs）不含這些。
 import "./_entry-options.mjs";
-import "./_globals.mjs";
 import "../src/ui/app.mjs";
 import * as core from "../src/core/core.mjs";
 import * as dom from "../src/ui/dom.mjs";

@@ -15,7 +15,7 @@ function newestMtime(dir) {
 }
 function ensureTestHtml() {
   const inputs = [path.join(ROOT, "src"), path.join(ROOT, "lib")];
-  const files = ["tools/build-spa.mjs", "tests/_entry.mjs", "tests/_entry-options.mjs", "tests/_globals.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
+  const files = ["tools/build-spa.mjs", "tests/_entry.mjs", "tests/_entry-options.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
   const newest = Math.max(...inputs.map(newestMtime), ...files.map((f) => fs.statSync(f).mtimeMs));
   const built = fs.existsSync(HTML) ? fs.statSync(HTML).mtimeMs : 0;
   if (built < newest) {
