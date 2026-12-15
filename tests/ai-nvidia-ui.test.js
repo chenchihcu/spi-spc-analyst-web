@@ -33,7 +33,7 @@ function open(store, fetchImpl) {
       withIdb(w);
       for (const [k, v] of Object.entries(store)) w.localStorage.setItem(k, v);
       w.fetch = fetchImpl;
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
   const w = dom.window, d = w.document;
@@ -88,12 +88,12 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   const cached = JSON.parse(w.localStorage.getItem("spi-ai-models"));
   assert.deepEqual(cached.nvidia.models, ["openai/gpt-oss-20b", "meta/llama-next-70b", "nvidia/nemotron-new", "nvidia/nemotron-3-embed-1b"]);
   // 備援模型：即時清單中排除選定模型與非對話模型（嵌入），推薦模型在前
-  assert.deepEqual([...w.SPI_TEST_HOOK.aiFallbackModels("nvidia", "openai/gpt-oss-20b")], ["meta/llama-next-70b", "nvidia/nemotron-new"]);
-  assert.deepEqual([...w.SPI_TEST_HOOK.aiFallbackModels("nvidia", "meta/llama-next-70b")], ["openai/gpt-oss-20b", "nvidia/nemotron-new"]);
-  assert.deepEqual([...w.SPI_TEST_HOOK.aiFallbackModels("openai", "gpt-6.1-terra")], [], "非即時清單服務商不送備援");
+  assert.deepEqual([...w.SPI_MODULES.aiFallbackModels("nvidia", "openai/gpt-oss-20b")], ["meta/llama-next-70b", "nvidia/nemotron-new"]);
+  assert.deepEqual([...w.SPI_MODULES.aiFallbackModels("nvidia", "meta/llama-next-70b")], ["openai/gpt-oss-20b", "nvidia/nemotron-new"]);
+  assert.deepEqual([...w.SPI_MODULES.aiFallbackModels("openai", "gpt-6.1-terra")], [], "非即時清單服務商不送備援");
   // 曾成功產生分析的模型排在最前；重新整理清單後仍保留
-  w.SPI_TEST_HOOK.saveAiGoodModel("nvidia", "nvidia/nemotron-new");
-  assert.deepEqual([...w.SPI_TEST_HOOK.aiFallbackModels("nvidia", "openai/gpt-oss-20b")], ["nvidia/nemotron-new", "meta/llama-next-70b"]);
+  w.SPI_MODULES.saveAiGoodModel("nvidia", "nvidia/nemotron-new");
+  assert.deepEqual([...w.SPI_MODULES.aiFallbackModels("nvidia", "openai/gpt-oss-20b")], ["nvidia/nemotron-new", "meta/llama-next-70b"]);
   assert.equal(JSON.stringify(cached).includes("nvapi-"), false, "模型清單快取不得含金鑰");
 
   // 選即時清單中的新模型：不當成自訂模型，推理強度可選（NVIDIA 所有模型都送 reasoning_effort，預設 low）
@@ -131,7 +131,7 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   store["spi-ai-config"] = JSON.stringify(cfg);
   const b = open(store, modelsReply(["openai/gpt-oss-20b"]));
   await new Promise((r) => setTimeout(r, 50));
-  b.w.SPI_TEST_HOOK.setTab("ai");
+  b.w.SPI_MODULES.setTab("ai");
   await waitFor(() => optionValues(b.$).includes("nvidia/nemotron-new"), "還原清單");
   assert.equal(b.$("#selAiModel").value, "nvidia/nemotron-new");
   assert.deepEqual(b.errs, []);
@@ -147,13 +147,13 @@ test("NVIDIA：清單超過 24 小時且已填金鑰時，進入 AI 頁自動更
   const base = modelsReply(["openai/gpt-oss-20b", "brand/new-model"]);
   const c = open(store, (url, init) => { if (String(url).includes("models=1")) n += 1; return base(url, init); });
   await new Promise((r) => setTimeout(r, 50));
-  c.w.SPI_TEST_HOOK.setTab("ai");
+  c.w.SPI_MODULES.setTab("ai");
   await waitFor(() => /驗證 \d+ 個模型/.test(c.$("#aiCfgMsg").textContent), "自動更新與驗證");
   assert.deepEqual(optionValues(c.$), ["openai/gpt-oss-20b", "brand/new-model", "custom"]);
   assert.equal(c.$("#selAiModel").value, "openai/gpt-oss-20b", "已下架的模型改選可用模型");
   assert.match(c.$("#aiCfgMsg").textContent, /old\/retired-model 已不在清單/);
-  c.w.SPI_TEST_HOOK.setTab("overview");
-  c.w.SPI_TEST_HOOK.setTab("ai");
+  c.w.SPI_MODULES.setTab("overview");
+  c.w.SPI_MODULES.setTab("ai");
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(n, 1, "清單已是新的，不重複查詢");
   assert.deepEqual(c.errs, []);
@@ -166,12 +166,12 @@ test("NVIDIA：所選模型未通過可用性驗證時改選最快的可用模�
   let reply = modelsReply(["openai/gpt-oss-20b", "fast/model", "other/model"], ["fast/model"], { "openai/gpt-oss-20b": "等待 15 秒未開始回應" });
   const a = open(store, (url, init) => reply(url, init));
   await new Promise((r) => setTimeout(r, 50));
-  a.w.SPI_TEST_HOOK.setTab("ai");
+  a.w.SPI_MODULES.setTab("ai");
   a.$("#btnAiCheckModels").click();
   await waitFor(() => /驗證 \d+ 個模型/.test(a.$("#aiCfgMsg").textContent), "驗證完成");
   assert.match(a.$("#aiCfgMsg").textContent, /所選 openai\/gpt-oss-20b（等待 15 秒未開始回應）已改選 fast\/model/);
   assert.equal(a.$("#selAiModel").value, "fast/model");
-  assert.deepEqual([...a.w.SPI_TEST_HOOK.aiFallbackModels("nvidia", "fast/model")], ["openai/gpt-oss-20b", "other/model"]);
+  assert.deepEqual([...a.w.SPI_MODULES.aiFallbackModels("nvidia", "fast/model")], ["openai/gpt-oss-20b", "other/model"]);
 
   reply = modelsReply(["openai/gpt-oss-20b", "fast/model"], []);
   a.$("#btnAiCheckModels").click();
@@ -185,7 +185,7 @@ test("三個服務商的設定卡、欄位名稱與控制項同一標準（由�
   const a = open({}, async () => ({ ok: true, status: 200, json: async () => ({ ok: true, providers: {} }) }));
   await new Promise((r) => setTimeout(r, 50));
   const { $, d, w } = a;
-  w.SPI_TEST_HOOK.setTab("ai");
+  w.SPI_MODULES.setTab("ai");
   const { AI_PROVIDER_CATALOG, AI_CHECK_MODELS_BTN } = await import("../lib/ai-providers.mjs");
   const segIds = [...d.querySelectorAll("#aiProviderSeg [data-ai-prov]")].map((b) => b.dataset.aiProv);
   assert.deepEqual(segIds, AI_PROVIDER_CATALOG.map((p) => p.id), "服務商切換鈕依型錄順序產生");

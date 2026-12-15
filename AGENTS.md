@@ -113,10 +113,16 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 
 ## 測試環境
 
-- **跨行 regex、多行字串替換與子行程測試輸出解析**：本 repo 在 Windows 以 `core.autocrlf=true` 檢出為 CRLF。跨行 regex 一律寫 `\r?\n`；對原碼做多行字串替換（如 `mutation-check.mjs`）須對齊檔案的換行符號；以子行程呼叫 `node --test` 並解析 `# fail`／`not ok` 時，必須傳入 `--test-reporter=tap`（Node 24 預設 `spec` reporter 不輸出 `# fail`）。
-  - 檢查：`npm test` 與 `node tools/mutation-check.mjs` 在 Windows 本機與 CI 皆通過。
+- **跨行 regex、多行字串替換與子行程測試輸出解析**：開發環境為 macOS（LF 檢出）；歷史上曾在 Windows 以 `core.autocrlf=true` 檢出為 CRLF，工具與測試仍須容忍兩種換行。跨行 regex 一律寫 `\r?\n`；對原碼做多行字串替換（如 `mutation-check.mjs`）須對齊檔案的換行符號；以子行程呼叫 `node --test` 並解析 `# fail`／`not ok` 時，必須傳入 `--test-reporter=tap`（Node 24 預設 `spec` reporter 不輸出 `# fail`）。
+  - 檢查：`npm test` 與 `node tools/mutation-check.mjs` 在 macOS 本機與 CI 皆通過。
   - 出處：v10.3.2（版面測試 CRLF 失敗）；PR #180（v10.33.0，2026-11-15，`mutation-check.mjs` 因 CRLF 與 Node 24 預設 reporter 將失敗誤判為綠燈）。
-- **SPA 啟動路徑完整性**：修改 `analyze()`、`loadExample()` 或頂層計算邏輯時，不可遺漏區域變數宣告或造成執行期例外；頁面初始化失敗會讓 `<script>` 尾端的 `window.SPI_TEST_HOOK` 沒有掛上，後續測試連鎖失敗。
+- **SPA 啟動路徑完整性**：修改 `analyze()`、`loadExample()` 或頂層計算邏輯時，不可遺漏區域變數宣告或造成執行期例外；頁面初始化失敗會讓測試頁面的入口 `tests/_entry.mjs` 沒有填入 `window.SPI_MODULES`，後續測試連鎖失敗。正式程式（`src/`、`spi-spc.html`）不含測試掛鉤，不得重新加入 `window.SPI_TEST_HOOK` 或 `module.exports`；測試要用的名稱由 `tests/_entry.mjs` 以模組匯入提供。
+  - 檢查：先跑 `node --test tests/ui.smoke.test.js`；`grep SPI_TEST_HOOK spi-spc.html src -r` 必須為空。
+  - 出處：步驟 14 除錯紀錄（2026-10-17）；P1-2 階段 4（2026-12-15）移除正式程式內的測試掛鉤。
+- **原始碼在 `src/`，`spi-spc.html` 是建置產物**：改程式一律改 `src/`（`core/` 純統計、`domain/` 資料與流程、`ui/` 互動、`render/` 各分頁繪圖），再執行 `node tools/build-spa.mjs` 重新產生並一併提交 `spi-spc.html`；`node tools/build-spa.mjs --check`（release-check 的 sync 關卡）會擋下兩者不一致。`lib/*.mjs` 由 `src/` 直接匯入，不再有內嵌副本或 `tools/sync-*.mjs`。部署產物（`dist/`、離線版）由 `build:cloudflare`／`build:offline` 從 `src/` 重新打包並壓縮，首頁 gzip 上限見 `tests/home-size.test.mjs`。頁面測試用的建置在 `.build/`，由 `tests/_load.js` 自動重建。
+  - 模組載入陷阱：頂層常數若在載入時就會被別的模組讀取，必須放在無依賴的 `src/ui/dom.mjs`（否則循環匯入會造成 TDZ 錯誤）。細節與交接見 `docs/spec-p1-restructure.md`。
+  - 檢查：`node tools/build-spa.mjs --check`、`node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`（統計輸出逐位元一致）、`node tools/mutation-check.mjs`。
+  - 出處：P1-2／P1-3（2026-12-15）。
   - 檢查：先跑 `node --test tests/ui.smoke.test.js`。
   - 出處：步驟 14 除錯紀錄（2026-10-17）。
 - **VM 沙箱二進位物件與跨 Realm 陣列斷言**：`tests/_load.js` 的 `loadCore()` 沙箱需提供 `TextEncoder`、`TextDecoder`、`Uint8Array`、`DataView`、`ArrayBuffer`。`loadCore()` 函式回傳之陣列帶有 VM realm `Array.prototype`，在測試中以 `assert.deepStrictEqual` 與宿主陣列字面量比對前，須先以 `Array.from(...)` 轉為宿主陣列。

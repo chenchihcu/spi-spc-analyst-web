@@ -1,4 +1,5 @@
 // 3D 錫膏模擬擬真化單元測試：體積守恆形狀因子、微觀顆粒 PBR 材質、雙模視覺切換與雙向焦點聯動
+import __load from "./_load.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -26,7 +27,7 @@ function createPage() {
     url: "https://spi.example/",
     beforeParse(w) {
       w.eval(threeCode);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
       w.ResizeObserver = class { observe() {} };
       w.scrollTo = () => {};
@@ -63,7 +64,7 @@ function createPage() {
 
 test("體積守恆形狀因子計算器：calcShapeFactor 嚴格遵守數值邊界與物理關係", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.calcShapeFactor && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.calcShapeFactor && dom.window.SPI_MODULES);
   const hs = { tgt: 120 };
   const st = { stencil: 120, step: { on: false } };
 
@@ -86,7 +87,7 @@ test("體積守恆形狀因子計算器：calcShapeFactor 嚴格遵守數值邊�
 
 test("微觀顆粒紋理與 PBR 材質：生成 SAC305 霧面微顆粒法線貼圖與金屬度", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.getSolderGrainTexture && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.getSolderGrainTexture && dom.window.SPI_MODULES);
   const tex = H.getSolderGrainTexture();
   assert.ok(tex, "成功生成微觀法線紋理物件");
   assert.equal(tex.image.width, 64);
@@ -102,7 +103,7 @@ test("微觀顆粒紋理與 PBR 材質：生成 SAC305 霧面微顆粒法線貼�
 
 test("體積守恆幾何重構：createSolderPasteGeometry 頂點皆為有限值且無 NaN", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.createSolderPasteGeometry && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.createSolderPasteGeometry && dom.window.SPI_MODULES);
 
   // 測試矩形焊墊（含挖錫與拉尖）
   const rRect = { volume: 75, area: 105, height: 110, peaking: 25, coplanarity: 15, bridgemargin: 20 };
@@ -125,7 +126,7 @@ test("體積守恆幾何重構：createSolderPasteGeometry 頂點皆為有限值
 
 test("雙模視覺切換：外觀模式支援真實外觀與品質熱圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.S && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.S && dom.window.SPI_MODULES);
   const w = dom.window, S = H.S;
 
   assert.equal(S.sim3dMode, "real", "預設為真實外觀模式");
@@ -148,7 +149,7 @@ test("雙模視覺切換：外觀模式支援真實外觀與品質熱圖", { ski
 
 test("雙向焦點聯動：點選焊墊同步更新 2D 截面剖面、HUD 形狀因子與 3D 高亮環", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.selectPadForProfile && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.selectPadForProfile && dom.window.SPI_MODULES);
   const w = dom.window;
 
   const mockPad = {
@@ -180,7 +181,7 @@ test("雙向焦點聯動：點選焊墊同步更新 2D 截面剖面、HUD 形狀
 
 test("局部不良密度（OOS Density）空間雜湊：計算鄰近區域不良密度並與色階映射一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.computeLocalOosDensity && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.computeLocalOosDensity && dom.window.SPI_MODULES);
   const S = H.S;
   const saved = [S.specs, S.htol, S.step, S.specsG, S.heightUnit];
   try {
@@ -216,7 +217,7 @@ test("局部不良密度（OOS Density）空間雜湊：計算鄰近區域不良
 
 test("3D InstancedMesh 批次渲染、高密度降階、pick 反查與不良密度著色自動切換", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.build3D && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.build3D && w.SPI_MODULES);
   const T = H.T, S = H.S;
 
   // 點選「不良密度」著色時，若在「真實外觀」應自動切換至「品質熱圖」
@@ -272,7 +273,7 @@ test("3D InstancedMesh 批次渲染、高密度降階、pick 反查與不良密�
 
 test("真實外觀：不良焊墊以判定色標出、不良元件畫位置環、圖例與畫面一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.build3D && w.SPI_TEST_HOOK.S?.A?.defRows?.length && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.build3D && w.SPI_MODULES.S?.A?.defRows?.length && w.SPI_MODULES);
   const T = H.T, S = H.S, THREE = w.THREE;
   T.ok = true; T.root = new THREE.Group(); T.cam = new THREE.PerspectiveCamera(45, 1, 0.1, 500); T.fitSpan = null;
   const saved = { rows: S.rows, board: S.board, group: S.group, mode: S.sim3dMode, color: S.colorMode, ghost: S.ghost, brg: S.bridgeWarn };
@@ -323,7 +324,7 @@ test("真實外觀：不良焊墊以判定色標出、不良元件畫位置環�
 });
 
 function loadCompModules() {
-  const code = fs.readFileSync(path.join(ROOT, "spi-spc.html"), "utf8");
+  const code = fs.readFileSync(__load.HTML, "utf8");
   const fnMatch = code.match(/function resolveComponentSpec[\s\S]*?function pos3D\(rows\)\{[\s\S]*?\n\}/);
   const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r128.min.js"), "utf8");
   const vm = require("vm");
@@ -349,7 +350,7 @@ function loadCompModules() {
 
 test("createSolderPasteGeometry 矩形與圓形網格所有三角面法線皆朝外（不被背面剔除）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.createSolderPasteGeometry && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.createSolderPasteGeometry && dom.window.SPI_MODULES);
   const w = dom.window;
 
   const rRect = { volume: 100, area: 100, height: 120, peaking: 0, coplanarity: 0 };
@@ -560,7 +561,7 @@ test("潔淨參考外框與嚴謹略過策略：buildComponent3DObject 與 build
 
 test("build3D 整合驗證：Gerber 背景焊墊／板框與範圍縮小隱藏隔離", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.build3D && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.build3D && dom.window.SPI_MODULES);
   const w = dom.window;
 
   H.T.ok = true;
@@ -609,7 +610,7 @@ test("build3D 整合驗證：Gerber 背景焊墊／板框與範圍縮小隱藏�
 
 test("3D 零件模擬三態切換：#seg3dCompMode 預設隱藏並支援佔位外框與實心外框", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.S && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.S && w.SPI_MODULES);
   const S = H.S;
 
   assert.equal(S.comp3dMode, "off", "預設零件模擬模式為隱藏 off（符合 SPI 錫膏檢測定位）");

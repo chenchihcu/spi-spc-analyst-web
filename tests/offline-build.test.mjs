@@ -28,6 +28,10 @@ test("離線打包：單一檔案、無外部腳本或 vendor 資源、含離線
     assert.match(html, /window\.SPI_PDF_FONTS=\{reg:"[A-Za-z0-9+/=]{1000,}",bold:"/, "需內嵌 PDF 中文字型");
     assert.match(html, /window\.SPI_KB_RULES=\{/, "需內嵌製程規則");
     assert.match(html, /id="appBuilt">2026-01-02 11:04:05</, "更新時間依 UTC+8 注入");
+    // 內嵌資料必須在主腳本之前，且每個內嵌腳本都能通過語法檢查（曾因錨點落在註解內而產生壞腳本）
+    assert.ok(html.indexOf("window.SPI_KB_RULES=") < html.indexOf('<script id="app">'), "規則資料需在主腳本之前");
+    const vm = require("vm");
+    for (const m of html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new vm.Script(m[1]), "離線版內嵌腳本語法需正確");
   } finally { await rm(out, { recursive: true, force: true }); }
 });
 
@@ -47,7 +51,7 @@ function page(offline) {
     w.fetch = async () => { throw new Error("離線測試不應連網"); };
     withIdb(w);
     if (offline) w.SPI_OFFLINE = true;
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs, creates };
@@ -68,7 +72,7 @@ async function importCsv(dom) {
 
 test("離線模式：匯入只在記憶體分析，規格套用到本回合後解鎖，不寫入資料庫", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page(true);
-  const w = dom.window, d = w.document, $ = (s) => d.querySelector(s), H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, $ = (s) => d.querySelector(s), H = w.SPI_MODULES;
   await tick(50);
   let created = 0;
   const orig = H.RecDB.create; H.RecDB.create = async (...a) => { created++; return orig.apply(H.RecDB, a); };
@@ -106,11 +110,11 @@ test("網站版（無離線旗標）未登入時仍拒絕正式新匯入", { ski
   assert.equal($("#offlineBanner").hidden, true);
   await importCsv(dom);
   $("#inRev").value = "A"; $("#inWorkOrder").value = "WO1"; $("#selSide").value = "TOP";
-  const before = w.SPI_TEST_HOOK.S.runs.length;
+  const before = w.SPI_MODULES.S.runs.length;
   $("#btnApply").click();
   assert.ok(await until(() => $("#recNote .err")), "網站版需顯示阻擋原因");
   assert.doesNotMatch($("#recNote").textContent, /離線/);
-  assert.equal(w.SPI_TEST_HOOK.S.runs.length, before, "網站版未登入不可建立新回合");
+  assert.equal(w.SPI_MODULES.S.runs.length, before, "網站版未登入不可建立新回合");
   assert.deepEqual(errs, []);
   w.close();
 });

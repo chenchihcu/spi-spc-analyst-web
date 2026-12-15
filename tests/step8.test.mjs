@@ -97,7 +97,7 @@ function createPage(url = "https://spi.example/", extra = {}) {
         static get activeCount() { return chartCount; }
       };
 
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       Object.assign(w, extra);
     }
   });
@@ -106,7 +106,7 @@ function createPage(url = "https://spi.example/", extra = {}) {
 test("D-63 不良柏拉圖：Y 軸為整數、Y2 為累積%、有處數註記、空態顯示文字", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
   assert.ok(H.drawPareto, "公開 drawPareto hook");
 
   // 1. 柏拉圖卡片下方有「一個焊墊可有多種不良，處數 ≥ 不良焊墊數」註記
@@ -134,7 +134,7 @@ test("D-63 不良柏拉圖：Y 軸為整數、Y2 為累積%、有處數註記、
 test("D-31 原生列印：#printHead 包含 nowrap 欄位、空欄不出現 ｜ ｜、document.title 設為 PDF 檔名", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
 
   assert.ok(H.pdfFileName, "公開 pdfFileName hook");
   assert.ok(H.beforePrint, "公開 beforePrint hook");
@@ -159,7 +159,7 @@ test("D-31 原生列印：#printHead 包含 nowrap 欄位、空欄不出現 ｜ 
 test("D-65 3D 模擬快照：提供 capture3DImage，在 sim3d 工具列加入下載按鈕", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
 
   assert.ok(H.capture3DImage, "公開 capture3DImage hook");
   const snapAct = d.querySelector('[data-exp-act="snap-3d"]');
@@ -179,7 +179,7 @@ test("D-65 3D 模擬快照：提供 capture3DImage，在 sim3d 工具列加入�
 test("R-PDF 與 M-01：分析報告頁籤、10 個章節勾選、生成多頁 PDF 與字型嵌入", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
 
   // 1. 頁籤與面板
   const repTab = d.querySelector('.tab[data-tab="report"]');
@@ -233,7 +233,7 @@ test("R-PDF 與 M-01：分析報告頁籤、10 個章節勾選、生成多頁 PD
 test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const H = dom.window.SPI_TEST_HOOK;
+  const H = dom.window.SPI_MODULES;
   const ok = { connected: true, w: 800, h: 400, lost: false, calls: 12, alpha: 255, meshes: 100 };
   assert.equal(H.diag3D(ok), null, "正常畫面不報錯");
   assert.equal(H.diag3D({ ...ok, calls: -1, alpha: -1 }), null, "量不到（-1）視為正常");
@@ -248,7 +248,7 @@ test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { sk
 
 test("3D 示意位置：受控座標只有元件中心時展開焊墊，不寫回焊墊 X/Y", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_TEST_HOOK?.pos3D && dom.window.SPI_TEST_HOOK);
+  const H = await waitFor(() => dom.window.SPI_MODULES?.pos3D && dom.window.SPI_MODULES);
   // 2026-10-28 正式站：受控座標檔回合只有 componentX/Y，build3D 讀 r.x 得 NaN，整個 3D 空白
   const mk = (pad, comp, cx, cy) => ({ board: "B09", pad, comp, componentX: cx, componentY: cy, w: 0.7, d: 0.7 });
   const rows = [mk("U1-1", "U1", 10, 20), mk("U1-2", "U1", 10, 20), mk("U1-3", "U1", 10, 20), mk("U1-4", "U1", 10, 20),
@@ -271,7 +271,7 @@ test("3D 示意位置：受控座標只有元件中心時展開焊墊，不寫�
 
 test("3D 座標優先順序與虛擬格狀警示：componentX/Y 優先於 gridPos，全板 gridPos 時 pos3DNote 明確提示", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.pos3D && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.pos3D && w.SPI_MODULES);
   // 1. 同時具有 componentX/Y 與 gridPos 時，優先使用元件中心，不可被 gridPos 覆蓋
   const mixedRow = { board: "B01", pad: "U1-1", comp: "U1", x: 4, y: 4, gridPos: true, componentX: 50, componentY: 60, w: 0.7, d: 0.7 };
   H.T.pos = null;
@@ -297,7 +297,7 @@ test("3D 座標優先順序與虛擬格狀警示：componentX/Y 優先於 gridPo
 
 test("受控座標匯入 → buildRows → 3D 示意位置皆為有限值（使用者實際資料路徑）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.pos3D && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.pos3D && w.SPI_MODULES);
   // 範例資料與舊本機回合走格狀回退（gridPos），驗不到受控座標路徑；這裡照正式匯入的 o.place.controlled 建列
   // 兩種實際輸入：沒有 X/Y 欄（x 為 undefined）與廠商格式轉換後 X/Y 欄空白（x 為 null；isFinite(null) 為 true）
   for (const [label, head, cells] of [["無 X/Y 欄", "", ""], ["X/Y 欄空白", ",X,Y", ",,"]]) {
@@ -325,7 +325,7 @@ test("受控座標匯入 → buildRows → 3D 示意位置皆為有限值（使�
 
 test("3D 鏡頭依板面大小對準：範例板不變、大板等比放大、超過 1 公尺提示單位", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.fit3D && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.fit3D && w.SPI_MODULES);
   // 範例板 60 mm：與原本固定值相同（不改既有畫面）
   assert.deepEqual({ ...H.fit3D(60) }, { rad: 78, min: 20, max: 160, near: 0.1, far: 500 });
   // 小板（單一元件約 8 mm）不拉近：放大後的錫膏高度不隨板面縮放，拉近會超出畫面（PR #74 審查）
@@ -361,7 +361,7 @@ test("3D 鏡頭依板面大小對準：範例板不變、大板等比放大、�
 test("3D 側欄出錯不擋 3D 初始化：safeBoard2D 標示錯誤並回傳 false", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await tick(80);
-  const w = dom.window, H = w.SPI_TEST_HOOK;
+  const w = dom.window, H = w.SPI_MODULES;
   const errs = [];
   w.console.error = (...a) => errs.push(a);
   const S = H.S, saved = S.A;
@@ -378,7 +378,7 @@ test("前端座標檔登錄守衛 placeSizeErr 與伺服器 placementSizeError �
   const { placementSizeError } = await import("../lib/controlled-import.mjs");
   const dom = createPage();
   await tick(80);
-  const H = dom.window.SPI_TEST_HOOK;
+  const H = dom.window.SPI_MODULES;
   const cases = [
     [[{ x: 0, y: 0 }, { x: 7431, y: 4761 }], "mm"],
     [[{ x: 0, y: 0 }, { x: 188.7, y: 120.9 }], "mil"],
@@ -403,7 +403,7 @@ test("前端座標檔登錄守衛 placeSizeErr 與伺服器 placementSizeError �
 
 test("2D 全板熱圖模式切換：#segHeatMode 在各板平均與不良密度間切換並更新副標與圖例", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.drawHeat && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.drawHeat && w.SPI_MODULES);
   const seg = w.document.getElementById("segHeatMode");
   assert.ok(seg, "全板熱圖卡片應有顯示模式切換群組");
   const btnAvg = seg.querySelector('[data-hm="avg"]'), btnDen = seg.querySelector('[data-hm="density"]');
@@ -422,7 +422,7 @@ test("2D 全板熱圖模式切換：#segHeatMode 在各板平均與不良密度�
 
 test("後補套用座標檔 (syncPlaceToCurrentRun) 後即時重算並更新 LISA 空間自相關與 2D 熱圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_TEST_HOOK?.syncPlaceToCurrentRun && w.SPI_TEST_HOOK);
+  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.syncPlaceToCurrentRun && w.SPI_MODULES);
   // 建立一個只有 gridPos 虛擬座標的回合（16 顆元件）
   const gridRows = [];
   const csvLines = ["RefDes,X,Y,Layer"];

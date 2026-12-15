@@ -66,18 +66,18 @@ export async function applyPlaceFromPicker(w, d, part, rev) {
   );
   row?.querySelector('[data-pact="use-place"]')?.click();
   await until(
-    () => w.SPI_TEST_HOOK.getPlace()?.part === part && (!rev || w.SPI_TEST_HOOK.getPlace()?.rev === rev),
+    () => w.SPI_MODULES.getPlace()?.part === part && (!rev || w.SPI_MODULES.getPlace()?.rev === rev),
     100
   );
   d.querySelector('#recPickerClose')?.click();
 }
 
 export function getPlacePart(w) {
-  return w.SPI_TEST_HOOK.getPlace()?.part ?? '';
+  return w.SPI_MODULES.getPlace()?.part ?? '';
 }
 
 export function getPlaceRev(w) {
-  return w.SPI_TEST_HOOK.getPlace()?.rev ?? '';
+  return w.SPI_MODULES.getPlace()?.rev ?? '';
 }
 
 export async function openPickerReload(d) {

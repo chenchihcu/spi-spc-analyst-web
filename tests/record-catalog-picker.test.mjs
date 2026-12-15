@@ -26,7 +26,7 @@ function page(saved = [], { fetch: fetchStub, cloud } = {}) {
     if (fetchStub) w.fetch = fetchStub;
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs };
@@ -39,8 +39,8 @@ async function until(fn, n = 150) { for (let i = 0; i < n; i++) { if (fn()) retu
 async function cloudPage() {
   const cloud = await createCloudHarness();
   const result = page([], { cloud });
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 
@@ -71,11 +71,11 @@ async function importMeasurement(dom, cloud, { part, rev = 'V1', side = 'TOP', l
   $('#inRev').value = rev;
   $('#inWorkOrder').value = `WO-${lot}`;
   $('#inImpStencil').value = '120';
-  const specBytes = w.eval(`(()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(part)},stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()`);
+  const specBytes = (()=>{const sp={schema:"spi-part-spec/1",part:JSON.parse(JSON.stringify(part)),stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part, makeDefault: true }, specBytes);
-  const before = w.eval('S.runs.length');
+  const before = w.SPI_MODULES.S.runs.length;
   $('#btnApply').click();
-  assert.ok(await until(() => w.eval('S.runs.length') === before + 1), `應建立 ${lot} 正式分析回合：${$('#recNote').textContent}`);
+  assert.ok(await until(() => w.SPI_MODULES.S.runs.length === before + 1), `應建立 ${lot} 正式分析回合：${$('#recNote').textContent}`);
 }
 
 async function pickFile(dom, name, text) {

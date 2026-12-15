@@ -27,11 +27,11 @@ function page(saved, cloud, preloadPlace) {
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   // 座標檔不再存於瀏覽器：以測試掛鉤模擬「目前已選取的座標檔」
-  if (preloadPlace) dom.window.SPI_TEST_HOOK.setPlace(JSON.parse(preloadPlace));
+  if (preloadPlace) dom.window.SPI_MODULES.setPlace(JSON.parse(preloadPlace));
   return { dom, errs };
 }
 const CSV = "Board,Pad,Component,Volume,Height(um),Area\n" + Array.from({ length: 60 }, (_, i) => `B${Math.floor(i / 6) + 1},P${i % 6},U1,${100 + (i % 5)},120,100`).join("\n");
@@ -45,8 +45,8 @@ async function pickFile(dom, name, text) {
 async function cloudPage(saved = []) {
   const cloud = await createCloudHarness();
   const result = page(saved, cloud);
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 async function selectPlace(dom, cloud, part, rev = 'V1', side = 'TOP', ref = 'U1') {
@@ -63,7 +63,7 @@ async function selectPlace(dom, cloud, part, rev = 'V1', side = 'TOP', ref = 'U1
 }
 async function uploadSpec(dom, cloud, part) {
   const w = dom.window;
-  const bytes = w.eval(`(()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(part)},stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()`);
+  const bytes = (()=>{const sp={schema:"spi-part-spec/1",part:JSON.parse(JSON.stringify(part)),stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part, makeDefault: true }, bytes);
 }
 function setImportFields(d, part, lot, rev = 'V1', workOrder = `WO-${lot}`) {
@@ -79,7 +79,7 @@ async function seedHistorical(w, rec, source) {
   const row = { id: rec.id || `historical${String(++historicalSeq).padStart(12, '0')}`,
     user: 'historical@example.test', created: Date.now(), bytes: bytes.length,
     sha256: createHash('sha256').update(bytes).digest('hex'), lifecycle: 'legacy', ...rec };
-  const db = await w.SPI_TEST_HOOK.LocalRec.open();
+  const db = await w.SPI_MODULES.LocalRec.open();
   await new Promise((resolve, reject) => {
     const tx = db.transaction(['files', 'meta'], 'readwrite');
     tx.objectStore('files').put(new w.Uint8Array(bytes), row.id);
@@ -101,13 +101,15 @@ test("匯入來源未標高度單位時顯示未知並阻止套用；明確選 �
   d.querySelector("#optH").dispatchEvent(new w.Event("change", { bubbles: true }));
   assert.match(d.querySelector("#mapPrev").textContent, /高度 120 µm/);
   assert.equal(d.querySelector("#btnApply").disabled, false, "明確指定 µm 後不再因單位阻擋");
-  const unknown = w.SPI_TEST_HOOK.specDownloadInfo({ part: "P1" });
+  const unknown = w.SPI_MODULES.specDownloadInfo({ part: "P1" });
   assert.equal(unknown.filename, "料號規格_P1_版本未知.json");
   assert.match(unknown.warning, /沒有版本號/);
-  const known = w.SPI_TEST_HOOK.specDownloadInfo({ part: "P1", ver: 3 });
+  const known = w.SPI_MODULES.specDownloadInfo({ part: "P1", ver: 3 });
   assert.equal(known.filename, "料號規格_P1_v3.json");
   assert.equal(known.warning, "");
-  w.eval("SPI_TEST_HOOK.S.runId=null;SPI_TEST_HOOK.S.rows=[{group:'0402',groupBasis:'package'}];SPI_TEST_HOOK.updateRailSummary()");
+  { w.SPI_MODULES.S.runId=null;
+w.SPI_MODULES.S.rows=[{group:'0402',groupBasis:'package'}];
+w.SPI_MODULES.updateRailSummary() };
   assert.match(d.querySelector("#railChipSummary").textContent, /分組依據：封裝/);
   assert.deepEqual(errs, []);
   dom.window.close();
@@ -115,7 +117,7 @@ test("匯入來源未標高度單位時顯示未知並阻止套用；明確選 �
 
 test("UNKNOWN_UNIT 恢復舊回合時停用高度分析與規格比較", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page([], null);
-  const w = dom.window, d = w.document, h = w.SPI_TEST_HOOK, S = h.S;
+  const w = dom.window, d = w.document, h = w.SPI_MODULES, S = h.S;
   w.eval("saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}");
   assert.ok(await until(() => S.runId != null && d.querySelector("#selRun option:checked")?.textContent), "等待舊回合測試頁面完成初始載入");
   const rows = [];
@@ -150,7 +152,7 @@ test("JS 版 SHA-256（瀏覽器不支援內建時使用）與標準結果相同
   await tick(50);
   const w = dom.window;
   for (const s of ["", "abc", "a".repeat(55), "a".repeat(56), "a".repeat(64), "中文批號 L2410", "x".repeat(100000)]) {
-    const hex = w.eval(`SPI_TEST_HOOK.sha256js(new TextEncoder().encode(${JSON.stringify(s)}))`);
+    const hex = w.SPI_MODULES.sha256js(new TextEncoder().encode(JSON.parse(JSON.stringify(s))));
     assert.equal(hex, createHash("sha256").update(s).digest("hex"), `長度 ${s.length}`);
   }
 });
@@ -166,19 +168,19 @@ test("受控欄位必填；存入後才建立回合，回合帶來源資訊；�
   $("#inLot").value = ""; $("#inPart").value = "";
   $("#btnApply").click(); await tick(50);
   assert.match($("#recNote").textContent, /請填寫料號、版次，以及製令工單或量測日期/);
-  assert.equal(w.eval("S.runs.length"), 2, "未填不建立回合");
+  assert.equal(w.SPI_MODULES.S.runs.length, 2, "未填不建立回合");
   setImportFields(d, '301-000100124', 'L2410-01');
   await uploadSpec(dom, cloud, '301-000100124');
   $("#btnApply").click();
-  assert.ok(await until(() => w.eval("S.runs.length") === 3), "存入後建立回合");
-  const src = JSON.parse(w.eval("JSON.stringify(SPI_TEST_HOOK.curRun().info.src)"));
+  assert.ok(await until(() => w.SPI_MODULES.S.runs.length === 3), "存入後建立回合");
+  const src = JSON.parse(JSON.stringify(w.SPI_MODULES.curRun().info.src));
   assert.equal(src.lot, "L2410-01"); assert.equal(src.part, "301-000100124"); assert.equal(src.store, "cloud"); assert.equal(src.user, "admin@example.test");
   assert.equal(src.sha256, createHash("sha256").update(CSV).digest("hex"), "指紋為原始檔的 SHA-256");
-  assert.match(w.eval("SPI_TEST_HOOK.reportMd()"), /批號 L2410-01｜產品料號 301-000100124/, "報告帶批號與料號");
+  assert.match(w.SPI_MODULES.reportMd(), /批號 L2410-01｜產品料號 301-000100124/, "報告帶批號與料號");
   // 資料庫頁
   openPickerTab(d, 'spi');
   assert.ok(await until(() => !$("#recPickerModal").hidden && /L2410-01/.test($("#tblPickSpi").textContent)));
-  assert.equal(w.eval("SPI_TEST_HOOK.RecDB.mode"), "cloud");
+  assert.equal(w.SPI_MODULES.RecDB.mode, "cloud");
   $('#tblPickSpi [data-pact="ver"]').click();
   assert.ok(await until(() => !$("#proofModal").hidden && $("#proofBody").textContent.length > 20), "驗證對話框應顯示證明內容");
   assert.match($("#proofBody").textContent, /指紋|SHA|相同|一致/);
@@ -203,11 +205,11 @@ test("重複檔沿用既有紀錄；從資料庫開啟不重複存；管理者�
   for (let k = 0; k < 2; k++) {
     await pickFile(dom, "a.csv", CSV);
     setImportFields(d, 'P1', 'L1'); $("#btnApply").click();
-    assert.ok(await until(() => w.eval("S.runs.length") === 3 + k));
+    assert.ok(await until(() => w.SPI_MODULES.S.runs.length === 3 + k));
   }
-  const recs = await w.eval("SPI_TEST_HOOK.RecDB.list()");
+  const recs = await w.SPI_MODULES.RecDB.list();
   assert.equal(recs.filter(r => r.kind === 'spi').length, 1, "相同原始檔與料號版次面別只存一筆");
-  assert.equal(w.eval("S.runs[2].info.src.id"), w.eval("S.runs[3].info.src.id"), "兩個回合連到同一筆紀錄");
+  assert.equal(w.SPI_MODULES.S.runs[2].info.src.id, w.SPI_MODULES.S.runs[3].info.src.id, "兩個回合連到同一筆紀錄");
   assert.equal($("#impDupNotice").hidden, false, "409 後應保留可讀的重複檔提示");
   // 從資料庫開啟
   openPickerTab(d, 'spi');
@@ -217,15 +219,15 @@ test("重複檔沿用既有紀錄；從資料庫開啟不重複存；管理者�
   assert.equal($("#inLot").readOnly, true); assert.equal($("#inPart").readOnly, true);
   assert.match($("#recNote").textContent, /不會重複存檔/);
   $("#btnApply").click();
-  assert.ok(await until(() => w.eval("S.runs.length") === 5));
-  assert.equal((await w.eval("SPI_TEST_HOOK.RecDB.list()")).filter(r => r.kind === 'spi').length, 1, "開啟後套用不新增紀錄");
+  assert.ok(await until(() => w.SPI_MODULES.S.runs.length === 5));
+  assert.equal((await w.SPI_MODULES.RecDB.list()).filter(r => r.kind === 'spi').length, 1, "開啟後套用不新增紀錄");
   assert.ok(d.querySelector('#tblPickSpi [data-pact=del]'), "管理者可見刪除鈕");
   const spiId = recs.find(r => r.kind === "spi").id;
   $('#tblPickSpi [data-pact=del]').click();
   assert.ok(await until(() => $("#confirmModal").classList.contains("open")), "刪除確認須以 .open 顯示 db-modal");
   $("#confirmOk").click();
   assert.ok(await until(() => $("#confirmModal").hidden));
-  assert.equal((await w.eval("SPI_TEST_HOOK.RecDB.list()")).filter(r => r.kind === "spi").length, 0);
+  assert.equal((await w.SPI_MODULES.RecDB.list()).filter(r => r.kind === "spi").length, 0);
   assert.match($("#stateSpi").textContent, /雲端檔已刪除/);
   openPickerTab(d, 'specs');
   $("#recAuditBox").open = true; $("#recAuditBox").dispatchEvent(new w.Event("toggle"));
@@ -259,13 +261,13 @@ test("座標檔：受控欄位未填不能上傳；存入後可在資料庫選�
   await tick(50);
   $('#btnSubmitRef').click();
   assert.match($("#upPlaceState").textContent || $("#upPlaceState").innerHTML, /請填寫正式料號、版次/);
-  assert.equal((await w.eval("SPI_TEST_HOOK.RecDB.list()")).length, 0);
+  assert.equal((await w.SPI_MODULES.RecDB.list()).length, 0);
   await uploadPlaceViaPicker(w, d, {
     part: 'X3000', rev: 'V5', side: 'TOP', unit: 'mm',
     body: Buffer.from(PL), name: 'p.csv',
   });
   assert.match($("#placeState").textContent, /料號 X3000 版次 V5.*1 個元件/);
-  const list = await w.eval("SPI_TEST_HOOK.RecDB.list()");
+  const list = await w.SPI_MODULES.RecDB.list();
   assert.equal(list.length, 1); assert.equal(list[0].kind, "place"); assert.equal(list[0].comps, 1);
   // 料號不同的提醒（量測檔用通用格式）
   $("[data-tab=data]").click(); sv.value = "generic"; sv.dispatchEvent(new w.Event("change"));
@@ -295,12 +297,12 @@ test("開啟歷史立榮紀錄：無原座標不借用目前座標；有原座�
   const noPlace = await seedHistorical(w, { kind: 'spi', part: 'PW', lot: 'LW', side: 'TOP', vendor: 'lirong', name: 'W_TOP.csv', stencil: 120 }, WIDE);
   const place = await seedHistorical(w, { id: placeId, kind: 'place', part: 'PW', rev: 'V1', side: 'TOP', unit: 'mm', name: 'pl.csv' }, placeText);
   assert.match($('#placeState').textContent, /料號 PW 版次 V1/);
-  await w.SPI_TEST_HOOK.openRecord(noPlace, { autoApply: false });
+  await w.SPI_MODULES.openRecord(noPlace, { autoApply: false });
   assert.match($('#mapPrev').textContent, /尚未選取受控座標檔/, '歷史紀錄不得借用後來載入的座標');
   assert.match($('#toast').textContent, /當時沒有使用座標檔/);
   const withPlace = await seedHistorical(w, { kind: 'spi', part: 'PW', lot: 'LP', side: 'TOP', vendor: 'lirong', name: 'W_TOP.csv', stencil: 120, placeId: place.id }, WIDE);
   $('#placeClear').click();
-  await w.SPI_TEST_HOOK.openRecord(withPlace, { autoApply: false });
+  await w.SPI_MODULES.openRecord(withPlace, { autoApply: false });
   assert.match($('#mapPrev').textContent, /座標檔對應 1\/1/, '帶回歷史紀錄實際引用的座標檔');
   assert.equal($('#inLot').value, 'LP');
   assert.deepEqual(errs, []);
@@ -315,7 +317,7 @@ test("開啟沒有座標引用的通用格式歷史紀錄：不論加工廠格�
   const w = dom.window, $ = (s) => w.document.querySelector(s);
   const generic = await seedHistorical(w, { kind: 'spi', part: 'PG', lot: 'LG', side: 'TOP', vendor: 'generic', name: 'g.csv', stencil: 120 }, CSV);
   assert.match($('#placeState').textContent, /料號 PG 版次 V1/);
-  await w.SPI_TEST_HOOK.openRecord(generic, { autoApply: false });
+  await w.SPI_MODULES.openRecord(generic, { autoApply: false });
   assert.doesNotMatch($('#mapPrev').textContent, /座標檔已套用/, '歷史通用格式紀錄不得借用目前座標');
   assert.match($('#toast').textContent, /當時沒有使用座標檔/);
   assert.deepEqual(errs, []);
@@ -335,7 +337,7 @@ test("歷史紀錄開啟失敗不污染下一次匯入；原座標缺失時可�
   await pickFile(dom, "ok.csv", CSV);
   assert.equal($("#inLot").readOnly, false, "沒有沿用失敗的紀錄");
   assert.equal($("#inLot").value, "");
-  assert.equal(w.eval('S.runs.length'), 2, '壞檔沒有建立分析回合');
+  assert.equal(w.SPI_MODULES.S.runs.length, 2, '壞檔沒有建立分析回合');
   // 歷史量測原先連結的座標已不存在；讀取時不能套用當前座標。
   const WIDE = "Component ID,Height(%)1,Volume(%)1,Area(%)1,PAD ID,Result1,Height(%)2,Volume(%)2,Area(%)2,Result2\nC1_1,100,101,99,1,PASS,102,103,98,PASS\n";
   const missing = 'missingplace0000000000';
@@ -355,7 +357,7 @@ test("歷史舊資料回合在選取相符座標檔後即時套用檢視座標�
   const { dom, errs } = page([]);
   await tick(50);
   const w = dom.window, d = w.document, $ = (s) => d.querySelector(s);
-  const hook = w.SPI_TEST_HOOK;
+  const hook = w.SPI_MODULES;
 
   // 1. 建立未受控歷史量測紀錄（301-000100124，TOP 面，無 placeId）
   const head = ["Component ID", "Height(%)1", "Volume(%)1", "Area(%)1", "PAD ID", "Result1", "Height(%)2", "Volume(%)2", "Area(%)2", "Result2"].join(",");
@@ -440,7 +442,7 @@ test("歷史舊資料回合在選取相符座標檔後即時套用檢視座標�
 test("3D 示意網格警示的「套用座標檔」按鈕開啟座標檔庫", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page([]);
   const d = dom.window.document, $ = (s) => d.querySelector(s);
-  assert.ok(await until(() => dom.window.SPI_TEST_HOOK && typeof $("#btnGridApplyPlace")?.onclick === "function"), "頁面初始化完成並掛上按鈕事件");
+  assert.ok(await until(() => dom.window.SPI_MODULES && typeof $("#btnGridApplyPlace")?.onclick === "function"), "頁面初始化完成並掛上按鈕事件");
   const btn = $("#grid3dWarn #btnGridApplyPlace");
   assert.ok(btn, "警示橫幅內應有套用座標檔按鈕");
   btn.click();
@@ -484,18 +486,18 @@ test("從 3D 警示開啟座標庫：已選取座標檔仍顯示「套用到目�
   }, gzipSync(raw));
   assert.ok(res.record);
 
-  await w.SPI_TEST_HOOK.openRecord(res.record, { autoApply: false });
+  await w.SPI_MODULES.openRecord(res.record, { autoApply: false });
   $("#btnApply").click();
-  assert.ok(await until(() => w.SPI_TEST_HOOK.curRun()?.info?.src?.id === res.record.id), "應建立處於示意網格之分析回合");
-  const cur = w.SPI_TEST_HOOK.curRun();
+  assert.ok(await until(() => w.SPI_MODULES.curRun()?.info?.src?.id === res.record.id), "應建立處於示意網格之分析回合");
+  const cur = w.SPI_MODULES.curRun();
   assert.equal(cur.rows[0].gridPos, true, "尚未套用檢視座標前應為 gridPos");
 
   // 模擬已預先載入 PLACE（例如先前或另一操作已選取），但目前回合仍處於示意網格
-  await w.SPI_TEST_HOOK.usePlaceRec(p301Rec);
+  await w.SPI_MODULES.usePlaceRec(p301Rec);
   assert.equal(getPlacePart(w), part);
   assert.equal(cur.rows[0].gridPos, true);
 
-  w.SPI_TEST_HOOK.setTab("sim3d");
+  w.SPI_MODULES.setTab("sim3d");
   assert.equal($("#grid3dWarn").style.display, "block", "3D 警示橫幅應顯示");
 
   // 模擬先前殘留搜尋字串
@@ -561,10 +563,10 @@ test("從 3D 警示開啟選取不符座標檔：維持視窗開啟並在 #recPi
     validation_source: "legacy",
   }, gzipSync(raw));
 
-  await w.SPI_TEST_HOOK.openRecord(res.record, { autoApply: false });
+  await w.SPI_MODULES.openRecord(res.record, { autoApply: false });
   $("#btnApply").click();
-  assert.ok(await until(() => w.SPI_TEST_HOOK.curRun()?.info?.src?.id === res.record.id));
-  w.SPI_TEST_HOOK.setTab("sim3d");
+  assert.ok(await until(() => w.SPI_MODULES.curRun()?.info?.src?.id === res.record.id));
+  w.SPI_MODULES.setTab("sim3d");
 
   $("#grid3dWarn #btnGridApplyPlace").click();
   assert.ok(await until(() => !$("#recPickerModal").hidden && d.querySelector('#tblPickPlace [data-pact="use-place"]')));
@@ -572,7 +574,7 @@ test("從 3D 警示開啟選取不符座標檔：維持視窗開啟並在 #recPi
   assert.ok(await until(() => /無法套用至目前回合/.test($("#recPickerNotice").textContent)), "#recPickerNotice 應顯示具體無法套用原因");
   assert.match($("#recPickerNotice").textContent, /料號不符/);
   assert.equal($("#recPickerModal").hidden, false, "套用失敗時應維持視窗開啟");
-  assert.equal(w.SPI_TEST_HOOK.curRun().rows[0].gridPos, true, "失敗時不得清除 gridPos");
+  assert.equal(w.SPI_MODULES.curRun().rows[0].gridPos, true, "失敗時不得清除 gridPos");
   assert.equal($("#grid3dWarn").style.display, "block", "失敗時應維持 3D 警示橫幅");
   assert.deepEqual(errs, []);
 });
@@ -581,7 +583,7 @@ test("原座標遺失之 active 回合、未標面別自動推定、與部分未
   const { dom, errs } = page([]);
   await tick(50);
   const w = dom.window, d = w.document, $ = (s) => d.querySelector(s);
-  const h = w.SPI_TEST_HOOK;
+  const h = w.SPI_MODULES;
 
   const GEN_CSV = "Board,Pad,Component,Volume,Height(um),Area\n" +
     [1, 2, 3, 4, 5].flatMap(b => [
@@ -645,7 +647,7 @@ test("原座標遺失之 active 回合、未標面別自動推定、與部分未
 
 test("狀態膠囊定義：兩顆燈只描述目前分析回合，燈號與文案一一對應", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page([]);
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
   assert.ok(await until(() => typeof hook.loadStateModel === "function"));
   const m = (o) => JSON.parse(JSON.stringify(hook.loadStateModel(o)));
   const active = { lifecycle: "active", placeId: "P1", unmatchedRefs: [] };

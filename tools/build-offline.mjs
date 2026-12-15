@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { formatBuilt } from './build-time.mjs';
+import { renderHtml } from './build-spa.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_BYTES = 15 * 1024 * 1024; // claude.ai 頁面上限 16 MB，留 1 MB 餘裕
@@ -19,9 +20,10 @@ function replaceOnce(html, pattern, replacement, label) {
   return html.split(pattern).join(replacement);
 }
 
-export async function buildOffline({ out = join(root, 'dist-offline'), now = new Date(), name } = {}) {
+export async function buildOffline({ out = join(root, 'dist-offline'), now = new Date(), name, minify = false } = {}) {
   const { APP_VERSION } = await import('../lib/version.mjs');
-  let html = await readFile(join(root, 'spi-spc.html'), 'utf8');
+  // 部署用（minify）：從 src/ 重新打包並壓縮；否則（測試）直接用已提交的 spi-spc.html
+  let html = minify ? await renderHtml(undefined, { minify: true }) : await readFile(join(root, 'spi-spc.html'), 'utf8');
   const built = formatBuilt(now);
 
   const marker = /(id="appBuilt">)[^<]*(<)/;
@@ -59,7 +61,7 @@ export async function buildOffline({ out = join(root, 'dist-offline'), now = new
   ]);
   JSON.parse(kb);
   const data = `<script>window.SPI_PDF_FONTS={reg:"${reg.toString('base64')}",bold:"${bold.toString('base64')}"};window.SPI_KB_RULES=${inlineJs(kb.trim())};</script>`;
-  html = replaceOnce(html, '<script id="core">', `${data}\n<script id="core">`, '核心腳本標籤');
+  html = replaceOnce(html, '<script id="app">', `${data}\n<script id="app">`, '主腳本標籤');
 
   // 5) 守衛：不可再有外部腳本或 vendor 資源
   const leftovers = [...html.matchAll(/<script[^>]*\ssrc=|url\(vendor\//g)];
@@ -74,6 +76,6 @@ export async function buildOffline({ out = join(root, 'dist-offline'), now = new
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { file, bytes, built } = await buildOffline();
+  const { file, bytes, built } = await buildOffline({ minify: true });
   console.log(`Offline build: ${file} (${(bytes / 1048576).toFixed(2)} MB), built ${built} (UTC+8)`);
 }

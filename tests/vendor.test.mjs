@@ -26,7 +26,7 @@ function page(cloud) {
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
     w.confirm = () => true;
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   return { dom, errs };
 }
@@ -40,8 +40,8 @@ function setVendor(dom, v) { const s = dom.window.document.querySelector("#selVe
 async function cloudPage() {
   const cloud = await createCloudHarness();
   const result = page(cloud);
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 async function applyControlledPlace(w, d, part, rev, side, unit, body, name) {
@@ -60,8 +60,8 @@ async function controlledVendorPage(part) {
   await cloud.upload({ kind: 'place', part, rev: 'V1', side: 'TOP', unit: 'mm', name: `${part}-TOP.csv` },
     'RefDes,X,Y,Layer\nC1,10,20,TOP\nR2,30,40,TOP\nG9,50,60,TOP\n');
   const result = page(cloud), w = result.dom.window, d = w.document;
-  await w.SPI_TEST_HOOK.RecDB.ready;
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.ready;
+  await w.SPI_MODULES.RecDB.list();
   d.querySelector('#btnSelectPlace').click();
   for (let i = 0; i < 100 && !d.querySelector('#tblPickPlace [data-pact="use-place"]'); i++) await tick(20);
   assert.ok(d.querySelector('#tblPickPlace [data-pact="use-place"]'), '受控座標應可選取');
@@ -70,7 +70,7 @@ async function controlledVendorPage(part) {
   assert.equal(getPlacePart(w), part);
   d.querySelector('#recPickerClose').click();
   d.querySelector('#selSide').value = 'TOP';
-  const specBytes = w.eval(`(()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(part)},stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()`);
+  const specBytes = (()=>{const sp={schema:"spi-part-spec/1",part:JSON.parse(JSON.stringify(part)),stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part, makeDefault: true }, specBytes);
   return { ...result, cloud };
 }
@@ -104,11 +104,11 @@ test("立榮格式：明確選面後轉成一列一筆，受控座標提供元�
   assert.equal(d.querySelector("#inRunName").value, "DEMO-01_TOP_spi");
   assert.equal(d.querySelector("#inPart").value, "DEMO-01", "料號預填座標檔料號");
   setImportFields(d, 'DEMO-01', 'V5', 'LOT-A');
-  const specBytes = w.eval('(()=>{const sp={schema:"spi-part-spec/1",part:"DEMO-01",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()');
+  const specBytes = (()=>{const sp={schema:"spi-part-spec/1",part:"DEMO-01",stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: 'spec', part: 'DEMO-01', makeDefault: true }, specBytes);
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.rows.length") !== 14; i++) await tick(20);
-  const rows = JSON.parse(w.eval("JSON.stringify(S.rows)"));
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== 14; i++) await tick(20);
+  const rows = JSON.parse(JSON.stringify(w.SPI_MODULES.S.rows));
   assert.equal(rows.length, 14, d.querySelector('#recNote').textContent);
   assert.deepEqual([...new Set(rows.map((r) => r.board))], ["B01", "B02", "B03"]);
   const c1 = rows.find((r) => r.pad === "C1-1" && r.board === "B02");
@@ -246,16 +246,16 @@ test("立榮格式高度 % 匯入後改鋼板厚度：µm 高度依比例換算�
   await pick(dom, "#fileIn", "DEMO-02_TOP_spi.csv", Buffer.from(WIDE));
   setImportFields(d, 'DEMO-02', 'V1', 'LOT-B');
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.rows.length") !== 14; i++) await tick(20);
-  const pick1 = () => JSON.parse(w.eval("JSON.stringify(S.rows.find((r) => r.pad === 'C1-1' && r.board === 'B02'))"));
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== 14; i++) await tick(20);
+  const pick1 = () => JSON.parse(JSON.stringify(w.SPI_MODULES.S.rows.find((r) => r.pad === 'C1-1' && r.board === 'B02')));
   assert.equal(pick1().height, 122.4, "匯入時以 120 µm 換算");
-  assert.equal(w.eval("S.runs.find((r) => r.id === S.runId).info.hPctThk"), 120, "回合記下換算用的厚度");
+  assert.equal(w.SPI_MODULES.S.runs.find((r) => r.id === w.SPI_MODULES.S.runId).info.hPctThk, 120, "回合記下換算用的厚度");
   const inp = d.querySelector("#inStencil2");
   inp.value = "88"; inp.dispatchEvent(new w.Event("change"));
   await tick(60);
   assert.ok(Math.abs(pick1().height - 89.76) < 1e-9, `102% × 88 µm = 89.76，實得 ${pick1().height}`);
   assert.equal(pick1().hpct, 102, "高度 % 不變");
-  assert.equal(w.eval("S.runs.find((r) => r.id === S.runId).info.hPctThk"), 88);
+  assert.equal(w.SPI_MODULES.S.runs.find((r) => r.id === w.SPI_MODULES.S.runId).info.hPctThk, 88);
   inp.value = "120"; inp.dispatchEvent(new w.Event("change"));
   await tick(60);
   assert.ok(Math.abs(pick1().height - 122.4) < 1e-9, "改回 120 µm 換回原值");
@@ -265,49 +265,53 @@ test("立榮格式高度 % 匯入後改鋼板厚度：µm 高度依比例換算�
 test("v9.13.3 前匯入的高度 % 回合（沒有 hPctThk）：回合管理與試產比較顯示警示，重新匯入後取代並消失", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = await controlledVendorPage('DEMO-03');
   await tick(60);
-  const w = dom.window, d = w.document, H = "SPI_TEST_HOOK";
+  const w = dom.window, d = w.document;
   setVendor(dom, "lirong");
   await pick(dom, "#fileIn", "DEMO-03_TOP_spi.csv", Buffer.from(WIDE));
   setImportFields(d, 'DEMO-03', 'V1', 'LOT-C');
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.rows.length") !== 14; i++) await tick(20);
-  const id = w.eval("S.runId");
-  assert.ok(w.eval("!!S.runs.find((r) => r.id === S.runId).info.src"), "匯入後回合連結資料庫原始檔");
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== 14; i++) await tick(20);
+  const id = w.SPI_MODULES.S.runId;
+  assert.ok(!!w.SPI_MODULES.S.runs.find((r) => r.id === w.SPI_MODULES.S.runId).info.src, "匯入後回合連結資料庫原始檔");
   const runsTab = () => d.querySelector('#p-data .subtab[data-sub="runs"]');
   const waitFor = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await tick(20); return fn(); };
 
-  w.eval(`${H}.setTab("data")`); runsTab().click();
+  w.SPI_MODULES.setTab("data"); runsTab().click();
   await tick(100);
   assert.equal(d.querySelector("#runLegacy").hidden, true, "新版匯入（有 hPctThk）不警示");
 
   // 模擬舊版回合：拿掉換算厚度紀錄
-  w.eval("delete S.runs.find((r) => r.id === S.runId).info.hPctThk");
+  delete w.SPI_MODULES.S.runs.find((r) => r.id === w.SPI_MODULES.S.runId).info.hPctThk;
   runsTab().click();
   assert.ok(await waitFor(() => !d.querySelector("#runLegacy").hidden), "回合管理顯示警示");
   assert.match(d.querySelector("#runLegacy").textContent, /舊版匯入的高度 % 資料.*重新匯入原始檔/);
   assert.match(d.querySelector("#runTbl").textContent, /高度需重新匯入/);
 
   // 試產比較：與範例回合比較時也警示，並說明差異可能只是換算厚度不同
-  w.eval(`S.cmpA = ${id}; S.cmpB = S.runs.find((r) => r.sample).id; ${H}.setTab("improve/compare")`);
+  { w.SPI_MODULES.S.cmpA = id;
+w.SPI_MODULES.S.cmpB = w.SPI_MODULES.S.runs.find((r) => r.sample).id;
+w.SPI_MODULES.setTab("improve/compare") };
   await tick(100);
   assert.equal(d.querySelector("#cmpLegacy").hidden, false, "試產比較顯示警示");
   assert.match(d.querySelector("#cmpLegacy").textContent, /差異可能只是換算厚度不同/);
-  w.eval(`S.cmpA = S.runs.filter((r) => r.sample)[0].id; S.cmpB = S.runs.filter((r) => r.sample)[1].id; ${H}.setTab("improve/compare")`);
+  { w.SPI_MODULES.S.cmpA = w.SPI_MODULES.S.runs.filter((r) => r.sample)[0].id;
+w.SPI_MODULES.S.cmpB = w.SPI_MODULES.S.runs.filter((r) => r.sample)[1].id;
+w.SPI_MODULES.setTab("improve/compare") };
   await tick(100);
   assert.equal(d.querySelector("#cmpLegacy").hidden, true, "比較的兩個回合都正常時不警示");
 
   // 重新匯入：開啟原始檔並預選「取代目前回合」，套用後回合記下厚度、警示消失
-  w.eval(`${H}.setTab("data")`); runsTab().click();
+  w.SPI_MODULES.setTab("data"); runsTab().click();
   await waitFor(() => d.querySelector("#runLegacy [data-reimp]"));
   d.querySelector("#runLegacy [data-reimp]").click();
   assert.ok(await waitFor(() => !d.querySelector("#mapBox").hidden), "開啟原始檔的匯入預覽");
   assert.equal(d.querySelector("input[name=impMode][value=replace]").checked, true, "預選取代目前回合");
-  const n = w.eval("S.runs.length");
+  const n = w.SPI_MODULES.S.runs.length;
   await d.querySelector("#btnApply").onclick();
   await tick(100);
-  assert.equal(w.eval("S.runs.length"), n, "取代而非新增回合");
-  assert.equal(w.eval(`S.runs.find((r) => r.id === ${id}).info.hPctThk`), 120, "重新匯入後記下換算厚度");
-  w.eval(`${H}.setTab("data")`); runsTab().click();
+  assert.equal(w.SPI_MODULES.S.runs.length, n, "取代而非新增回合");
+  assert.equal(w.SPI_MODULES.S.runs.find((r) => r.id === id).info.hPctThk, 120, "重新匯入後記下換算厚度");
+  w.SPI_MODULES.setTab("data"); runsTab().click();
   await tick(100);
   assert.equal(d.querySelector("#runLegacy").hidden, true, "重新匯入後不再警示");
   assert.deepEqual(errs, []);
@@ -321,9 +325,9 @@ test("沒有 hPctThk 但來源不是高度 % 格式（通用格式）的回合�
   await pick(dom, "#fileIn", "DEMO-04_TOP_spi.csv", Buffer.from(csv));
   setImportFields(d, 'DEMO-04', 'V1', 'LOT-D');
   d.querySelector("#btnApply").click();
-  for (let i = 0; i < 100 && w.eval("S.rows.length") !== 15; i++) await tick(20);
-  assert.equal(w.eval("S.runs.find((r) => r.id === S.runId).info.hPctThk"), undefined, "通用格式本來就沒有 hPctThk");
-  w.eval(`SPI_TEST_HOOK.setTab("data")`); d.querySelector('#p-data .subtab[data-sub="runs"]').click();
+  for (let i = 0; i < 100 && w.SPI_MODULES.S.rows.length !== 15; i++) await tick(20);
+  assert.equal(w.SPI_MODULES.S.runs.find((r) => r.id === w.SPI_MODULES.S.runId).info.hPctThk, undefined, "通用格式本來就沒有 hPctThk");
+  w.SPI_MODULES.setTab("data"); d.querySelector('#p-data .subtab[data-sub="runs"]').click();
   await tick(300);
   assert.equal(d.querySelector("#runLegacy").hidden, true);
   assert.doesNotMatch(d.querySelector("#runTbl").textContent, /高度需重新匯入/);

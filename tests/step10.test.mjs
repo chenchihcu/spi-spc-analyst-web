@@ -21,10 +21,10 @@ function createTestContext(url = "https://spi.example/#data") {
       w.scrollTo = () => {};
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: () => () => {} });
       w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,mock";
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     }
   });
-  return { dom, hook: dom.window.SPI_TEST_HOOK };
+  return { dom, hook: dom.window.SPI_MODULES };
 }
 
 test("D-24: RFC 4180 CSV 狀態機解析支援引號內換行、跳脫雙引號與含逗號之標題", () => {

@@ -1,4 +1,5 @@
 // P1-1：匯入欄位定義單一正本（lib/import-schema.mjs）。同一批樣本檔，前端（頁面）與後端（controlled-import）判定一致。
+import __load from "./_load.js";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,20 +17,20 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 let dom, H;
 before(async () => {
-  const html = fs.readFileSync(path.join(root, "spi-spc.html"), "utf8").replace(/<script\b[^>]*\bsrc=[^>]*><\/script>/g, "");
+  const html = fs.readFileSync(__load.HTML, "utf8").replace(/<script\b[^>]*\bsrc=[^>]*><\/script>/g, "");
   dom = new JSDOM(html, {
     runScripts: "dangerously",
     url: "https://spi.test/",
     beforeParse(w) {
       withIdb(w);
-      w.SPI_TEST_HOOK = {};
+      w.SPI_MODULES = {};
       w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       w.HTMLCanvasElement.prototype.getContext = () => null;
       w.ResizeObserver = class { observe() {} disconnect() {} };
       w.scrollTo = () => {};
     },
   });
-  H = dom.window.SPI_TEST_HOOK;
+  H = dom.window.SPI_MODULES;
 });
 after(() => dom?.window.close());
 

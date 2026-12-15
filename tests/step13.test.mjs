@@ -30,7 +30,7 @@ function createPage() {
       w.scrollTo = () => {};
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.addEventListener('error', (e) => errs.push(e.message));
       withIdb(w);
     }
@@ -235,12 +235,12 @@ test('M-15: Dual Work Order Fields (supplierWo & outsourceWo)', () => {
 test('UI & Hook Export Verification', () => {
   const { dom, errs } = createPage();
   const doc = dom.window.document;
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
 
   assert.equal(errs.length, 0, `Page errors: ${errs.join(', ')}`);
-  assert.ok(hook, 'SPI_TEST_HOOK missing');
+  assert.ok(hook, 'SPI_MODULES missing');
 
-  // Verify all new functions are exported to SPI_TEST_HOOK
+  // Verify all new functions are exported to SPI_MODULES
   assert.equal(typeof hook.hotellingT2, 'function');
   assert.equal(typeof hook.shapiroWilk, 'function');
   assert.equal(typeof hook.computeXbarR, 'function');

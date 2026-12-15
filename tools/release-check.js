@@ -70,14 +70,14 @@ const put = (k, status, messages) => (out[k] = { status, messages });
     put("docs", st, m);
   }
 }
-// 4b. lib 正本與 HTML 副本一致（同步後 HTML 不變）
+// 4b. spi-spc.html 必須等於 src/ 的建置結果（lib 正本改由建置直接匯入，不再有內嵌副本）
 {
   try {
-    const r = execSync("node tools/check-sync.mjs", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const r = execSync("node tools/build-spa.mjs --check", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     put("sync", "pass", [`FACT: ${String(r).trim()}`]);
   } catch (e) {
     const detail = String(e.stdout || e.stderr || e.message || "").trim().split("\n")[0].slice(0, 200);
-    put("sync", "fail", [`FACT: 內嵌區塊與 lib 不一致 ${detail}`, "NEXT: 比對後將差異補回 lib 或執行 tools/sync-*.mjs"]);
+    put("sync", "fail", [`FACT: spi-spc.html 與 src/ 建置結果不一致 ${detail}`, "NEXT: 執行 node tools/build-spa.mjs 重新建置並一併提交"]);
   }
 }
 // 5. 相依與環境

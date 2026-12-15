@@ -31,7 +31,7 @@ function page() {
       w.scrollTo = () => {};
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.addEventListener('error', (e) => errs.push(e.message));
       withIdb(w);
     }
@@ -232,8 +232,8 @@ test('[M-11] Pareto 累積百分比最後一格精確為 100.0%，支援位號�
   const d = dom.window.document;
   const w = dom.window;
 
-  // Verify drawPareto exists in SPI_TEST_HOOK
-  assert.equal(typeof w.SPI_TEST_HOOK.drawPareto, 'function');
+  // Verify drawPareto exists in SPI_MODULES
+  assert.equal(typeof w.SPI_MODULES.drawPareto, 'function');
 
   // Verify clamping logic on odd counts
   const P = [['A', 3], ['B', 3], ['C', 3]]; // 33.3%, 66.7%, 100%

@@ -169,20 +169,21 @@ test("L3 X̄ 三向界限：板間無差異、各板 n 相同時 σ 即板平均
 test("L3 零組內變異的總覽、能力頁、報告與 AI payload 明確呈現未知及保留 Ppk", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://spi.example/", beforeParse(w) {
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
     w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
     Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
     w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.MutationObserver = class { observe() {} disconnect() {} }; w.scrollTo = () => {};
     w.Chart = class { constructor() {} destroy() {} static register() {} static defaults = { font: {} }; };
   } });
-  const w = dom.window, hook = w.SPI_TEST_HOOK;
-  for (let i = 0; i < 200 && !(hook.aiPayload && w.eval("typeof S!=='undefined'")); i++) await tick(20);
+  const w = dom.window, hook = w.SPI_MODULES;
+  for (let i = 0; i < 200 && !(hook.aiPayload && (typeof w.SPI_MODULES.S!=='undefined')); i++) await tick(20);
   assert.ok(hook.aiPayload && hook.setTab && hook.renderOverview && hook.reportMd, "頁面內部測試掛鉤需就緒");
   const S = hook.S, rows = [];
   for (let b = 1; b <= 5; b++) for (let i = 0; i < 20; i++) rows.push({ board: `B${b}`, pad: `P${i}`, comp: `P${i}`, group: "G", volume: 96 + b, height: 120, area: 100 });
   S.rows = rows; S.metric = "volume"; S.group = "ALL"; S.pendingVerify = false;
-  w.eval("S.A=analyze(S); S.F=detectIssues(S);");
+  { w.SPI_MODULES.S.A=w.SPI_MODULES.analyze(w.SPI_MODULES.S);
+w.SPI_MODULES.S.F=w.SPI_MODULES.detectIssues(w.SPI_MODULES.S); };
   hook.renderOverview(); hook.setTab("capability"); hook.renderReport();
 
   const kpis = [...w.document.querySelectorAll("#capKpis .kpi")];
@@ -206,7 +207,7 @@ test("L3 零組內變異的總覽、能力頁、報告與 AI payload 明確呈�
   S.rows = Array.from({ length: 25 }, (_, i) => ({ board: `B${i + 1}`, pad: "P1", group: "G", volume: i === 24 ? 130 : 100 + i % 2 }));
   for (const chart of ["imr", "ewma", "cusum"]) {
     S.chart = chart;
-    w.eval("S.A=analyze(S)");
+    (w.SPI_MODULES.S.A=w.SPI_MODULES.analyze(w.SPI_MODULES.S));
     assert.equal(S.A.stable, null, "X̄ 穩定性仍為未知");
     assert.equal(S.A.chartRejected, false, `${chart} 應可獨立判異`);
     assert.ok(S.A.nel.flag.size > 0, `${chart} 不得因 X̄ 拒算而遺失有效訊號`);
@@ -297,15 +298,15 @@ test("A1–A3 報告：直方圖有資料、管制圖為 X̄ 界限、能力表�
     Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
     w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
     w.Chart = class { constructor(cv, cfg) { charts.push(cfg); } destroy() {} static register() {} };
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   const w = dom.window;
   // 等頁面初始化完成（測試掛鉤與範例分析結果就緒），帶逾時的條件輪詢，不用固定休眠
-  for (let i = 0; i < 200 && !(w.SPI_TEST_HOOK.renderReport && w.eval("typeof S!=='undefined'&&!!S.A")); i++) await tick(20);
-  assert.ok(w.SPI_TEST_HOOK.renderReport && w.eval("!!S.A"), "頁面初始化逾時（4 秒）");
+  for (let i = 0; i < 200 && !(w.SPI_MODULES.renderReport && (typeof w.SPI_MODULES.S!=='undefined'&&!!w.SPI_MODULES.S.A)); i++) await tick(20);
+  assert.ok(w.SPI_MODULES.renderReport && !!w.SPI_MODULES.S.A, "頁面初始化逾時（4 秒）");
   charts.length = 0;
-  w.SPI_TEST_HOOK.renderReport();
-  const A = JSON.parse(w.eval("JSON.stringify({cl:S.A.xs.cl,ucl:S.A.xs.pts.map(p=>p.ucl),v:S.A.xs.pts.map(p=>p.v),n:S.A.N})"));
+  w.SPI_MODULES.renderReport();
+  const A = JSON.parse(JSON.stringify({cl:w.SPI_MODULES.S.A.xs.cl,ucl:w.SPI_MODULES.S.A.xs.pts.map(p=>p.ucl),v:w.SPI_MODULES.S.A.xs.pts.map(p=>p.v),n:w.SPI_MODULES.S.A.N}));
   const hist = charts.find((cfg) => cfg.data.datasets[0].label === "實測頻數");
   assert.ok(hist, "報告應產生直方圖");
   assert.equal(hist.data.datasets[0].data.reduce((s, b) => s + b.y, 0), A.n, "直方圖頻數合計 = 樣本數");
@@ -327,12 +328,12 @@ test("D1 報告 X̄ 管制狀態表：當前量測項目正確提取 LCL/UCL，�
     Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { return w.document.body; } });
     w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
     w.Chart = class { constructor() {} destroy() {} static register() {} };
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   const w = dom.window;
-  for (let i = 0; i < 200 && !(w.SPI_TEST_HOOK.renderReport && w.eval("typeof S!=='undefined'&&!!S.A")); i++) await tick(20);
-  assert.ok(w.SPI_TEST_HOOK.renderReport, "頁面未就緒");
-  w.SPI_TEST_HOOK.renderReport();
+  for (let i = 0; i < 200 && !(w.SPI_MODULES.renderReport && (typeof w.SPI_MODULES.S!=='undefined'&&!!w.SPI_MODULES.S.A)); i++) await tick(20);
+  assert.ok(w.SPI_MODULES.renderReport, "頁面未就緒");
+  w.SPI_MODULES.renderReport();
   const tbl = w.document.querySelector("#repSec2 table");
   assert.ok(tbl, "報告第二節應有五大判定項目表格");
   const curMetricRow = Array.from(tbl.querySelectorAll("tbody tr")).find(tr => tr.cells[0].textContent.includes("體積"));

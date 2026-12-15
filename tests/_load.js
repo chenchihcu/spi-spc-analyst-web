@@ -1,16 +1,33 @@
-// 從單頁 HTML 取出統計核心（第一段 <script>），在獨立環境執行並回傳匯出函式
+// 統計核心載入（模組匯入）與頁面測試共用的載入輔助
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 
-const HTML = path.join(__dirname, "..", "spi-spc.html");
+const ROOT = path.join(__dirname, "..");
+// 頁面測試用的建置：入口為 tests/_entry.mjs（攤平成 window.SPI_MODULES），來源比輸出新時才重建
+const HTML = path.join(ROOT, ".build", process.env.SPI_TEST_MINIFY === "1" ? "spi-spc.test.min.html" : "spi-spc.test.html");
+function newestMtime(dir) {
+  let t = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    t = Math.max(t, e.isDirectory() ? newestMtime(p) : fs.statSync(p).mtimeMs);
+  }
+  return t;
+}
+function ensureTestHtml() {
+  const inputs = [path.join(ROOT, "src"), path.join(ROOT, "lib")];
+  const files = ["tools/build-spa.mjs", "tests/_entry.mjs", "tests/_entry-options.mjs", "tests/_globals.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
+  const newest = Math.max(...inputs.map(newestMtime), ...files.map((f) => fs.statSync(f).mtimeMs));
+  const built = fs.existsSync(HTML) ? fs.statSync(HTML).mtimeMs : 0;
+  if (built < newest) {
+    const r = require("child_process").spawnSync(process.execPath, [path.join(ROOT, "tests", "_build-test-html.mjs")], { cwd: ROOT, encoding: "utf8" });
+    if (r.status !== 0) throw new Error("測試頁面建置失敗：" + r.stderr + r.stdout);
+  }
+}
+ensureTestHtml();
 
 function loadCore() {
-  const html = fs.readFileSync(HTML, "utf8");
-  const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-  const sandbox = { module: { exports: {} }, Math, Date, JSON, console, TextEncoder, TextDecoder, Uint8Array, DataView, ArrayBuffer };
-  vm.runInNewContext(core, sandbox, { filename: "core.js" });
-  return sandbox.module.exports;
+  // 統計核心已拆為 ES 模組（src/core/core.mjs）；以 require(esm) 同步匯入，不再從 HTML 取出腳本。
+  return require("../src/core/core.mjs");
 }
 
 function baseState(core, extra = {}) {
@@ -38,13 +55,15 @@ function withIdb(w) {
 // 規格一律由使用者定義：匯入流程測試先替料號存一版料號規格並設為預設（數值等同內建起始值、鋼板 120 µm），
 // 匯入同料號時就會自動套用並帶入鋼板厚度，分析結果與改版前相同
 async function seedPartSpec(w, part, { stencil = 120, specs = null, groups = {} } = {}) {
-  const js = `(async()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(part)},stencilRef:${stencil},specs:{},groups:${JSON.stringify(groups)},note:"測試"};
-    const src=${specs ? JSON.stringify(specs) : "DEF_SPECS"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...src[k]};
-    const e=partSpecEncode(sp);if(e.error)throw new Error(e.error);
-    // Historical fixture only: product RecDB.create remains cloud-only.
-    try{return await SPI_TEST_HOOK.LocalRec.create({kind:"spec",part:sp.part,makeDefault:true},e.bytes,"fixture@example.test")}
-    catch(er){if(er.existing)return null;throw er}})()`;
-  return w.eval(js);
+  const M = w.SPI_MODULES;
+  const sp = { schema: "spi-part-spec/1", part, stencilRef: stencil, specs: {}, groups: JSON.parse(JSON.stringify(groups)), note: "測試" };
+  const src = specs ? JSON.parse(JSON.stringify(specs)) : M.DEF_SPECS;
+  for (const k of M.PART_SPEC_METRICS) sp.specs[k] = { ...src[k] };
+  const e = M.partSpecEncode(sp);
+  if (e.error) throw new Error(e.error);
+  // Historical fixture only: product RecDB.create remains cloud-only.
+  try { return await M.LocalRec.create({ kind: "spec", part: sp.part, makeDefault: true }, e.bytes, "fixture@example.test"); }
+  catch (er) { if (er.existing) return null; throw er; }
 }
 
 module.exports = { loadCore, baseState, HTML, withIdb, seedPartSpec };

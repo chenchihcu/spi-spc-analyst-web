@@ -25,7 +25,7 @@ function open() {
       w.fetch = async () => ({ ok: false, status: 404, json: async () => ({}), text: async () => "" });
       if (!w.TextEncoder) w.TextEncoder = TextEncoder;
       if (!w.TextDecoder) w.TextDecoder = TextDecoder;
-      w.SPI_TEST_HOOK = {};
+      w.SPI_MODULES = {};
     } });
   return { w: dom.window, d: dom.window.document, errs, charts };
 }
@@ -38,8 +38,8 @@ const kpiLabels = (d, sel) => [...d.querySelectorAll(sel + " .kpi .k")].map((e) 
 
 test("介面整理：空白狀態、範例資料、KPI 寫法、管制界限數值與匯出摘要", { skip }, async (t) => {
   const { w, d, errs, charts } = open();
-  await until(() => typeof w.SPI_TEST_HOOK?.setTab === "function" && Array.isArray(w.SPI_TEST_HOOK.S?.runs), "SPI_TEST_HOOK 未就緒");
-  const hook = w.SPI_TEST_HOOK, S = hook.S;
+  await until(() => typeof w.SPI_MODULES?.setTab === "function" && Array.isArray(w.SPI_MODULES.S?.runs), "SPI_MODULES 未就緒");
+  const hook = w.SPI_MODULES, S = hook.S;
 
   await t.test("空白：分析設定欄位與預設規格隱藏、問題地圖隱藏、只留一個標題與兩個按鈕", () => {
     assert.ok(d.querySelector(".rail").classList.contains("rail--empty"), "沒有回合時分析設定列標示為空白");

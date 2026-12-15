@@ -47,15 +47,15 @@ async function page() {
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = {};
+    w.SPI_MODULES = {};
     w.addEventListener("error", e => errs.push(e.message));
   } });
-  const w = dom.window, hook = w.SPI_TEST_HOOK;
+  const w = dom.window, hook = w.SPI_MODULES;
   assert.ok(await until(() => hook.RecDB && hook.RecDB.ready), "頁面初始化");
   await hook.RecDB.ready;
   // 資料：受控座標、料號規格、錫膏層、引用錫膏層的量測
   const place = await cloud.upload({ kind: "place", part: PART, rev: REV, side: "TOP", unit: "mm", name: "place.csv" }, PLACE_CSV);
-  const body = w.eval(`(()=>{const sp={schema:"spi-part-spec/1",part:${JSON.stringify(PART)},stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};return partSpecEncode(sp).bytes})()`);
+  const body = (()=>{const sp={schema:"spi-part-spec/1",part:JSON.parse(JSON.stringify(PART)),stencilRef:120,specs:{},groups:{},note:"測試"};for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};return w.SPI_MODULES.partSpecEncode(sp).bytes})();
   await cloud.upload({ kind: "spec", part: PART, makeDefault: true }, body);
   const paste = await cloud.upload({ kind: "layout", part: PART, rev: REV, side: "TOP", layer: "paste", name: "top.gtp" }, PASTE);
   const spi = await cloud.upload({ kind: "spi", part: PART, rev: REV, side: "TOP", placeId: place.id, workOrder: "WO-1", lot: "L1", name: "m.csv", vendor: "generic", layoutIds: [paste.id] }, spiCsv());
@@ -78,7 +78,7 @@ test("開啟引用板面圖檔的量測：自動套用、問題地圖改畫焊�
   assert.equal(Object.keys(L.matched).length, PARTS.length);
   assert.ok(hook.pmapLayout(), "地圖應使用板面圖檔");
   hook.setTab("issues");
-  assert.ok(await until(() => w.eval("S.F&&!S.F.pending") && d.querySelector("#pmap .pmap-canvas")), "問題地圖應改畫 canvas");
+  assert.ok(await until(() => (w.SPI_MODULES.S.F&&!w.SPI_MODULES.S.F.pending) && d.querySelector("#pmap .pmap-canvas")), "問題地圖應改畫 canvas");
   assert.equal(d.querySelector("#pmap svg"), null, "有板面圖檔時不畫元件中心圖");
   const status = [...d.querySelectorAll("#pmap p.note[role=status]")].map(p => p.textContent).join(" ");
   assert.match(status, /錫膏層 · 依零件標示；無法對應到單一焊墊 · 15 顆零件對上；已平移 20, 5 mm/);
@@ -95,7 +95,7 @@ test("開啟引用板面圖檔的量測：自動套用、問題地圖改畫焊�
 
 test("鋼板檔開孔：開啟紀錄後寫入回合設定，面積比表標示來源與套用數（v10.31.0）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, hook, d } = await page();
-  assert.ok(await until(() => w.eval("S.aperture&&S.aperture.file&&Object.keys(S.aperture.file).length") === 15), "15 顆零件開孔尺寸一致，應全部套用");
+  assert.ok(await until(() => (w.SPI_MODULES.S.aperture&&w.SPI_MODULES.S.aperture.file&&Object.keys(w.SPI_MODULES.S.aperture.file).length) === 15), "15 顆零件開孔尺寸一致，應全部套用");
   assert.ok(hook.curRun().cfg.aperture.file, "回合設定應保存鋼板檔開孔");
   hook.setTab("data"); hook.setSub("stencil-spec");
   assert.ok(await until(() => /鋼板檔開孔已套用 15 顆零件/.test(d.querySelector("#apNote")?.textContent || "")), d.querySelector("#apNote")?.textContent);
@@ -117,7 +117,7 @@ test("匯入步驟 ①：選受控座標與面別後顯示已登錄圖層；新�
   hook.setTab("data"); hook.setSub("import");
   d.querySelector("#selSide").value = "TOP";
   d.querySelector("#selSide").dispatchEvent(new w.Event("change"));
-  hook.setPlace({ recId: place.id, part: PART, rev: REV, name: "place.csv", tab: w.eval("csvTable")(PLACE_CSV), side: "TOP", unit: "mm" });
+  hook.setPlace({ recId: place.id, part: PART, rev: REV, name: "place.csv", tab: w.SPI_MODULES.csvTable(PLACE_CSV), side: "TOP", unit: "mm" });
   assert.ok(await until(() => d.querySelector("#layoutState").textContent === "已登錄：錫膏層"), "應顯示已登錄的圖層");
   assert.equal(d.querySelector("#layoutRow").hidden, false);
   assert.deepEqual([...hook.layoutIdsFor(PART, REV, "TOP")], [paste.id]);
@@ -170,7 +170,7 @@ test("匯入步驟 ①：未選座標時也顯示 Gerber 板面圖檔列與登�
   assert.equal(d.querySelector("#layoutState").textContent, "選取受控座標檔與面別後，顯示已登錄的圖層");
   d.querySelector("#selSide").value = "TOP";
   d.querySelector("#selSide").dispatchEvent(new w.Event("change"));
-  hook.setPlace({ recId: place.id, part: PART, rev: REV, name: "place.csv", tab: w.eval("csvTable")(PLACE_CSV), side: "TOP", unit: "mm" });
+  hook.setPlace({ recId: place.id, part: PART, rev: REV, name: "place.csv", tab: w.SPI_MODULES.csvTable(PLACE_CSV), side: "TOP", unit: "mm" });
   for (const id of ["#upLayPart", "#upLayRev", "#upLaySide"]) d.querySelector(id).value = "";
   d.querySelector("#btnRegisterLayout").click();
   const dlg = d.querySelector("#uploadRefModal");

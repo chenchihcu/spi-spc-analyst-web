@@ -23,7 +23,7 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null, r
         if (command === 'node tools/ui-gate-run.mjs --check --json') {
           return JSON.stringify({ gated: true, triggered: false, valid: true, reason: 'no watched change vs base' });
         }
-        if (command === 'node tools/check-sync.mjs') {
+        if (command === 'node tools/build-spa.mjs --check') {
           if (drift) throw Object.assign(new Error('drift'), { status: 1, stdout: 'DRIFT: windows-parity' });
           return 'OK';
         }

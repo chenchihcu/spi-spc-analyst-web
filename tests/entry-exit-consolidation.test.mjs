@@ -1,3 +1,4 @@
+import __load from "./_load.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { withIdb } = require("./_load.js");
 const { JSDOM, VirtualConsole } = jsdom;
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HTML_PATH = join(__dirname, "..", "spi-spc.html");
+const HTML_PATH = __load.HTML;
 
 test("整合資料上傳入口與下載出口介面結構與互動契約驗證", async () => {
   const rawHtml = fs.readFileSync(HTML_PATH, "utf8");
@@ -38,7 +39,7 @@ test("整合資料上傳入口與下載出口介面結構與互動契約驗證",
       w.Chart = class { constructor(_c, cfg) { if (!cfg || !cfg.data) throw new Error("圖表設定錯誤"); } destroy() {} static register() {} };
       w.claude = { use: async (n) => (n === "downloads" ? { save: async () => {} } : null) };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     }
   });
 

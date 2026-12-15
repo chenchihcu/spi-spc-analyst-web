@@ -1,0 +1,347 @@
+/* domain/import.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
+import { NUMF, autoMap, normH, safeId } from "../../lib/import-schema.mjs";
+import { ALL_GRP, S } from "./state.mjs";
+/* ============ CSV ============ */
+/* ============ 匯入：欄位對應與機台格式設定 ============ */
+/* import-schema：改由 lib/import-schema.mjs 匯入 */
+const OKCODES=["ok","pass","good","0","","g","合格","正常"];
+function csvTable(text){
+  const clean=String(text||"").replace(/^\uFEFF/,"");
+  let inQ=false,counts={",":0,"\t":0,";":0};
+  for(let i=0;i<clean.length;i++){
+    const ch=clean[i];
+    if(ch==='"'){if(inQ&&clean[i+1]==='"')i++;else inQ=!inQ}
+    else if(!inQ&&(ch==="\r"||ch==="\n"))break;
+    else if(!inQ&&ch in counts)counts[ch]++;
+  }
+  const delim=Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0]||",";
+
+  const rows=[];let row=[],field="",inQuote=false;
+  for(let i=0;i<clean.length;i++){
+    const ch=clean[i];
+    if(inQuote){
+      if(ch==='"'){
+        if(i+1<clean.length&&clean[i+1]==='"'){field+='"';i++}
+        else inQuote=false;
+      }else field+=ch;
+    }else{
+      if(ch==='"')inQuote=true;
+      else if(ch===delim){row.push(field.trim());field=""}
+      else if(ch==="\r"){
+        if(i+1<clean.length&&clean[i+1]==="\n")i++;
+        row.push(field.trim());field="";
+        if(row.some(c=>c!==""))rows.push(row);
+        row=[];
+      }else if(ch==="\n"){
+        row.push(field.trim());field="";
+        if(row.some(c=>c!==""))rows.push(row);
+        row=[];
+      }else field+=ch;
+    }
+  }
+  if(field!==""||row.length>0){row.push(field.trim());if(row.some(c=>c!==""))rows.push(row)}
+  if(rows.length<2)throw new Error("至少需要標題列與 1 列資料");
+  return{head:rows[0],data:rows.slice(1),delim};
+}
+function guessOpts(head,map){const raw=i=>i!=null?String(head[i]||""):"",h=raw(map.height),off=raw(map.offx),heightUnit=/mm/i.test(h)?"mm":/(?:um|µm|μm)/i.test(h)?"um":"unknown";return{offUnit:/%/.test(off)?"pct":/mm/i.test(off)&&!/(?:um|µm|μm)/i.test(off)?"mm":"um",heightUnit,volBasis:"aperture"}}
+const GROUP_BASIS_LABELS={package:"封裝",refdes:"位號",prefix:"位號前綴",other:"其他",mixed:"封裝／位號混合"};
+function groupBasisOfRow(r){
+  if(r&&["package","refdes","prefix","other"].includes(r.groupBasis))return r.groupBasis;
+  if(r&&r.pkg)return"package";
+  if(r&&r.groupInferred)return"refdes";
+  if(r&&r.comp)return r.group&&r.group!==r.comp?"prefix":"refdes";
+  return"other";
+}
+function groupBasisForRows(rows){const b=new Set((rows||[]).map(groupBasisOfRow));return b.size>1?"mixed":b.values().next().value||"other"}
+function groupBasisLabel(basis){return GROUP_BASIS_LABELS[basis]||"其他"}
+function currentGroupBasis(){const r=typeof curRun==="function"?curRun():null;return r&&r.info&&r.info.groupBasis||groupBasisForRows(S&&S.rows||[])}
+function buildRows(tab,map,opts={},sub=5){
+  const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",...opts},col=k=>map[k];
+  const mets=["height","area","volume","offx","offy"].filter(k=>col(k)!=null);
+  if(!mets.length){const ni=(tab.data[0]||[]).findIndex((v,i)=>v!==""&&isFinite(+v)&&!Object.values(map).includes(i));if(ni<0)throw new Error("找不到數值欄位（高度 / 面積 / 體積 / 偏移），請在欄位對應中指定");map={...map,volume:ni};mets.push("volume")}
+
+  const isSemi=tab.delim===";";
+  const activeNumFields=NUMF.filter(k=>col(k)!=null);
+  const numColModes={};
+  for(const k of activeNumFields){
+    const cIdx=col(k);
+    let hasCommaDec=false;
+    if(!isSemi){
+      let checked=0;
+      for(let i=0;i<tab.data.length&&checked<200;i++){
+        const row=tab.data[i];
+        if(!row||row[cIdx]==null)continue;
+        const v=String(row[cIdx]).trim();
+        if(!v)continue;
+        checked++;
+        if(/^-?\d+,\d{1,2}$/.test(v)||/^-?\d+,\d{4,}$/.test(v)){
+          hasCommaDec=true;
+          break;
+        }
+      }
+    }
+    numColModes[k]=isSemi||hasCommaDec;
+  }
+  const unparsed=[];
+
+  let detectedDateFmt=o.dateFormat;
+  let ambiguousDate=false;
+  if(detectedDateFmt==="auto"&&(col("date")!=null||col("time")!=null)){
+    let hasYMD=false,hasDMY=false,hasMDY=false,hasAmb=false,checked=0;
+    for(let i=0;i<tab.data.length&&checked<200;i++){
+      const r=tab.data[i];if(!r)continue;
+      const d=col("date")!=null?r[col("date")]:null;
+      const t=col("time")!=null?r[col("time")]:null;
+      const s=d||t;if(!s)continue;
+      checked++;
+      const seg=String(s).trim().split(/[ T]/)[0];
+      const pts=seg.split(/[\/\-\.]/);
+      if(pts.length>=3){
+        const[p1,p2,p3]=pts;
+        const n1=parseInt(p1,10),n2=parseInt(p2,10);
+        if(p1.length===4)hasYMD=true;
+        else if(p3.length===4){
+          if(n1>12)hasDMY=true;
+          else if(n2>12)hasMDY=true;
+          else hasAmb=true;
+        }
+      }
+    }
+    if(hasYMD)detectedDateFmt="YMD";
+    else if(hasDMY)detectedDateFmt="DMY";
+    else if(hasMDY)detectedDateFmt="MDY";
+    else if(hasAmb){ambiguousDate=true;detectedDateFmt="YMD";}
+    else detectedDateFmt="YMD";
+  }
+
+  const parseDt=(d,t)=>{
+    if(!d&&!t)return null;
+    let full="";
+    if(t&&(/\d{4}[\/\-\.]/.test(t)||/T\d/.test(t)))full=String(t).trim();
+    else if(d){full=String(d).trim();if(t)full+=" "+String(t).trim();}
+    else full="1970-01-01 "+String(t).trim();
+    const parts=full.split(/[ T]/);
+    const dPart=parts[0],tPart=parts.slice(1).join(" ")||"00:00:00";
+    const dTokens=dPart.split(/[\/\-\.]/);
+    let isoD=dPart;
+    if(dTokens.length===3){
+      let y,m,day;
+      if(detectedDateFmt==="DMY"){day=dTokens[0].padStart(2,"0");m=dTokens[1].padStart(2,"0");y=dTokens[2];}
+      else if(detectedDateFmt==="MDY"){m=dTokens[0].padStart(2,"0");day=dTokens[1].padStart(2,"0");y=dTokens[2];}
+      else{y=dTokens[0];m=dTokens[1].padStart(2,"0");day=dTokens[2].padStart(2,"0");}
+      isoD=`${y}-${m}-${day}`;
+    }
+    let cleanT=tPart.replace(/上午|am/ig,"").trim();
+    const isPM=/下午|pm/i.test(tPart);
+    cleanT=cleanT.replace(/下午|pm/ig,"").trim();
+    const tTokens=cleanT.split(":");
+    if(tTokens.length>=2){
+      let h=parseInt(tTokens[0],10);
+      if(isPM&&h<12)h+=12;
+      tTokens[0]=String(h).padStart(2,"0");
+      cleanT=tTokens.join(":");
+    }
+    const ts=Date.parse(`${isoD}T${cleanT}`);
+    return isFinite(ts)?ts:Date.parse(full);
+  };
+
+  const hasBoardCol=col("board")!=null||col("panel")!=null;
+  const rawRows=[];
+  const cBoard=col("board"),cPanel=col("panel"),cFig=col("figure");
+  const cComp=col("comp"),cPin=col("pin"),cPad=col("pad"),cRawComp=tab.head.findIndex(h=>normH(h)==="rawcomponentid");
+  const cPkg=col("pkg"),cStrk=col("stroke"); /* 機台判定欄（Result／判定）讀入後忽略：好壞一律依使用者定義的料號規格 */
+  const cDate=col("date"),cTime=col("time");
+  const numGetters=activeNumFields.map(k=>{
+    const cIdx=col(k),isComma=numColModes[k],colName=tab.head[cIdx];
+    return isComma?(c,i)=>{
+      const v=c[cIdx];if(v==null)return null;let s=String(v).trim();if(s==="")return null;
+      if(s.endsWith("%"))s=s.slice(0,-1).trim();s=s.replace(/,/g,".");
+      const n=+s;if(isFinite(n))return n;
+      unparsed.push({col:k,colName,rowIdx:i+1,val:v});return null;
+    }:(c,i)=>{
+      const v=c[cIdx];if(v==null)return null;let s=String(v).trim();if(s==="")return null;
+      if(s.endsWith("%"))s=s.slice(0,-1).trim();
+      if(!isSemi&&/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s))s=s.replace(/,/g,"");
+      const n=+s;if(isFinite(n))return n;
+      unparsed.push({col:k,colName,rowIdx:i+1,val:v});return null;
+    };
+  });
+  const numMets=mets.map(k=>col(k));
+
+  for(let i=0;i<tab.data.length;i++){
+    const c=tab.data[i];
+    let panel=cPanel!=null?safeId(c[cPanel]):undefined;
+    let figure=cFig!=null?safeId(c[cFig]):undefined;
+    let board=cBoard!=null?safeId(c[cBoard]):undefined;
+    if(hasBoardCol){
+      if(board==null||board===""){
+        board=panel!=null&&figure!=null?`${panel}-${figure}`:panel!=null?panel:"B01";
+      }else if(figure!=null&&figure!=="")board=`${board}-${figure}`;
+    }
+    let comp=cComp!=null?safeId(c[cComp]):null;
+    let pin=cPin!=null?safeId(c[cPin]):undefined,padId=cPad!=null?safeId(c[cPad]):undefined;
+    const effFig=figure!=null&&figure!==""?figure:null;
+    let pad;
+    if(padId!=null&&padId!==""){
+      pad=comp&&pin!=null&&pin!==""?`${comp}-${pin}`:(comp&&!String(padId).startsWith(comp)?`${comp}-${padId}`:String(padId));
+    }else if(comp!=null&&comp!==""){
+      pad=pin!=null&&pin!==""?`${comp}-${pin}`:String(comp);
+    }else{
+      pad="P"+(hasBoardCol?i+1:(i%sub)+1);
+    }
+    const r={board:board!=null?String(board):null,pad,comp};
+    if(cRawComp>=0)r.rawComponentId=String(c[cRawComp]??"");
+    if(panel!=null)r.panel=String(panel);
+    if(effFig!=null)r.figure=String(effFig);
+    if(cPkg!=null&&c[cPkg]!=null)r.pkg=String(safeId(c[cPkg]));
+    for(let j=0;j<activeNumFields.length;j++)r[activeNumFields[j]]=numGetters[j](c,i);
+    if(r.height!=null&&o.heightUnit==="mm")r.height=+(r.height*1000).toFixed(2);
+    if(cStrk!=null&&c[cStrk]!=null&&c[cStrk]!=="")r.stroke=String(safeId(c[cStrk]));
+    const d=cDate!=null?c[cDate]:null,t=cTime!=null?c[cTime]:null;
+    if(d||t){
+      const ts=parseDt(d,t);
+      if(isFinite(ts))r.ts=ts;
+    }
+    let hasAnyMet=false;
+    for(let j=0;j<numMets.length;j++){if(c[numMets[j]]!=null&&c[numMets[j]]!==""){hasAnyMet=true;break}}
+    if(!hasAnyMet)continue;
+    rawRows.push(r);
+  }
+
+  if(!rawRows.length)throw new Error("沒有可用的數值列");
+
+  if(!hasBoardCol){
+    if(rawRows.some(r=>r.ts!=null))rawRows.sort((a,b)=>(a.ts??0)-(b.ts??0));
+    let curB=1,seen=new Set();
+    for(const r of rawRows){
+      if(seen.has(r.pad)){curB++;seen.clear();}
+      seen.add(r.pad);
+      r.board="B"+String(curB).padStart(2,"0")+"（推定）";
+      r.boardInferred=true;
+    }
+    const nPerBoard = curB > 0 ? Math.round(rawRows.length / curB) : rawRows.length;
+    rawRows.forEach(r => { r.boardInferredN = nPerBoard; });
+    if(typeof curRun === "function" && curRun()) curRun().boardInferred = nPerBoard;
+    S.boardInferred = nPerBoard;
+  } else {
+    S.boardInferred = null;
+  }
+
+  let rows=rawRows;
+  let dupCount=0;
+  if(hasBoardCol&&o.dupMode!=="keepAll"){
+    const mapLast=new Map();
+    for(const r of rawRows){
+      const k=`${r.board}\0${r.figure||""}\0${r.pad}\0${r.pkg||r.comp||""}`;
+      mapLast.set(k,r);
+    }
+    dupCount=rawRows.length-mapLast.size;
+    rows=[...mapLast.values()];
+  }
+
+  if(rows.some(r=>r.ts!=null)){
+    const first={};
+    rows.forEach(r=>{if(r.ts!=null&&(first[r.board]==null||r.ts<first[r.board]))first[r.board]=r.ts;});
+    rows.sort((a,b)=>(first[a.board]??0)-(first[b.board]??0));
+  }
+
+  let placeInfo=null;
+  if(o.place&&o.place.items){
+    const byRef=new Map(),dupCoords=[],matchedRefs=new Set(),unmatchRefs=new Set(),otherRefs=new Set();
+    for(const it of o.place.items){
+      const key=it.side+"\0"+it.ref;
+      if(byRef.has(key))dupCoords.push(it);
+      else byRef.set(key,it);
+    }
+    const side=o.side||"";
+    for(const r of rows){
+      const ref=r.comp||r.pad;
+      const it=byRef.get(side+"\0"+ref);
+      if(it){
+        matchedRefs.add(ref);
+        r.componentX=it.x;r.componentY=it.y;
+        if(Number.isFinite(+it.rot))r.componentRot=+it.rot;
+        if(!r.pkg&&it.pkg)r.pkg=it.pkg;
+      }else if(ref){
+        unmatchRefs.add(ref);
+        if(byRef.has((side==="TOP"?"BOT":"TOP")+"\0"+ref))otherRefs.add(ref);
+      }
+    }
+    placeInfo={matched:matchedRefs.size,unmatched:unmatchRefs.size,missing:[...unmatchRefs],other:[...otherRefs],duplicates:dupCoords};
+  }
+
+  const pads=[...new Set(rows.map(r=>r.pad))],side=Math.ceil(Math.sqrt(pads.length));
+  const padIdx=new Map(pads.map((p,i)=>[p,i]));
+
+  rows.forEach(r=>{
+    if(r.pkg){r.group=r.pkg;r.groupBasis="package";}
+    else if(r.comp){
+      if(o.groupFallback==="prefix"){
+        const m=String(r.comp).match(/^[A-Za-z]+/);
+        r.group=m?m[0]:String(r.comp);r.groupBasis="prefix";
+      }else{
+        r.group=String(r.comp);r.groupBasis="refdes";
+        r.groupInferred=true;
+      }
+    }else{r.group="全部";r.groupBasis="other";}
+    if(r.group===ALL_GRP)r.group="ALL_USER";
+
+    const pi=padIdx.get(r.pad);
+    if((r.x==null||r.y==null)&&!o.place?.controlled){
+      r.x=4+(pi%side)*(52/Math.max(side-1,1));
+      r.y=4+Math.floor(pi/side)*(32/Math.max(side-1,1));
+      r.gridPos=true;
+    }
+    if(r.padl!=null&&r.padw!=null){r.w=r.padl;r.d=r.padw;}
+    else{r.w=r.apl??0.7;r.d=r.apw??0.7;r.dimAssumed=r.apl==null;}
+    r.apL=r.apl;r.apW=r.apw;r.shape="rect";
+
+    for(const[k,dim]of[["offx","w"],["offy","d"]]){
+      if(r[k]!=null){
+        if(o.offUnit==="pct")r[k]=+(r[k]/100*r[dim]*1000).toFixed(1);
+        else if(o.offUnit==="mm")r[k]=+(r[k]*1000).toFixed(1);
+      }
+    }
+    if(o.volBasis==="pad"&&r.volume!=null&&r.apl&&r.apw&&r.padl&&r.padw){
+      r.volume=+(r.volume*(r.padl*r.padw)/(r.apl*r.apw)).toFixed(1);
+    }
+    delete r.padl;delete r.padw;delete r.apl;delete r.apw;
+  });
+
+  const bSet=new Set(),pnlSet=new Set(),figSet=new Set();
+  let hasPressure=false,hasSpeed=false,hasSep=false,hasStroke=false,hasTs=false;
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i];
+    bSet.add(r.board);
+    if(r.panel)pnlSet.add(r.panel);
+    if(r.figure)figSet.add(r.figure);
+    if(r.pressure!=null)hasPressure=true;
+    if(r.speed!=null)hasSpeed=true;
+    if(r.sep!=null)hasSep=true;
+    if(r.stroke!=null)hasStroke=true;
+    if(r.ts!=null)hasTs=true;
+  }
+  const factors=[];
+  if(hasPressure)factors.push("pressure");
+  if(hasSpeed)factors.push("speed");
+  if(hasSep)factors.push("sep");
+  const info={
+    boards:bSet.size,
+    pads:pads.length,
+    panels:pnlSet.size,
+    figures:figSet.size,
+    factors,
+    stroke:hasStroke,
+    ts:hasTs,
+    unparsed,
+    duplicates:dupCount,
+    ambiguousDate,
+    detectedDateFmt,
+    noBoardCol:!hasBoardCol,
+    place:placeInfo,
+    groupBasis:groupBasisForRows(rows),
+    heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
+  };
+  return{rows,metrics:mets,info}}
+function parseCSV(text,sub=5){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,guessOpts(tab.head,map),sub)}
+export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };

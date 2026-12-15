@@ -20,16 +20,16 @@ function page() {
     w.Chart = class { constructor() {} destroy() {} static register() {} };
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs };
 }
-async function ready(w) { for (let i = 0; i < 200; i++) { if (w.eval("S.F&&S.F.meta&&S.F.meta.modes")) return; await tick(20); } throw new Error("頁面未完成分析"); }
+async function ready(w) { for (let i = 0; i < 200; i++) { if ((w.SPI_MODULES.S.F&&w.SPI_MODULES.S.F.meta&&w.SPI_MODULES.S.F.meta.modes)) return; await tick(20); } throw new Error("頁面未完成分析"); }
 
 test("AI 分析資料：含失效模式交叉比對、能力信賴區間、X̄ 管制狀態、多重比較，且通過伺服器驗證", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page(); const w = dom.window; await ready(w);
-  const raw = w.eval("JSON.stringify({payload:SPI_TEST_HOOK.aiPayload()})");
+  const raw = JSON.stringify({payload:w.SPI_MODULES.aiPayload()});
   assert.ok(Buffer.byteLength(raw) < LIMITS.maxBytes, "大小在上限內：" + Buffer.byteLength(raw));
   const out = validatePayload(raw);
   assert.equal(out["失效模式交叉比對"].length, 12);
@@ -52,24 +52,24 @@ test("AI 分析資料：含失效模式交叉比對、能力信賴區間、X̄ �
 
 test("分析報告：含規格來源、能力信賴區間、逐群組能力、X̄ 判異與失效模式交叉比對", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom } = page(); const w = dom.window; await ready(w);
-  const md = w.eval("SPI_TEST_HOOK.reportMd()");
+  const md = w.SPI_MODULES.reportMd();
   for (const s of ["規格來源：示範規格", "Cpk 95% 信賴區間", "### 逐元件群組製程能力", "Nelson 規則（X̄ 圖", "## 失效模式交叉比對", "| 開孔堵塞（Clogging） | 可能 |"]) assert.ok(md.includes(s), "報告缺少：" + s);
 });
 
 test("料號規格：群組覆寫只套用到該群組、能力以群組規格計算，報告標示料號與版本（不再有推估下限）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom } = page(); const w = dom.window; await ready(w);
-  w.eval(`const sp={schema:"spi-part-spec/1",part:"T-1",stencilRef:120,specs:{},groups:{"U2 BGA":{volume:{lsl:85,tgt:100,usl:115}}},note:"測試"};
-    for(const k of PART_SPEC_METRICS)sp.specs[k]={...DEF_SPECS[k]};
-    S.runs.find(r=>r.id===S.runId).sample=false;
-    SPI_TEST_HOOK.useSpec({id:"x".repeat(22),part:"T-1",ver:1,sha256:"ab".repeat(32),isDefault:true,user:"a",created:1},sp)`);
-  assert.equal(w.eval("S.specSrc"), "part");
-  const G = JSON.parse(w.eval("JSON.stringify(S.specsG)"));
+  { const sp={schema:"spi-part-spec/1",part:"T-1",stencilRef:120,specs:{},groups:{"U2 BGA":{volume:{lsl:85,tgt:100,usl:115}}},note:"測試"};
+for(const k of w.SPI_MODULES.PART_SPEC_METRICS)sp.specs[k]={...w.SPI_MODULES.DEF_SPECS[k]};
+w.SPI_MODULES.S.runs.find(r=>r.id===w.SPI_MODULES.S.runId).sample=false;
+w.SPI_MODULES.useSpec({id:"x".repeat(22),part:"T-1",ver:1,sha256:"ab".repeat(32),isDefault:true,user:"a",created:1},sp) };
+  assert.equal(w.SPI_MODULES.S.specSrc, "part");
+  const G = JSON.parse(JSON.stringify(w.SPI_MODULES.S.specsG));
   assert.deepEqual(Object.keys(G), ["U2 BGA"], "只有覆寫的群組有群組規格");
   assert.equal(G["U2 BGA"].volume.lsl, 85); assert.equal(G["U2 BGA"].area.lsl, 70, "未覆寫項目補全板值");
-  const cap = JSON.parse(w.eval("JSON.stringify(S.A.cap)"));
+  const cap = JSON.parse(JSON.stringify(w.SPI_MODULES.S.A.cap));
   assert.ok(cap.perGroupSpec && cap.groups.some((g) => g.g === "U2 BGA" && g.lsl === 85) && cap.groups.some((g) => g.g !== "U2 BGA" && g.lsl === 70), "能力以各群組適用的規格計算");
   assert.equal(cap.lowerBound, undefined, "不再有推估規格的「下限」");
-  const md = w.eval("SPI_TEST_HOOK.reportMd()");
+  const md = w.SPI_MODULES.reportMd();
   assert.match(md, /規格來源：料號規格 T-1 v1（SHA-256 abababababab）/);
   assert.doesNotMatch(md, /下限|機台/);
 });
@@ -104,7 +104,7 @@ test("AI 提示詞限定 SPI 製程範圍與名詞定義，兩邊一致；小模
 
 test("AI 摘要：每項問題附量測項目、對位與面積比尺寸揭露資料狀態；重複犯焊墊卡不歸因吸嘴／供料且信心為中", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom } = page(); const w = dom.window; await ready(w);
-  const p = w.SPI_TEST_HOOK.aiPayload();
+  const p = w.SPI_MODULES.aiPayload();
   assert.equal("問題定義" in p, false, "aiPayload 不應再送出問題定義欄位");
   const iss = p["系統偵測問題清單"];
   assert.ok(iss.length && iss.every((x) => typeof x["量測項目"] === "string" && x["量測項目"]), "每項問題都有量測項目");
@@ -112,7 +112,7 @@ test("AI 摘要：每項問題附量測項目、對位與面積比尺寸揭露�
   assert.ok(sys && /：焊墊位置穩健 Cpk/.test(sys["問題"]), "系統性能力標題以「：」分隔量測項目與焊墊位置");
   assert.match(p["進階"]["對位資料"], /^(有偏移量測（\d+ 板），|無偏移量測或座標資料)/);
   assert.match(p["進階"]["面積比尺寸"], /資料提供|0\.7 mm 方形估算/);
-  const rep = w.eval("S.F").find((x) => x.sig && x.sig.t === "repeated");
+  const rep = w.SPI_MODULES.S.F.find((x) => x.sig && x.sig.t === "repeated");
   assert.ok(rep, "範例資料有重複犯焊墊卡");
   assert.ok(!/吸嘴|供料/.test(rep.title + rep.action + rep.cause.replace("與吸嘴、供料器無關", "")), "標題與建議動作不提吸嘴／供料器");
   assert.equal(rep.conf, "中", "單一面向的重複不良不得標高信心");
@@ -121,15 +121,22 @@ test("AI 摘要：每項問題附量測項目、對位與面積比尺寸揭露�
 test("舊版回合（機台推估／自訂／工單／AOI 規格）還原後鎖定，直到套用料號規格；範例資料不受影響", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom } = page(); const w = dom.window, d = w.document; await ready(w);
   for (const src of ["machine", "custom", "workorder", "aoi"]) {
-    w.eval(`const c=S.runs.find(r=>r.id===S.runId);c.sample=false;c.cfg={...c.cfg,specSrc:${JSON.stringify(src)},specsCustom:JSON.parse(JSON.stringify(S.specs)),specsG:{X:{}}};S.runId=-1;SPI_TEST_HOOK.switchRun(c.id)`);
-    assert.equal(w.eval("S.specSrc"), "none", src + " → 未定義");
-    assert.equal(w.eval("S.specsG"), null); assert.equal(w.eval("S.A"), null, "不計算任何分析");
-    assert.equal(w.eval("'specsCustom' in S"), false);
-    w.eval('SPI_TEST_HOOK.setTab("issues")');
+    { const c=w.SPI_MODULES.S.runs.find(r=>r.id===w.SPI_MODULES.S.runId);
+c.sample=false;
+c.cfg={...c.cfg,specSrc:JSON.parse(JSON.stringify(src)),specsCustom:JSON.parse(JSON.stringify(w.SPI_MODULES.S.specs)),specsG:{X:{}}};
+w.SPI_MODULES.S.runId=-1;
+w.SPI_MODULES.switchRun(c.id) };
+    assert.equal(w.SPI_MODULES.S.specSrc, "none", src + " → 未定義");
+    assert.equal(w.SPI_MODULES.S.specsG, null); assert.equal(w.SPI_MODULES.S.A, null, "不計算任何分析");
+    assert.equal(('specsCustom' in w.SPI_MODULES.S), false);
+    w.SPI_MODULES.setTab("issues");
     assert.equal(d.querySelector("#p-gate").hidden, false, "分析頁顯示鎖定畫面"); assert.equal(d.querySelector("#p-issues").hidden, true);
-    w.eval('SPI_TEST_HOOK.setTab("data")');
+    w.SPI_MODULES.setTab("data");
     assert.equal(d.querySelector("#p-data").hidden, false, "資料與規格頁可用"); assert.equal(d.querySelector("#p-gate").hidden, true);
   }
-  w.eval('const c=S.runs.find(r=>r.id===S.runId);c.sample=true;S.runId=-1;SPI_TEST_HOOK.switchRun(c.id)');
-  assert.equal(w.eval("S.specSrc"), "sample"); assert.ok(w.eval("!!S.A"), "範例資料照常分析");
+  { const c=w.SPI_MODULES.S.runs.find(r=>r.id===w.SPI_MODULES.S.runId);
+c.sample=true;
+w.SPI_MODULES.S.runId=-1;
+w.SPI_MODULES.switchRun(c.id) };
+  assert.equal(w.SPI_MODULES.S.specSrc, "sample"); assert.ok(!!w.SPI_MODULES.S.A, "範例資料照常分析");
 });

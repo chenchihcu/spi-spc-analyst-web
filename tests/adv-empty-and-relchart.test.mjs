@@ -43,7 +43,7 @@ function open() {
         static register() {}
       };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
   return { w: dom.window, errs, charts };
@@ -51,11 +51,11 @@ function open() {
 
 async function ready(w) {
   for (let i = 0; i < 200; i++) {
-    const H = w.SPI_TEST_HOOK;
+    const H = w.SPI_MODULES;
     if (H && typeof H.setTab === "function" && H.S?.rows?.length) return;
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error("頁面初始化逾時：SPI_TEST_HOOK 未就緒");
+  throw new Error("頁面初始化逾時：SPI_MODULES 未就緒");
 }
 
 function change(el, value) {
@@ -67,7 +67,7 @@ test("關係圖：specScatter / parallel / radar 皆有繪製且切換即時重�
   const { w, errs, charts } = open();
   await ready(w);
   const d = w.document;
-  w.SPI_TEST_HOOK.setTab("deep/morph");
+  w.SPI_MODULES.setTab("deep/morph");
 
   const relCharts = () => charts.filter((x) => x.id === "cRelChart").map((x) => x.cfg);
   assert.equal(d.querySelector("#relChartBox").hidden, false);
@@ -98,10 +98,10 @@ test("關係圖：特徵完全共線時拒絕繪製並隱藏圖框（FR-8）", {
   const { w, errs, charts } = open();
   await ready(w);
   const d = w.document;
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   S.rows = S.rows.slice(0, 60).map((r) => ({ ...r, volume: 100, area: 100, height: 120 }));
-  w.SPI_TEST_HOOK.recompute();
-  w.SPI_TEST_HOOK.setTab("deep/morph");
+  w.SPI_MODULES.recompute();
+  w.SPI_MODULES.setTab("deep/morph");
   charts.length = 0;
 
   change(d.querySelector("#selRelChart"), "radar");
@@ -116,7 +116,7 @@ test("缺座標／缺偏移／缺時間戳記：LISA、停線衰退、對位分�
   const { w, errs } = open();
   await ready(w);
   const d = w.document;
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   S.rows = S.rows.slice(0, 120).map((r, i) => ({
     ...r,
     x: (i % 10) * 2,
@@ -126,8 +126,8 @@ test("缺座標／缺偏移／缺時間戳記：LISA、停線衰退、對位分�
     offy: null,
     ts: null,
   }));
-  w.SPI_TEST_HOOK.recompute();
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.recompute();
+  w.SPI_MODULES.setTab("deep/adv");
 
   // LISA：缺座標時隱藏圖例與 320px chartbox
   assert.equal(d.querySelector("#lisaLeg").hidden, true);
@@ -155,13 +155,13 @@ test("停線時效：有時間戳記且間隔均 < 15 分鐘才標示連續生�
   const { w, errs } = open();
   await ready(w);
   const d = w.document;
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   const baseT = Date.UTC(2026, 10, 1, 8, 0, 0);
   const boards = [...new Set(S.rows.map((r) => r.board))];
   const bTs = new Map(boards.map((b, idx) => [b, baseT + idx * 60_000]));
   S.rows = S.rows.map((r) => ({ ...r, ts: bTs.get(r.board) }));
-  w.SPI_TEST_HOOK.recompute();
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.recompute();
+  w.SPI_MODULES.setTab("deep/adv");
 
   assert.match(d.querySelector("#pauseSub").textContent, /未檢出停線事件/);
   assert.match(d.querySelector("#pauseMsg").textContent, /連續生產/);

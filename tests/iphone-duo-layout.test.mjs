@@ -1,3 +1,4 @@
+import __load from "./_load.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
-const htmlSource = fs.readFileSync(path.join(ROOT, 'spi-spc.html'), 'utf8');
+const htmlSource = fs.readFileSync(__load.HTML, 'utf8');
 
 let JSDOM;
 try {
@@ -155,7 +156,7 @@ test('8. Duo 雙欄 Panel 顯示調度邏輯與切換', { skip: !JSDOM && '未�
     runScripts: 'dangerously',
     url: 'https://example.test/',
     beforeParse(w) {
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       w.matchMedia = (query) => ({ matches: false, addEventListener() {} });
@@ -165,8 +166,8 @@ test('8. Duo 雙欄 Panel 顯示調度邏輯與切換', { skip: !JSDOM && '未�
     },
   });
 
-  const hook = dom.window.SPI_TEST_HOOK;
-  assert.ok(hook, '需存在 SPI_TEST_HOOK');
+  const hook = dom.window.SPI_MODULES;
+  assert.ok(hook, '需存在 SPI_MODULES');
   const { S, toggleDuoMode, setDuoTab, swapDuoPanes } = hook;
 
   // a. 初始狀態：非 Duo 模式
@@ -208,7 +209,7 @@ test('9. PR 3 主從事件匯流排 spc:duo-pad-select 與跨欄聯動', { skip:
     runScripts: 'dangerously',
     url: 'https://example.test/',
     beforeParse(w) {
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       w.matchMedia = (query) => ({ matches: false, addEventListener() {} });
@@ -218,7 +219,7 @@ test('9. PR 3 主從事件匯流排 spc:duo-pad-select 與跨欄聯動', { skip:
     },
   });
 
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
   const { S, toggleDuoMode } = hook;
   toggleDuoMode(true);
 
@@ -245,7 +246,7 @@ test('10. PR 3 WebGL 資源防護與 Web-Perf 記憶體凍結守衛', { skip: !J
     runScripts: 'dangerously',
     url: 'https://example.test/',
     beforeParse(w) {
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       w.matchMedia = (query) => ({ matches: false, addEventListener() {} });
@@ -255,7 +256,7 @@ test('10. PR 3 WebGL 資源防護與 Web-Perf 記憶體凍結守衛', { skip: !J
     },
   });
 
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
   const { suspendDuoSim3D, T } = hook;
   assert.equal(typeof suspendDuoSim3D, 'function', '需導出 suspendDuoSim3D 函式');
 
@@ -281,7 +282,7 @@ test('11. PR 4 Tabletop 筆電懸停姿態 (DUO-GAP-08)', { skip: !JSDOM && '未
     runScripts: 'dangerously',
     url: 'https://example.test/',
     beforeParse(w) {
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
@@ -291,7 +292,7 @@ test('11. PR 4 Tabletop 筆電懸停姿態 (DUO-GAP-08)', { skip: !JSDOM && '未
     },
   });
 
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
   const { S, toggleDuoMode, setDuoPosture } = hook;
   toggleDuoMode(true);
 
@@ -317,7 +318,7 @@ test('12. PR 4 雙頁對開書本報表排版 (Two-Page Spread, DUO-GAP-09)', { 
     runScripts: 'dangerously',
     url: 'https://example.test/',
     beforeParse(w) {
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
       w.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
@@ -327,7 +328,7 @@ test('12. PR 4 雙頁對開書本報表排版 (Two-Page Spread, DUO-GAP-09)', { 
     },
   });
 
-  const hook = dom.window.SPI_TEST_HOOK;
+  const hook = dom.window.SPI_MODULES;
   const { S, toggleDuoMode, setTab } = hook;
   toggleDuoMode(true);
   setTab('report');
@@ -361,7 +362,7 @@ test('14. 一般手機高度不自動進入 Duo；硬體分割可進入並可退
       runScripts: 'dangerously',
       url: 'https://example.test/',
       beforeParse(w) {
-        w.SPI_TEST_HOOK = { bootSample: true };
+        w.SPI_MODULES = { bootSample: true };
         Object.defineProperty(w, 'innerWidth', { value: width, configurable: true });
         Object.defineProperty(w, 'innerHeight', { value: height, configurable: true });
         w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
@@ -382,7 +383,7 @@ test('14. 一般手機高度不自動進入 Duo；硬體分割可進入並可退
 
   for (const [width, height] of [[320, 700], [320, 844], [390, 700], [390, 844]]) {
     const { dom } = makeDom({ width, height });
-    const { S } = dom.window.SPI_TEST_HOOK;
+    const { S } = dom.window.SPI_MODULES;
     assert.equal(S.duo.active, false, `${width}×${height} 普通手機視窗不應自動進入 Duo`);
     assert.equal(dom.window.document.body.classList.contains('duo-mode'), false, '普通手機應保留單欄導覽');
     assert.ok(dom.window.document.querySelector('nav.mtab'), '底部導覽應存在');
@@ -390,7 +391,7 @@ test('14. 一般手機高度不自動進入 Duo；硬體分割可進入並可退
   }
 
   const { dom, mql } = makeDom({ width: 900, height: 700, horizontal: true });
-  const { S } = dom.window.SPI_TEST_HOOK;
+  const { S } = dom.window.SPI_MODULES;
   const exit = dom.window.document.querySelector('#duoExitBtn');
   assert.equal(S.duo.active, true, '明確的橫向硬體分割訊號應自動進入 Duo');
   assert.equal(exit.hidden, false, 'Duo 啟用時退出按鈕應顯示');

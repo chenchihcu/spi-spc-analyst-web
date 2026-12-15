@@ -1,4 +1,5 @@
 // Step 9 驗證測試：D-02 / R-MAIL 瀏覽器端 Web Share、安全轉寄、mailto 截斷規則與零伺服器寄信
+import __load from "./_load.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -94,7 +95,7 @@ function createPage(url = "https://spi.example/#mail", extra = {}, mockNav = nul
         static register() {}
       };
 
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       Object.assign(w, extra);
     }
   });
@@ -103,7 +104,7 @@ function createPage(url = "https://spi.example/#mail", extra = {}, mockNav = nul
 test("D-02 / R-MAIL：整頁「轉寄」畫面 (#mail) 欄位與無彈窗規範", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage("https://spi.example/#mail");
   await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
 
   // 1. 面板存在且包含全部必要欄位
   const mailPanel = d.querySelector("#p-mail");
@@ -146,7 +147,7 @@ test("D-02 / R-MAIL：整頁「轉寄」畫面 (#mail) 欄位與無彈窗規範"
   chk1.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
 
   // 5. 無 modal 規範檢驗：全檔不含 showModal 與 <dialog>
-  const fileContent = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "spi-spc.html"), "utf8");
+  const fileContent = fs.readFileSync(__load.HTML, "utf8");
   assert.equal(/<dialog\b/i.test(fileContent), false, "全檔不得出現 <dialog>");
   assert.equal(/\bshowModal\s*\(/i.test(fileContent), false, "全檔不得出現 showModal()");
 });
@@ -154,7 +155,7 @@ test("D-02 / R-MAIL：整頁「轉寄」畫面 (#mail) 欄位與無彈窗規範"
 test("D-02 / R-MAIL：mailto 1800 字元長度限制與完整句截斷規則", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage("https://spi.example/");
   await tick(80);
-  const H = dom.window.SPI_TEST_HOOK;
+  const H = dom.window.SPI_MODULES;
   assert.ok(H.buildMailtoUrl, "公開 buildMailtoUrl hook");
   assert.ok(H.validateEmailList, "公開 validateEmailList hook");
 
@@ -198,7 +199,7 @@ test("D-02 / R-MAIL：Web Share「先產生後分享」、iOS/iPadOS 只送檔�
   });
 
   await tick(100);
-  const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, H = w.SPI_MODULES;
 
   // 1. 先產生後分享：等待 updateMailPdf 在背景產生完畢並啟用分享按鈕
   await H.updateMailPdf();

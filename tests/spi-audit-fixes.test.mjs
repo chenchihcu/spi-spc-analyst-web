@@ -239,11 +239,11 @@ test("BUG-05: 稽核面板截斷提示與載入更多", async () => {
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       w.fetch = async () => new w.Response("{}", { status: 404 });
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: false };
+      w.SPI_MODULES = { bootSample: false };
     },
   });
   const w = dom.window;
-  const hook = w.SPI_TEST_HOOK;
+  const hook = w.SPI_MODULES;
   assert.equal(typeof hook.renderAudit, "function");
   const page = (from, count) => Array.from({ length: count }, (_, i) => {
     const seq = from - i;

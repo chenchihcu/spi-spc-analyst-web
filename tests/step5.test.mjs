@@ -46,17 +46,17 @@ test('TV-10: 高精度 Φ 與 Φ⁻¹（相對誤差 < 1e-9）', { skip: !JSDOM 
   ];
 
   for (const [z, exp] of tv10) {
-    const got = w.eval(`Phi(${z})`);
+    const got = w.SPI_MODULES.Phi(z);
     const relErr = Math.abs(got - exp) / exp;
     assert.ok(relErr < 1e-9, `Phi(${z}) relative error should be < 1e-9, got ${relErr} (val=${got}, exp=${exp})`);
   }
 
-  const gotInv1 = w.eval('invPhi(0.00135)');
+  const gotInv1 = w.SPI_MODULES.invPhi(0.00135);
   const expInv1 = -2.9999769927;
   const relErrInv1 = Math.abs(gotInv1 - expInv1) / Math.abs(expInv1);
   assert.ok(relErrInv1 < 1e-9, `invPhi(0.00135) relative error < 1e-9, got ${relErrInv1}`);
 
-  const gotInv2 = w.eval('invPhi(0.975)');
+  const gotInv2 = w.SPI_MODULES.invPhi(0.975);
   const expInv2 = 1.9599639845;
   const relErrInv2 = Math.abs(gotInv2 - expInv2) / Math.abs(expInv2);
   assert.ok(relErrInv2 < 1e-9, `invPhi(0.975) relative error < 1e-9, got ${relErrInv2}`);
@@ -66,7 +66,7 @@ test('TV-11: Minitab / Excel G1, G2 偏態與超額峰度（相對誤差 < 1e-9�
   const dom = page();
   const w = dom.window;
 
-  const res = w.eval(`skewKurt([100.2, 98.7, 101.5, 99.9, 97.8, 102.3, 100.8, 99.1, 103.4, 98.2, 100.0, 101.1])`);
+  const res = w.SPI_MODULES.skewKurt([100.2, 98.7, 101.5, 99.9, 97.8, 102.3, 100.8, 99.1, 103.4, 98.2, 100.0, 101.1]);
   const expG1 = 0.3250307672;
   const expG2 = -0.4144783595;
 
@@ -93,7 +93,7 @@ test('TV-12: σ=0 全同值資料之 Fail-Closed 防護', { skip: !JSDOM && '未
     }))
   };
 
-  const A = w.eval(`analyze(${JSON.stringify(st)})`);
+  const A = w.SPI_MODULES.analyze(JSON.parse(JSON.stringify(st)));
   assert.equal(A.overallSd, 0);
   assert.equal(A.cap.reason, '製程變異為零，Cp/Cpk 無法定義');
   assert.ok(Number.isNaN(A.cap.cp));
@@ -103,7 +103,7 @@ test('TV-12: σ=0 全同值資料之 Fail-Closed 防護', { skip: !JSDOM && '未
   assert.ok(A.xs.pts.every(p => Number.isNaN(p.ucl)));
   assert.ok(A.xs.pts.every(p => Number.isNaN(p.lcl)));
 
-  const issues = w.eval(`detectIssues(${JSON.stringify(st)})`);
+  const issues = w.SPI_MODULES.detectIssues(JSON.parse(JSON.stringify(st)));
   assert.equal(issues.length, 0, 'TV-12 全同值資料不可產生誤報');
 });
 
@@ -124,7 +124,7 @@ test('M-03: 單位／尺度不符偵測', { skip: !JSDOM && '未安裝 jsdom' },
     ]
   };
 
-  const issues = w.eval(`detectIssues(${JSON.stringify(st)})`);
+  const issues = w.SPI_MODULES.detectIssues(JSON.parse(JSON.stringify(st)));
   assert.ok(issues.some(x => x.title.includes('疑似單位不符')), '應偵測到疑似單位不符警示');
 });
 
@@ -144,7 +144,7 @@ test('D-46: 試產比較整體 Ppk 取最差群組（跨規格模式）', { skip
     ]
   };
 
-  const out = w.eval(`runGroupStats(${JSON.stringify(st)}, "volume")`);
+  const out = w.SPI_MODULES.runGroupStats(JSON.parse(JSON.stringify(st)), "volume");
   assert.ok(out['整體'], '應有整體統計');
   assert.equal(out['整體'].ppkGroup, 'GB', '整體最差群組應為 GB');
   assert.ok(Math.abs(out['整體'].ppk - out['GB'].ppk) < 1e-6, '整體 Ppk 應取最差群組 GB 的 Ppk');

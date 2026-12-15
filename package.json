@@ -14,6 +14,8 @@
     "test:slow": "node -e \"process.env.RUN_SLOW='1'; const { spawnSync } = require('child_process'); process.exit(spawnSync(process.execPath, ['--test', 'tests/verdict-sim.test.mjs'], { stdio: 'inherit', env: process.env }).status);\"",
     "release-check": "node tools/release-check.js",
     "release-check:scans": "node tools/release-check.js --scans-only",
+    "build:spa": "node tools/build-spa.mjs",
+    "check:spa": "node tools/build-spa.mjs --check",
     "build:cloudflare": "node tools/build-cloudflare.mjs",
     "build:offline": "node tools/build-offline.mjs",
     "verify:ui": "node tools/ui-gate-run.mjs",
@@ -27,6 +29,7 @@
     "@playwright/test": "1.56.1",
     "fake-indexeddb": "6.2.4",
     "jsdom": "24.1.3",
+    "vite": "6.3.5",
     "wrangler": "4.151.0"
   },
   "dependencies": {

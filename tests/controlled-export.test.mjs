@@ -21,14 +21,14 @@ test('正式匯出以伺服器目前生命週期為準，讀取失敗時停止',
     w.scrollTo = () => {};
     w.Chart = class { constructor() {} destroy() {} static register() {} };
     withIdb(w);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   const w = dom.window;
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(errors, []);
   let downloads = 0, lastName = '';
   w.claude = { use: async () => ({ save: async ({ filename }) => { downloads++; lastName = filename; } }) };
-  const hook = w.SPI_TEST_HOOK;
+  const hook = w.SPI_MODULES;
   hook.RecDB.mode = 'cloud';
   hook.curRun().info = { src: { id: 'source-1', lifecycle: 'active', part: 'P1', name: 'measurement.csv', unmatchedRefs: ['L87', 'R737', 'R738'] } };
   const statusButton = w.document.querySelector('#stateSpi');

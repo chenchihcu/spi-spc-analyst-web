@@ -41,13 +41,13 @@ test('來源 ID、量測、板與實體可解析；模糊焊墊與無歸屬問�
 test('診斷互動：雙向分頁、來源焦點、完整板序、界限不變及換回合重設',async()=>{
   const {JSDOM,VirtualConsole}=require('jsdom'),errors=[],configs=new Map(),vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));
   const dom=new JSDOM(readFileSync(HTML,'utf8').replace(/<script src=[^>]+><\/script>/g,''),{runScripts:'dangerously',url:'https://example.test',virtualConsole:vc,beforeParse(w){
-    withIdb(w);w.SPI_TEST_HOOK={bootSample:true};w.matchMedia=()=>({matches:false,addEventListener(){}});w.ResizeObserver=class{observe(){}};w.scrollTo=()=>{};w.Element.prototype.scrollIntoView=()=>{};
+    withIdb(w);w.SPI_MODULES={bootSample:true};w.matchMedia=()=>({matches:false,addEventListener(){}});w.ResizeObserver=class{observe(){}};w.scrollTo=()=>{};w.Element.prototype.scrollIntoView=()=>{};
     w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:1}):t[k]??(()=>{}),set:(t,k,v)=>(t[k]=v,true)});
     Object.defineProperty(w.HTMLElement.prototype,'offsetParent',{get(){return w.document.body}});
     w.Chart=class{constructor(c,cfg){this.data=cfg.data;configs.set(c.id,cfg)}destroy(){}static register(){}};
   }});
   try{
-    const w=dom.window,d=w.document,H=w.SPI_TEST_HOOK,until=async f=>{const end=Date.now()+10000;while(!f()){if(Date.now()>end)throw Error('UI ready timeout: '+errors.join(';'));await new Promise(r=>setTimeout(r,10))}};
+    const w=dom.window,d=w.document,H=w.SPI_MODULES,until=async f=>{const end=Date.now()+10000;while(!f()){if(Date.now()>end)throw Error('UI ready timeout: '+errors.join(';'));await new Promise(r=>setTimeout(r,10))}};
     await until(()=>H.S?.F&&!H.S.F.pending);const S=H.S,originalRows=S.rows;
     const button=d.querySelector('[data-diag-issue]');assert.ok(button);const issue=S.F.find(x=>String(x.id)===button.dataset.diagIssue);
     const before={metric:S.metric,chart:S.chart,board:S.board,pad:S.pad,group:S.group,comp:S.comp,F:S.F,A:S.A};
