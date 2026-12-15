@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deriveClientD, hashPasswordRecord } from './hash-password.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,7 +82,7 @@ async function main() {
   let built = '';
   const builtInfo = join(root, '.build/build-info.mjs');
   if (existsSync(builtInfo)) {
-    const mod = await import(builtInfo);
+    const mod = await import(pathToFileURL(builtInfo).href);
     built = mod.APP_BUILT || '';
   }
   await writeFile(
