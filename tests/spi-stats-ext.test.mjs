@@ -174,22 +174,11 @@ describe("Task 1: lib/spi-stats-ext.mjs 階段一純統計核心", () => {
     assert.equal(fRes.pts[0].cpk, null);
   });
 
-  it("同步守衛: spi-spc.html <script id='core'> 內嵌 @spi-stats-ext 區塊與 lib/spi-stats-ext.mjs 一致", () => {
+  it("核心模組直接匯入 lib/spi-stats-ext.mjs（不再有內嵌副本）", () => {
+    const core = fs.readFileSync(path.join(root, "src", "core", "core.mjs"), "utf8");
+    assert.match(core, /from "\.\.\/\.\.\/lib\/spi-stats-ext\.mjs"/, "核心須由 lib 匯入");
     const html = fs.readFileSync(path.join(root, "spi-spc.html"), "utf8");
-    const coreMatch = html.match(/<script id="core">([\s\S]*?)<\/script>/);
-    assert.ok(coreMatch, "應存在 <script id='core'>");
-    const core = coreMatch[1];
-    const blockMatch = core.match(/\/\* @spi-stats-ext START \*\/\r?\n([\s\S]*?)\r?\n\/\* @spi-stats-ext END \*\//);
-    assert.ok(blockMatch, "<script id='core'> 內應包含 @spi-stats-ext 區塊");
-
-    const libSrc = fs.readFileSync(path.join(root, "lib", "spi-stats-ext.mjs"), "utf8")
-      .replace(/^export const /gm, "const ")
-      .replace(/^export function /gm, "function ")
-      .replace(/^export \{[\s\S]*?\};?\s*$/m, "")
-      .trim()
-      .replace(/\r\n/g, "\n");
-    const embedded = blockMatch[1].trim().replace(/\r\n/g, "\n");
-    assert.equal(embedded, libSrc, "spi-spc.html 內嵌區塊須與 lib/spi-stats-ext.mjs 逐字一致");
+    assert.ok(!html.includes("@spi-stats-ext START"), "頁面不應再有內嵌區塊標記");
   });
 });
 

@@ -44,7 +44,8 @@ test("check-spi-syntax：目前的 spi-spc.html 通過且回報 exit 0", () => {
   assert.match(r.stdout, /OK/);
 });
 
-for (const [name, tag] of [["core script", '<script id="core">'], ["主介面 script", "<script>"]]) {
+// 核心與介面已由 Vite 打包成單一內嵌腳本（src/ → spi-spc.html）
+for (const [name, tag] of [["打包後的主腳本", '<script id="app">']]) {
   test(`check-spi-syntax：${name} 有語法錯誤時 exit 1 並回報實際行號`, () => {
     const ln = lineInside(tag);
     const r = runOn(breakAt(ln));

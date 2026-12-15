@@ -1,4 +1,4 @@
-// lib 正本與 HTML 內嵌副本：同步後不得有差異；總覽 Cpk 快照鍵須含元件範圍
+// spi-spc.html 必須等於 src/ 的建置結果；總覽 Cpk 快照鍵須含元件範圍
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,8 +7,8 @@ import { overviewCpkSnapshotKey } from "../lib/windows-parity.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-test("四個內嵌區塊與 lib 一致", () => {
-  const r = spawnSync(process.execPath, ["tools/check-sync.mjs"], { cwd: root, encoding: "utf8" });
+test("spi-spc.html 與 src/ 的建置結果一致", () => {
+  const r = spawnSync(process.execPath, ["tools/build-spa.mjs", "--check"], { cwd: root, encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 

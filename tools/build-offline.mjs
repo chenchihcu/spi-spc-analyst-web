@@ -59,7 +59,7 @@ export async function buildOffline({ out = join(root, 'dist-offline'), now = new
   ]);
   JSON.parse(kb);
   const data = `<script>window.SPI_PDF_FONTS={reg:"${reg.toString('base64')}",bold:"${bold.toString('base64')}"};window.SPI_KB_RULES=${inlineJs(kb.trim())};</script>`;
-  html = replaceOnce(html, '<script id="core">', `${data}\n<script id="core">`, '核心腳本標籤');
+  html = replaceOnce(html, '<script id="app">', `${data}\n<script id="app">`, '主腳本標籤');
 
   // 5) 守衛：不可再有外部腳本或 vendor 資源
   const leftovers = [...html.matchAll(/<script[^>]*\ssrc=|url\(vendor\//g)];

@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const { loadCore, baseState } = require(join(root, "tests", "_load.js"));
 
-// 序列化：NaN／±Infinity／-0／Map／Set 轉成帶標記的字串，函式略過，循環參照截斷
+// 序列化（以 toString 標籤辨識 Map／Set，避免舊版 vm 沙箱的跨 realm instanceof 失效）：NaN／±Infinity／-0／Map／Set 轉成帶標記的字串，函式略過，循環參照截斷
 function plain(v, seen = new WeakSet()) {
   if (typeof v === "number") return Number.isNaN(v) ? "#NaN" : v === Infinity ? "#Inf" : v === -Infinity ? "#-Inf" : Object.is(v, -0) ? "#-0" : v;
   if (v === undefined) return "#undef";
@@ -18,8 +18,9 @@ function plain(v, seen = new WeakSet()) {
   if (seen.has(v)) return "#cycle";
   seen.add(v);
   let out;
-  if (v instanceof Map) out = { "#Map": [...v].map(([k, x]) => [plain(k, seen), plain(x, seen)]) };
-  else if (v instanceof Set) out = { "#Set": [...v].map((x) => plain(x, seen)) };
+  const tag = Object.prototype.toString.call(v);
+  if (tag === "[object Map]") out = { "#Map": [...v].map(([k, x]) => [plain(k, seen), plain(x, seen)]) };
+  else if (tag === "[object Set]") out = { "#Set": [...v].map((x) => plain(x, seen)) };
   else if (ArrayBuffer.isView(v)) out = { "#typed": Array.from(v, (x) => plain(x, seen)) };
   else if (Array.isArray(v) || typeof v.length === "number" && v.constructor && v.constructor.name === "Array") out = Array.from(v, (x) => plain(x, seen));
   else { out = {}; for (const k of Object.keys(v)) { const x = plain(v[k], seen); if (x !== undefined) out[k] = x; } }

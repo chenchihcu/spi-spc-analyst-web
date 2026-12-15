@@ -1,16 +1,12 @@
-// 從單頁 HTML 取出統計核心（第一段 <script>），在獨立環境執行並回傳匯出函式
+// 統計核心載入（模組匯入）與頁面測試共用的載入輔助
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 
 const HTML = path.join(__dirname, "..", "spi-spc.html");
 
 function loadCore() {
-  const html = fs.readFileSync(HTML, "utf8");
-  const core = html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
-  const sandbox = { module: { exports: {} }, Math, Date, JSON, console, TextEncoder, TextDecoder, Uint8Array, DataView, ArrayBuffer };
-  vm.runInNewContext(core, sandbox, { filename: "core.js" });
-  return sandbox.module.exports;
+  // 統計核心已拆為 ES 模組（src/core/core.mjs）；以 require(esm) 同步匯入，不再從 HTML 取出腳本。
+  return require("../src/core/core.mjs");
 }
 
 function baseState(core, extra = {}) {

@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseGerber, quickCheckGerber, unionAreaPerim, gerberLayerFromName, GERBER_LIMITS } from "../lib/gerber-pads.mjs";
-import { gerberBlock, START, END } from "../tools/sync-gerber-pads.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}（容差 ${tol}）`);
@@ -206,12 +205,9 @@ test("副檔名推定圖層", () => {
   assert.equal(gerberLayerFromName("board.gbr"), "");
 });
 
-test("頁面內嵌副本與 lib 一致（改 lib 後執行 node tools/sync-gerber-pads.mjs）", () => {
-  const lib = readFileSync(join(root, "lib", "gerber-pads.mjs"), "utf8");
-  const html = readFileSync(join(root, "spi-spc.html"), "utf8").replace(/\r\n/g, "\n");
-  const s = html.indexOf(START), e = html.indexOf(END);
-  assert.ok(s > 0 && e > s, "spi-spc.html 缺少 @gerber-pads 標記");
-  assert.equal(html.slice(s, e + END.length), gerberBlock(lib));
-  const core = html.slice(html.indexOf('<script id="core">'), html.indexOf("</script>", html.indexOf('<script id="core">')));
-  assert.ok(core.includes(START), "GERBER 必須在 core 腳本內");
+test("核心模組直接匯入 lib/gerber-pads.mjs（不再有內嵌副本）", () => {
+  const core = readFileSync(join(root, "src", "core", "core.mjs"), "utf8");
+  assert.match(core, /import \* as GERBER from "\.\.\/\.\.\/lib\/gerber-pads\.mjs"/);
+  const html = readFileSync(join(root, "spi-spc.html"), "utf8");
+  assert.ok(!html.includes("@gerber-pads START"), "頁面不應再有內嵌區塊標記");
 });
