@@ -104,6 +104,7 @@ function loadUiSandbox() {
     console, Math, Set, Map, WeakMap, Number, String, Array, Object, JSON, RegExp, Error,
     isFinite, parseFloat, parseInt,
     normH: CORE.normH,
+    WIDE_KEY_COLS: CORE.WIDE_KEY_COLS,
     realXY: CORE.realXY,
     LIMIT_NARROW: 420,
     chartCaptionFontPx: () => 11,
