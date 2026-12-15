@@ -36,7 +36,22 @@
 - 離線 HTML 在 Chromium `offline: true` 下開啟：無頁面錯誤，範例 2900 列載入、可切到問題頁。
 - NOT VERIFIED：`verify:ui` 矩陣、視覺基準、`test:slow`、iPhone、正式站。
 
+## 階段 3（完成）：介面閉包拆為 ui/ 與 render/
+- 原 `src/ui/app.mjs` 是約 10,500 行的單一閉包（526 個函式、約 100 個會被重新指派的狀態變數、約 210 個頂層執行陳述式）。以 AST 依原有章節註解分段，拆為 19 個模組：
+  - `ui/`：`dom`（`$`、`$$`、`css`、`OFFLINE`，無外部依賴）、`shell`、`comp-scope`、`data-import`、`report-export`、`ai`、`boot-share`、`records-db`、`place-proof`、`boot`。
+  - `render/`：`issues`、`overview`、`control-charts`、`capability`、`pareto-cross`、`advanced`、`compare-lab`、`view3d`、`problem-map`、`print`。
+  - `ui/app.mjs` 只剩依序匯入各模組，最後匯入 `ui/boot.mjs`。
+- 跨模組被重新指派的 39 個變數：由擁有者模組輸出 `__set_名稱(值)`，其他模組的 `X = e`、`X += e`、`X++` 一律改寫為 setter 呼叫（讀取走 ES 即時繫結）。轉換由程式自動完成，遇到無法安全改寫的形式（解構賦值、取用值的 `X++`）會中止。
+- 約 210 個頂層執行陳述式（事件綁定、`SPI_TEST_HOOK` 掛鉤、`initRuns` 等）依原順序集中到 `ui/boot.mjs`，在所有宣告求值之後執行。有一個宣告依賴先前的指派副作用（`const applyImportHandler=$("#btnApply").onclick`，必須在 `onclick` 被覆寫之前讀取），留在 boot 的原位置。
+- 陷阱：宣告的初始值若在載入時讀取其他模組的常數（TDZ），會因循環匯入順序而失敗。`OFFLINE` 因此與 `$` 一起放在無依賴的 `ui/dom`。之後新增頂層常數時，若載入時就會被別的模組讀取，請放進 `ui/dom`。
+- 移除了 `if(typeof document!=="undefined")(function(){…})()` 包裝。
+
+### 階段 3 驗證（實際執行）
+- 基準 `BASELINE IDENTICAL`（核心未動）；`node tools/build-spa.mjs --check` 一致。
+- `npm test`：773 項，767 通過、5 略過、1 失敗（`ui-gate-ci` 流程狀態）。第一次拆分曾有 37 項失敗（`applyImportHandler` 的求值順序造成匯入流程全壞），修正後歸零。
+- 離線 HTML 在 Chromium `offline: true` 下：無頁面錯誤，範例 2900 列、可切問題頁。
+- NOT VERIFIED：`verify:ui` 矩陣與視覺基準、14 個分頁逐頁實測、`test:slow`、iPhone、正式站。
+
 ## 後續階段（未做）
-- 階段 3：`src/ui/app.mjs`（約 10,500 行單一閉包）拆為 `ui/` 與 `render/`；需先整理閉包內共用狀態。
 - 階段 4：測試改為直接匯入模組、移除 `window.SPI_TEST_HOOK` 與 `src/legacy-globals.mjs`；約 200 處 `w.eval` 改寫。
 - P1-3：three.js、jsPDF 在網站版已是依需要載入（`ensureThree()`、jsPDF 載入器）；首頁 HTML gzip 的減量須靠精簡／壓縮程式碼或延後載入 Chart.js，另案決定。
