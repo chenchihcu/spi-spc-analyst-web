@@ -1,5 +1,8 @@
 # Cloudflare 切換執行手冊 (Cutover Runbook)
 
+> [!NOTE]
+> 歷史文件。Netlify 已下線，文中的 `tools/migrate-netlify-blobs.mjs`、`netlify/` 等已自程式庫移除，需要時從 git 歷史（commit `129961d`）取回。
+
 本文件依據《SPI·SPC 分析台規格書 v1.20》第 9.2 節（A～D1 階段）編寫，供帳戶持有人（系統管理員）執行從 Netlify 遷移至 Cloudflare Workers 的完整切換流程。
 
 > [!WARNING]

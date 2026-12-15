@@ -5,7 +5,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { handleRecords, checkMeta, MAX_GZ } from "../lib/records-core.mjs";
 
-/* 記憶體版 Netlify Blobs：支援 etag 與 onlyIfNew／onlyIfMatch 條件寫入 */
+/* 記憶體版物件儲存：支援 etag 與 onlyIfNew／onlyIfMatch 條件寫入 */
 function memStore() {
   const m = new Map(); let n = 0;
   const put = (k, data, metadata, o = {}) => {

@@ -91,7 +91,7 @@ const RULES = [
   { id: "version", why: "版本與建置時間", html: /appVer|appBuilt/, files: /^(package\.json|lib\/version\.mjs|CHANGELOG\.md)$/, tests: ["tests/build-info.test.mjs", "tests/release-check.test.js"], level: "V1" },
   { id: "records", why: "雲端紀錄 fail-closed（RecDB／LocalRec）", html: /RecDB|LocalRec|mode\s*!==?\s*"cloud"/, tests: ["tests/records.test.mjs", "tests/records-ui.test.mjs"], gates: ["ui"], level: "V2" },
   { id: "perf", why: "效能（5 萬筆 analyze／detectIssues <3 秒）", html: /function analyze|analyze\(|perf|cache/i, tests: ["tests/core.test.js", "tests/perf-cache.test.mjs"], level: "V1" },
-  { id: "worker", why: "Worker／API／登入（含資料庫路徑）", files: /^(cloudflare\/[^/]+\.mjs|lib\/(auth|records|repo|share|security)[^/]*\.mjs|netlify\/)/, gates: ["ui"], level: "V2" },
+  { id: "worker", why: "Worker／API／登入（含資料庫路徑）", files: /^(cloudflare\/[^/]+\.mjs|lib\/(auth|records|repo|share|security)[^/]*\.mjs)/, gates: ["ui"], level: "V2" },
   { id: "migration", why: "D1 migration 需先備份、本機演練、使用者核准", files: /^cloudflare\/migrations\//, gates: ["migration"], level: "V3" },
   { id: "mutation-tool", why: "mutation 工具或 fixture 變更", files: /^(tools\/mutation-check\.mjs|tests\/fixtures\/mutations-)/, gates: ["mutation"], level: "V2" },
   { id: "deploy-verify", why: "部署判讀工具", files: /^tools\/deploy-verify\.mjs$/, tests: ["tests/deploy-verify.test.mjs"], level: "V1" },
@@ -167,7 +167,7 @@ function plan() {
   for (const f of files) if (/^tests\/[^/]+\.test\.(m?js)$/.test(f) && existsSync(path.join(ROOT, f))) { tests.add(f); raise("V1"); }
   // 引用被改模組的測試（以 import 路徑比對，免維護對照表）
   const testFiles = (git("ls-files", "tests") || "").split("\n").filter((f) => /\.test\.m?js$/.test(f));
-  for (const f of files.filter((f) => /^(lib|cloudflare|netlify|tools)\/.+\.(m?js)$/.test(f))) {
+  for (const f of files.filter((f) => /^(lib|cloudflare|tools)\/.+\.(m?js)$/.test(f))) {
     const needle = f.replace(/\.(m?js)$/, "");
     for (const t of testFiles) {
       try { if (readFileSync(path.join(ROOT, t), "utf8").includes(needle)) { tests.add(t); raise("V1"); } } catch {}
@@ -179,7 +179,7 @@ function plan() {
     // 主檔有改但沒有任何關鍵字規則命中：影響範圍判斷不出（impact oracle 弱）→ V3
     if (!hits.some((r) => r.html)) { raise("V3"); notes.push("spi-spc.html 變更未命中任何影響規則，影響範圍不明，升 V3 跑完整套件"); }
   }
-  if (files.some((f) => /^(lib|cloudflare|netlify)\//.test(f)) && tests.size === 0) { raise("V3"); notes.push("後端程式變更找不到直接測試，升 V3"); }
+  if (files.some((f) => /^(lib|cloudflare)\//.test(f)) && tests.size === 0) { raise("V3"); notes.push("後端程式變更找不到直接測試，升 V3"); }
   if (files.length > 5) { raise("V3"); notes.push(`變更檔 ${files.length} 個（>5，Institution 01 視為 L3）`); }
 
   const eff = opt.level && (!level || LEVELS.indexOf(opt.level) > LEVELS.indexOf(level)) ? opt.level : level;
