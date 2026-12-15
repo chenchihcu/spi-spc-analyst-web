@@ -2,7 +2,6 @@
 node_modules/
 *.log
 .DS_Store
-.netlify/
 dist/
 dist-offline/
 .wrangler/
@@ -12,3 +11,5 @@ spi-spc-analyst-spec-*.md
 tools/.ai-catalog-evidence/
 tools/_*
 tools/_snippet*.js
+RELEASE_READINESS.md
+RELEASE_READINESS.md.new

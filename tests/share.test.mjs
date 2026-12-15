@@ -3,48 +3,57 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { gzipSync } from "node:zlib";
-import { handleShare, MAX_BYTES, TTL_DAYS } from "../netlify/functions/share.mjs";
+import { handleShare } from "../lib/share-core.mjs";
+import { createCloudHarness } from "./_cloud-harness.mjs";
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
 const fs = require("fs");
 const { HTML } = require("./_load.js");
 
-function memStore() {
-  const m = new Map();
-  return {
-    m,
-    async set(k, v, { metadata } = {}) { m.set(k, { data: new Uint8Array(v).slice().buffer, metadata }); },
-    async getWithMetadata(k) { return m.get(k) || null; },
-    async delete(k) { m.delete(k); },
-  };
-}
-const U = "https://s.example/api/share";
+const MAX_BYTES = 4 * 1024 * 1024, TTL_DAYS = 30;
+const U = "/api/share";
 
-test("函式：建立、取回、過期失效、格式與大小限制、跨站拒絕", async () => {
-  const st = memStore(), body = gzipSync(JSON.stringify({ kind: "spi-share", runs: [] }));
-  let r = await handleShare(new Request(U, { method: "POST", body, headers: { "x-spi-user": "a@b.c" } }), st, 1000);
+test("分享 API：建立、取回、過期與撤銷失效、格式與大小限制、跨站拒絕（經正式 Worker 路由）", async () => {
+  const h = await createCloudHarness();
+  const body = gzipSync(JSON.stringify({ kind: "spi-share", runs: [] }));
+  const post = (b, headers) => h.fetch(U, { method: "POST", body: b, headers });
+  const t0 = Date.now();
+  let r = await post(body);
   assert.equal(r.status, 201);
   const { id, expires } = await r.json();
   assert.match(id, /^[A-Za-z0-9_-]{22}$/);
-  assert.equal(expires, 1000 + TTL_DAYS * 86400_000);
-  assert.equal(st.m.get(id).metadata.user, "a@b.c", "記錄建立者");
+  assert.ok(expires >= t0 + TTL_DAYS * 86400_000 && expires <= Date.now() + TTL_DAYS * 86400_000);
+  assert.equal(h.db.prepare("SELECT user FROM shares WHERE id = ?").get(id).user, "admin@example.test", "記錄建立者");
 
-  r = await handleShare(new Request(`${U}?id=${id}`), st, 2000);
+  r = await h.fetch(`${U}?id=${id}`);
   assert.equal(r.status, 200);
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()), new Uint8Array(body));
 
-  r = await handleShare(new Request(`${U}?id=${id}`), st, expires + 1);
-  assert.equal(r.status, 410, "過期回 410");
-  assert.equal(st.m.has(id), false, "過期資料應刪除");
+  h.db.prepare("UPDATE shares SET exp = ? WHERE id = ?").run(Date.now() - 1, id);
+  assert.equal((await h.fetch(`${U}?id=${id}`)).status, 404, "過期後不可讀取");
 
-  assert.equal((await handleShare(new Request(`${U}?id=../../x`), st)).status, 400);
-  assert.equal((await handleShare(new Request(`${U}?id=${"A".repeat(22)}`), st)).status, 404);
-  assert.equal((await handleShare(new Request(U, { method: "POST", body: "not gzip at all, plain text" }), st)).status, 400);
-  assert.equal((await handleShare(new Request(U, { method: "POST", body: new Uint8Array(MAX_BYTES + 1) }), st)).status, 413);
-  assert.equal((await handleShare(new Request(U, { method: "POST", body, headers: { origin: "https://evil.example" } }), st)).status, 403);
-  assert.equal((await handleShare(new Request(U, { method: "DELETE" }), st)).status, 405);
+  assert.equal((await h.fetch(`${U}?id=../../x`)).status, 404);
+  assert.equal((await h.fetch(`${U}?id=${"A".repeat(22)}`)).status, 404);
+  assert.equal((await post("not gzip at all, plain text")).status, 400);
+  assert.equal((await post(new Uint8Array(MAX_BYTES + 1))).status, 413);
+  // harness.fetch 會覆寫 origin，跨站案例直接呼叫 Worker 使用的同一個處理函式
+  const cross = await handleShare(new Request("https://s.example/api/share", { method: "POST", body, headers: { origin: "https://evil.example" } }), h.repo, "a@b.c");
+  assert.equal(cross.status, 403);
+  assert.equal((await h.fetch(U, { method: "PUT" })).status, 405);
+  h.close();
 });
+
+/* 頁面測試用：分享本文放記憶體，API 行為走正式的 lib/share-core.mjs */
+function memShares() {
+  const m = new Map();
+  return {
+    m,
+    async createShare(id, name, user, buf, exp) { m.set(id, { row: { id, name, user, exp }, buf: new Uint8Array(buf).slice() }); },
+    async getShare(id) { return m.get(id)?.row || null; },
+    async getShareFile(id) { return m.has(id) ? { body: m.get(id).buf } : null; },
+  };
+}
 
 function openPage(url, st, extra = {}) {
   const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
@@ -57,7 +66,7 @@ function openPage(url, st, extra = {}) {
     w.HTMLDialogElement && (w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); });
     Object.assign(w, { Response, CompressionStream, DecompressionStream, TextDecoder });
     w.addEventListener("error", (e) => errs.push(e.message));
-    w.fetch = async (u, o = {}) => handleShare(new Request(new URL(u, url), { method: o.method || "GET", body: o.body, headers: o.headers }), st);
+    w.fetch = async (u, o = {}) => handleShare(new Request(new URL(u, url), { method: o.method || "GET", body: o.body, headers: o.headers }), st, "a@b.c");
     Object.assign(w, extra);
   } });
   return { dom, errs };
@@ -65,7 +74,7 @@ function openPage(url, st, extra = {}) {
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("頁面：建立分享連結 → 另一頁開啟，回合、量測項目、頁籤一致；惡意字串被過濾", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const A = openPage("http://localhost/", st);
   await tick(60);
   const w = A.dom.window, d = w.document;
@@ -94,7 +103,7 @@ test("頁面：建立分享連結 → 另一頁開啟，回合、量測項目、
 });
 
 test("頁面：分享比較頁時帶兩個回合，並設定比較對象", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const A = openPage("http://localhost/", st);
   await tick(60);
   A.dom.window.document.querySelector("[data-tab=improve]").click();
@@ -112,7 +121,7 @@ test("頁面：分享比較頁時帶兩個回合，並設定比較對象", { ski
 });
 
 test("頁面：分享時的板號一併還原（例如 3D 頁正在看的板）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const A = openPage("http://localhost/", st);
   await tick(60);
   const a = A.dom.window, d = a.document;
@@ -128,9 +137,9 @@ test("頁面：分享時的板號一併還原（例如 3D 頁正在看的板）"
 });
 
 test("頁面：解壓後過大的分享資料會被拒絕，不會開啟", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const bomb = gzipSync(Buffer.alloc(210 * 1048576, 32)); // 約 200 KB，解壓後 210 MB
-  const r = await handleShare(new Request(U, { method: "POST", body: bomb }), st);
+  const r = await handleShare(new Request("https://s.example/api/share", { method: "POST", body: bomb }), st, "a@b.c");
   const { id } = await r.json();
   const B = openPage(`http://localhost/?share=${id}`, st);
   for (let i = 0; i < 400 && !/無法開啟/.test(B.dom.window.document.querySelector("#toast")?.textContent || ""); i++) await tick(25);
@@ -139,7 +148,7 @@ test("頁面：解壓後過大的分享資料會被拒絕，不會開啟", { ski
 });
 
 test("頁面：自訂網域也能偵測到登入後端（以 /__me 判斷），顯示帳號、登出與分享", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const P = openPage("https://spi.mycompany.example/", st, { fetch: async (u) => (String(u) === "/__me" ? Response.json({ user: "qa@example.com" }) : new Response("{}", { status: 404 })) });
   await tick(80);
   const d = P.dom.window.document;
@@ -148,41 +157,22 @@ test("頁面：自訂網域也能偵測到登入後端（以 /__me 判斷），�
   assert.equal(d.querySelector("#btnShare").hidden, false);
 });
 
-test("分享資料每日清除：過期或缺少到期資訊者刪除，未過期或讀取失敗者保留；逐頁處理", async () => {
-  const { purgeExpired, config } = await import("../netlify/functions/share-cleanup.mjs");
-  const m = new Map([["a", { metadata: { exp: 100 } }], ["b", { metadata: { exp: 5000 } }], ["c", { metadata: {} }], ["err", "THROW"], ["d", { metadata: { exp: 1 } }]]);
-  const st = {
-    async *list({ paginate, prefix = "" } = {}) { assert.equal(paginate, true, "需逐頁處理"); const k = [...m.keys()].filter((x) => x.startsWith(prefix)); yield { blobs: k.slice(0, 1).map((key) => ({ key })) }; yield { blobs: k.slice(1).map((key) => ({ key })) }; },
-    async getMetadata(k) { const v = m.get(k); if (v === "THROW") throw new Error("storage timeout"); return v || null; },
-    async delete(k) { m.delete(k); },
-  };
-  assert.equal((await purgeExpired(st, 1000)).removed, 3);
-  assert.deepEqual([...m.keys()].sort(), ["b", "err"], "讀取失敗的項目不可刪除");
-  assert.equal(config.schedule, "@daily");
-});
-
-test("鎖定紀錄每日清除：只刪過期的", async () => {
-  const { purgeLockRecords, LOCK } = await import("../lib/auth-core.mjs");
-  const now = 1_900_000_000_000, keep = LOCK.windowMs + LOCK.lockMs;
-  const m = new Set([`l-a/${now - keep - 1}-x`, `l-a/${now - 1000}-y`, `l-b/${now - keep - 50}-z`]);
-  const st = { async *list({ prefix = "" } = {}) { yield { blobs: [...m].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; }, async delete(k) { m.delete(k); } };
-  assert.equal(await purgeLockRecords(st, now), 2);
-  assert.deepEqual([...m], [`l-a/${now - 1000}-y`]);
-});
-
-test("每日清除：超過時間預算即停止並記下進度，下次從中斷處接著做，最終每一筆都會處理到", async () => {
-  const { purgeExpired } = await import("../netlify/functions/share-cleanup.mjs");
-  const keys = Array.from({ length: 300 }, (_, i) => "A" + String(i).padStart(4, "0")).concat(["Bzz1", "_end"]);
-  const m = new Map(keys.map((k) => [k, { metadata: { exp: k === "_end" || k === "A0299" ? 1 : 9e15 } }]));
-  let t = 0;
-  const st = { async *list({ prefix }) { const k = [...m.keys()].filter((x) => x.startsWith(prefix)); for (let i = 0; i < k.length; i += 50) yield { blobs: k.slice(i, i + 50).map((key) => ({ key })) }; },
-    async getMetadata(k) { t += 1; return m.get(k) || null; }, async delete(k) { m.delete(k); } };
-  let state = null, runs = 0, total = 0;
-  do { const r = await purgeExpired(st, 1000, 100, () => t, state); total += r.removed; state = r.state; runs++; } while (state && runs < 20);
-  assert.ok(runs > 1, "單次跑不完，需要多次接續");
-  assert.equal(state, null, "最後會跑完一輪");
-  assert.equal(total, 2, "第 300 筆與最後一段的過期分享都被清除");
-  assert.ok(!m.has("A0299") && !m.has("_end"));
+test("Worker 排程清除：只刪過期分享（含 R2 本文）與 30 分鐘前的登入嘗試紀錄", async () => {
+  const h = await createCloudHarness();
+  const { default: worker } = await import("../cloudflare/worker.mjs");
+  h.db.exec(fs.readFileSync(new URL("../cloudflare/migrations/0003_v110.sql", import.meta.url), "utf8"));
+  const now = Date.now(), removed = [];
+  await h.repo.createShare("E".repeat(22), "過期", "a", new Uint8Array(20), now - 1000);
+  await h.repo.createShare("L".repeat(22), "有效", "a", new Uint8Array(20), now + 86400_000);
+  const ins = h.db.prepare("INSERT INTO auth_attempts (key_u, key_ip, at) VALUES (?, ?, ?)");
+  ins.run("u-old", "ip", now - 31 * 60_000);
+  ins.run("u-new", "ip", now - 60_000);
+  const wrap = (sql, args = []) => ({ bind: (...v) => wrap(sql, v), all: async () => ({ results: h.db.prepare(sql).all(...args) }), run: async () => h.db.prepare(sql).run(...args) });
+  await worker.scheduled({}, { DB: { prepare: (sql) => wrap(sql) }, BLOBS: { delete: async (k) => removed.push(k) } });
+  assert.deepEqual(h.db.prepare("SELECT id FROM shares").all().map((x) => x.id), ["L".repeat(22)]);
+  assert.deepEqual(removed, [`shares/${"E".repeat(22)}`]);
+  assert.deepEqual(h.db.prepare("SELECT key_u FROM auth_attempts").all().map((x) => x.key_u), ["u-new"]);
+  h.close();
 });
 
 // ---------- D-04 後端授權、撤銷與稽核紀錄測試 (Cloudflare Worker) ----------
@@ -348,7 +338,7 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
 
 // ---------- D-58 路由歷史與返回測試 ----------
 test("D-58：頁籤切換 pushState、進入 #share 歷史增加、返回還原上一個畫面", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memStore();
+  const st = memShares();
   const A = openPage("http://localhost/", st);
   await tick(60);
   const w = A.dom.window, d = w.document;
@@ -406,7 +396,7 @@ test("D-37 / D-49：AI_ENABLED=false 回 403、cf-aig-collect-log-payload 標頭
   assert.equal(jGet.logPayload, false, "預設不保存內容");
 
   // 3. 前端匿名化脫敏測試
-  const st = memStore();
+  const st = memShares();
   const A = openPage("http://localhost/", st);
   await tick(60);
   const w = A.dom.window;

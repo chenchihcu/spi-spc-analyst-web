@@ -15,7 +15,6 @@ export const VERSION_FILES = new Set([
 export const LOGIC_BLACKLIST = [
   /^cloudflare\/migrations\//,
   /^lib\/auth-handler\.mjs$/,
-  /^lib\/auth-core\.mjs$/,
   /^\.github\/workflows\//,
 ];
 

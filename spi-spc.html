@@ -1249,7 +1249,7 @@ input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:v
         <button role="menuitem" id="btnMyShares" hidden title="檢視與管理自己建立的分享連結">我的分享</button>
         <a role="menuitem" id="offlineLink" href="/download/offline" hidden title="下載單一 HTML 檔，不連網也能分析；資料不會存檔">下載離線版</a>
         <a role="menuitem" id="logoutLink" href="/__logout" hidden>登出</a>
-        <p class="menu-ver" title="系統版本與最後更新時間（UTC+8）"><b class="num" id="appVer">v10.41.1</b> · <b class="num" id="appBuilt">0000-00-00 00:00:00</b></p>
+        <p class="menu-ver" title="系統版本與最後更新時間（UTC+8）"><b class="num" id="appVer">v10.41.2</b> · <b class="num" id="appBuilt">0000-00-00 00:00:00</b></p>
       </div>
     </div>
   </div>
@@ -5886,8 +5886,13 @@ const specReady=st=>!!st&&(st.specSrc==="sample"||(st.specSrc==="part"&&!!(st.pa
 
 /* ============ CSV ============ */
 /* ============ 匯入：欄位對應與機台格式設定 ============ */
+/* @import-schema START */
+// 匯入欄位定義與判讀規則的單一正本（P1-1）。改這裡後執行 node tools/sync-import-schema.mjs；
+// spi-spc.html 內嵌同一份內容（移除行首 export），lib/controlled-import.mjs 直接匯入。
+
+/* [欄位鍵, 顯示名稱, 欄名別名]；順序即自動對應的優先順序 */
 const FIELDS=[
- ["board","板號 / 條碼",["board","boardid","板號","板","pcb","pcbid","barcode","boardno","serial","boardbarcode"]],
+ ["board","板號 / 條碼",["board","boardid","板號","板","pcb","pcbid","barcode","boardno","serial","boardbarcode","pcbno","板序"]],
  ["panel","拼板號 Panel",["panel","panelid","拼板","拼板號","array","arrayid","panelno"]],
  ["figure","子板號 Figure",["figure","figureid","子板","子板號","block","blockid","piece","subboard","boardindex","arrayindex"]],
  ["comp","元件位號",["comp","component","componentid","元件","refdes","ref","位號","partname","reference","元件位號","位號欄","designator","location"]],
@@ -5918,10 +5923,42 @@ const FIELDS=[
  ["coverage","覆蓋率 %",["coverage","coverageratio","覆蓋率","潤濕覆蓋","padcoverage"]],
  ["slump","坍塌量 µm",["slump","slumpmargin","坍塌","坍塌量","邊緣擴散","collapse","spreading"]]];
 const NUMF=["x","y","volume","height","area","offx","offy","padl","padw","apl","apw","pressure","speed","sep","bridgegap","bridgemargin","peaking","coplanarity","coverage","slump"];
-const OKCODES=["ok","pass","good","0","","g","合格","正常"];
+
 /* 識別字串（板號、焊墊、元件、判定碼、名稱）只保留可見文字：去除 < > " ' ` &，避免匯入資料被當成 HTML 執行 */
 const safeId=x=>x==null?x:(typeof x==="string"&&!/[<>"'`&]/.test(x)?x.trim():String(x).replace(/[<>"'`&]/g,"").trim());
-const normH=h=>String(h||"").replace(/\u03BC/g,"\u00B5").toLowerCase().replace(/[\s_()（）\[\]\-.:]/g,"").replace(/(µm|um|mm|%)$/,"");
+const normH=h=>String(h||"").replace(/\u03BC/g,"\u00B5").toLowerCase().replace(/[\s_()（）\[\]\-.:/%]/g,"").replace(/(µm|um|mm)$/,"");
+function autoMap(head){const n=head.map(normH),map={};for(const[k,,al]of FIELDS){const i=n.findIndex((h,j)=>al.includes(h)&&!Object.values(map).includes(j));if(i>=0)map[k]=i}
+  // 板號欄若其實是拼板，且另有子板欄時，交給 panel/figure 組合
+  return map}
+/* 依別名優先順序找欄位 */
+const findCol=(n,al)=>{for(const a of al){const i=n.indexOf(a);if(i>=0)return i}return-1};
+
+/* 受控座標檔（Layout 匯出的元件座標）欄名 */
+const PLACE_COLS={
+  ref:["refdes","designator","ref","reference","位號","componentid","component","partname"],
+  x:["x","xmm","xmil","xin","centerx","centerxmm","centerxmil","midx","posx","xpos","locationx","座標x"],
+  y:["y","ymm","ymil","yin","centery","centerymm","centerymil","midy","posy","ypos","locationy","座標y"],
+  pkg:["parttype","package","footprint","pkg","封裝","partdecal","pattern"],
+  side:["layer","side","面別","面","tb","mirror"],
+  rot:["orient","rotation","rot","angle","角度"]};
+/* 通用量測檔的面別欄（只有伺服器受控匯入檢查） */
+const MEASURE_SIDE_COLS=["side","layer","面別"];
+/* 面別欄的值 → "TOP"／"BOT"／""（無法判讀）。涵蓋 TopLayer、BottomLayer、BTM、T／B、頂／底 */
+const placementSide=v=>{const s=String(v??"").trim();return/bot|底|(^|[^a-z])(btm|b)([^a-z]|$)/i.test(s)?"BOT":/top|頂|正|(^|[^a-z])t([^a-z]|$)/i.test(s)?"TOP":""};
+function headerPlaceUnit(head){const xy=head.filter(h=>/^(?:x|y|center[xy]|mid[xy]|pos[xy]|[xy]pos|location[xy])/i.test(String(h).trim()));
+  const found=new Set(xy.flatMap(h=>/\bmil\b|_mil|\(mil\)/i.test(h)?["mil"]:/\binch\b|\(in\)|_in\b/i.test(h)?["inch"]:/\bmm\b|_mm\b/i.test(h)?["mm"]:[]));
+  return found.size===1?[...found][0]:found.size>1?"conflict":""}
+
+/* 加工廠橫排格式（一列一焊墊、各板量測橫向排列） */
+const WIDE_KEY_COLS={comp:["componentid","component","comp","refdes","designator","location","位號","元件","元件位號","ref","reference","partname","位號欄"],
+  pad:["padid","pad","pinid","pin","焊墊","padno","padname","焊盤","pinno","pinnumber","腳位"]};
+/* 找出「名稱＋板序號」欄，例如 Height(%)1、Volume(%)12、Result3；同一名稱至少出現 2 次才算 */
+function wideCols(head){const m={};head.forEach((h,i)=>{const x=String(h).trim().match(/^(.*?\D)\s*(\d{1,3})$/);if(x)(m[x[1]]=m[x[1]]||{})[+x[2]]=i});
+  const bases=Object.keys(m).filter(b=>Object.keys(m[b]).length>=2);return bases.length?{bases,m}:null}
+const wideRole=b=>{const k=normH(b);return/^height|高度/.test(k)?"h":/^volume|體積/.test(k)?"v":/^area|面積/.test(k)?"a":/^(offsetx|offx|shiftx|xoffset)/.test(k)?"ox":/^(offsety|offy|shifty|yoffset)/.test(k)?"oy":/^(result|判定|judge|status)/.test(k)?"r":null};
+function isWide(head){const w=wideCols(head);return!!(w&&w.bases.some(b=>["h","v","a"].includes(wideRole(b))))}
+/* @import-schema END */
+const OKCODES=["ok","pass","good","0","","g","合格","正常"];
 function csvTable(text){
   const clean=String(text||"").replace(/^\uFEFF/,"");
   let inQ=false,counts={",":0,"\t":0,";":0};
@@ -5960,9 +5997,6 @@ function csvTable(text){
   if(rows.length<2)throw new Error("至少需要標題列與 1 列資料");
   return{head:rows[0],data:rows.slice(1),delim};
 }
-function autoMap(head){const n=head.map(normH),map={};for(const[k,,al]of FIELDS){const i=n.findIndex((h,j)=>al.includes(h)&&!Object.values(map).includes(j));if(i>=0)map[k]=i}
-  // 板號欄若其實是拼板，且另有子板欄時，交給 panel/figure 組合
-  return map}
 function guessOpts(head,map){const raw=i=>i!=null?String(head[i]||""):"",h=raw(map.height),off=raw(map.offx),heightUnit=/mm/i.test(h)?"mm":/(?:um|µm|μm)/i.test(h)?"um":"unknown";return{offUnit:/%/.test(off)?"pct":/mm/i.test(off)&&!/(?:um|µm|μm)/i.test(off)?"mm":"um",heightUnit,volBasis:"aperture"}}
 const GROUP_BASIS_LABELS={package:"封裝",refdes:"位號",prefix:"位號前綴",other:"其他",mixed:"封裝／位號混合"};
 function groupBasisOfRow(r){
@@ -9040,7 +9074,7 @@ function computeLocalOosDensity(rows,coordGetter,clsFn){
   }
   return out;
 }
-if(typeof module!=="undefined")module.exports={specFor,buildDiagnosticModel,diagnosticSource,diagnosticMatch,diagRowClass,compKeyOf,compKeyParse,scopeFilter,scopeParts,scopePart,scopeSpecGroup,scopeLabel,normalizeScope,scopeIsNarrow,SCOPE_PANELS,SCOPE_BOARD_CARDS,SCOPE_BOARD_NOTE,issuesMd,fmMd,rescaleHpct,sampleData,analyze,rowsFingerprint,anKey,anHas,anPutKey,anWork,anUnpack,clsSig,S,nelson,specOfGroup,stepHpct,buildPartSpecsG,partSpecToState,stateToPartSpec,specReady,specClassify,wipeScan,msaCheck,failureModes,crossValidate,Phi,andersonDarling,adSample,adSampleHash,c4,parseCSV,DEF_SPECS,padThk,classify,advAnalyze,alignFit,welch,tP,aperture,geomAssumed,areaRatio,aspectRatio,maxThkForAR,apVolNL,detectIssues,buildProblemCases,issueCaseCounts,focusDomainOf,buildFocusedProblems,focusedProblemsMd,overallVerdict,compareRuns,dfmTable,scopedDfmTable,parseAOI,sampleAOI,aoiCorr,doeAnalyze,parseGRR,sampleGRR,grrAnalyze,samplePhmeCSV,csvTable,autoMap,guessOpts,buildRows,groupBasisOfRow,groupBasisForRows,groupBasisLabel,strokeOf,realXY,ALL_GRP,isAllGrp,FIELDS,NUMF,normH,resolutionOf,isoStat,isoScan,poissonSf,strokeCalP,wipeCalP,GEN_TABLE,genRow,issuesCsv,ISS_CSV_COLS,fastMcd2D,mcdThr,MCD_THR_N,MCD_THR,MCD_CHI2,passFailMatrix,buildStatsData,statsDataCsv,withScopeCsv,hotellingT2,shapiroWilk,computeXbarR,AIAG_CONSTANTS,SPI_PROCESS_KB_RULES,SPI_KB_RULES_VERSION,validateKbRulesPayload,EVIDENCE_KINDS,spatialChartUnavailableText,hasValidSpatialXY,issueFactsEvidenceKind,issueInferenceEvidenceKind,crossEvidenceKind,scatterDisplayDisclosure,overviewCpkSnapshotKey,computePadCoverage,parseGeometryPadListCsv,paretoGroupKey,aggregateParetoByVendor,computeSidedPpmBlock,formatSidedPpmBlock,relChartDuplicateReason,PENDING_VERIFY_LABEL,fmtNowUtc8,formatUtc8Date,issuesXlsx,createZipStored,partSpecCheck,partSpecCanon,partSpecEncode,partSpecBodyCheck,PART_SPEC_SCHEMA,PART_SPEC_METRICS,fitBoxCox,fitJohnson,fitIsoPercentile,calcNonNormalCapability,analyzePauseDecay,calcMoranAndLISA,calcPrinterCorrection,mean,sd,wipeStat,wipeStatBuf,selMed,robust,ROBZ_A,ROBZ_N,ROBZ_Q,robZThr,robZBig,robZp,nelson1Level,fmKbHeadHtml,fmKbDetailsHtml,HIGH_DENSITY_3D_THRESHOLD,computeLocalOosDensity,densityColor,GERBER,layoutPartsFromRows,layoutPadSet,buildLayoutInfo,layoutStatusText,calcGChart,calcLaneyUChart,calcAcfPacf,calcCaCpQuadrant,calcRollingCpk,calcVarianceComponents,calcMultiVari,calcOffsetEllipse,calcBoardProfileXY,calcApertureOrientation,calcDoeInteraction};
+if(typeof module!=="undefined")module.exports={isWide,WIDE_KEY_COLS,specFor,buildDiagnosticModel,diagnosticSource,diagnosticMatch,diagRowClass,compKeyOf,compKeyParse,scopeFilter,scopeParts,scopePart,scopeSpecGroup,scopeLabel,normalizeScope,scopeIsNarrow,SCOPE_PANELS,SCOPE_BOARD_CARDS,SCOPE_BOARD_NOTE,issuesMd,fmMd,rescaleHpct,sampleData,analyze,rowsFingerprint,anKey,anHas,anPutKey,anWork,anUnpack,clsSig,S,nelson,specOfGroup,stepHpct,buildPartSpecsG,partSpecToState,stateToPartSpec,specReady,specClassify,wipeScan,msaCheck,failureModes,crossValidate,Phi,andersonDarling,adSample,adSampleHash,c4,parseCSV,DEF_SPECS,padThk,classify,advAnalyze,alignFit,welch,tP,aperture,geomAssumed,areaRatio,aspectRatio,maxThkForAR,apVolNL,detectIssues,buildProblemCases,issueCaseCounts,focusDomainOf,buildFocusedProblems,focusedProblemsMd,overallVerdict,compareRuns,dfmTable,scopedDfmTable,parseAOI,sampleAOI,aoiCorr,doeAnalyze,parseGRR,sampleGRR,grrAnalyze,samplePhmeCSV,csvTable,autoMap,guessOpts,buildRows,groupBasisOfRow,groupBasisForRows,groupBasisLabel,strokeOf,realXY,ALL_GRP,isAllGrp,FIELDS,NUMF,normH,resolutionOf,isoStat,isoScan,poissonSf,strokeCalP,wipeCalP,GEN_TABLE,genRow,issuesCsv,ISS_CSV_COLS,fastMcd2D,mcdThr,MCD_THR_N,MCD_THR,MCD_CHI2,passFailMatrix,buildStatsData,statsDataCsv,withScopeCsv,hotellingT2,shapiroWilk,computeXbarR,AIAG_CONSTANTS,SPI_PROCESS_KB_RULES,SPI_KB_RULES_VERSION,validateKbRulesPayload,EVIDENCE_KINDS,spatialChartUnavailableText,hasValidSpatialXY,issueFactsEvidenceKind,issueInferenceEvidenceKind,crossEvidenceKind,scatterDisplayDisclosure,overviewCpkSnapshotKey,computePadCoverage,parseGeometryPadListCsv,paretoGroupKey,aggregateParetoByVendor,computeSidedPpmBlock,formatSidedPpmBlock,relChartDuplicateReason,PENDING_VERIFY_LABEL,fmtNowUtc8,formatUtc8Date,issuesXlsx,createZipStored,partSpecCheck,partSpecCanon,partSpecEncode,partSpecBodyCheck,PART_SPEC_SCHEMA,PART_SPEC_METRICS,fitBoxCox,fitJohnson,fitIsoPercentile,calcNonNormalCapability,analyzePauseDecay,calcMoranAndLISA,calcPrinterCorrection,mean,sd,wipeStat,wipeStatBuf,selMed,robust,ROBZ_A,ROBZ_N,ROBZ_Q,robZThr,robZBig,robZp,nelson1Level,fmKbHeadHtml,fmKbDetailsHtml,HIGH_DENSITY_3D_THRESHOLD,computeLocalOosDensity,densityColor,GERBER,layoutPartsFromRows,layoutPadSet,buildLayoutInfo,layoutStatusText,calcGChart,calcLaneyUChart,calcAcfPacf,calcCaCpQuadrant,calcRollingCpk,calcVarianceComponents,calcMultiVari,calcOffsetEllipse,calcBoardProfileXY,calcApertureOrientation,calcDoeInteraction};
 </script>
 <script>
 
@@ -13480,18 +13514,10 @@ function impOpts(){
   };
 }
 /* ---------- 加工廠 SPI 格式：橫排（每列一焊墊、各板量測橫向排列，如立榮電子）轉成一列一筆；座標檔補位置與封裝 ---------- */
-/* 找出「名稱＋板序號」欄，例如 Height(%)1、Volume(%)12、Result3；同一名稱至少出現 2 次才算 */
-function wideCols(head){const m={};head.forEach((h,i)=>{const x=String(h).trim().match(/^(.*?\D)\s*(\d{1,3})$/);if(x)(m[x[1]]=m[x[1]]||{})[+x[2]]=i});
-  const bases=Object.keys(m).filter(b=>Object.keys(m[b]).length>=2);return bases.length?{bases,m}:null}
-const wideRole=b=>{const k=normH(b);return/^height|高度/.test(k)?"h":/^volume|體積/.test(k)?"v":/^area|面積/.test(k)?"a":/^(offsetx|offx|shiftx|xoffset)/.test(k)?"ox":/^(offsety|offy|shifty|yoffset)/.test(k)?"oy":/^(result|判定|judge|status)/.test(k)?"r":null};
-function isWide(head){const w=wideCols(head);return!!(w&&w.bases.some(b=>["h","v","a"].includes(wideRole(b))))}
 function detectSide(name){const s=String(name||"");return/(^|[^a-z])(bot|bottom|btm)([^a-z]|$)/i.test(s)?"BOT":/(^|[^a-z])top([^a-z]|$)/i.test(s)?"TOP":""}
-/* 依別名優先順序找欄位 */
-const findCol=(n,al)=>{for(const a of al){const i=n.indexOf(a);if(i>=0)return i}return-1};
 /* 座標檔（Layout 匯出的元件座標）：位號、X、Y、封裝、面別、角度；單位換算為 mm */
 function parsePlacement(t,unit="mm",selectedSide=""){const n=t.head.map(normH),c=al=>findCol(n,al);
-  const iR=c(["refdes","designator","ref","reference","位號","componentid","component","partname"]),iX=c(["x","xmm","xmil","xin","centerx","midx","posx","xpos","locationx","座標x"]),iY=c(["y","ymm","ymil","yin","centery","midy","posy","ypos","locationy","座標y"]),
-    iT=c(["parttype","package","footprint","pkg","封裝","partdecal","pattern"]),iL=c(["layer","side","面別","面","tb","mirror"]),iO=c(["orient","rotation","rot","angle","角度"]);
+  const iR=c(PLACE_COLS.ref),iX=c(PLACE_COLS.x),iY=c(PLACE_COLS.y),iT=c(PLACE_COLS.pkg),iL=c(PLACE_COLS.side),iO=c(PLACE_COLS.rot);
   if(iR<0||iX<0||iY<0)throw new Error("座標檔需要位號（RefDes）與 X、Y 欄位");
   if(!["mm","mil","inch"].includes(unit))throw new Error("請選擇座標單位");
   if(!["TOP","BOT","BOTH"].includes(selectedSide))throw new Error("請選擇座標檔面別");
@@ -13502,7 +13528,7 @@ function parsePlacement(t,unit="mm",selectedSide=""){const n=t.head.map(normH),c
   t.data.forEach((r,i)=>{if(r.every(v=>!String(v??"").trim()))return;
     const ref=safeId(r[iR]),sx=String(r[iX]??"").trim(),sy=String(r[iY]??"").trim(),x=+sx,y=+sy;
     if(!ref||!sx||!sy||!r0(x)||!r0(y))throw new Error(`上傳失敗：座標資料不完整（第 ${i+2} 列，${[!ref&&"RefDes",(!sx||!r0(x))&&"X",(!sy||!r0(y))&&"Y"].filter(Boolean).join("、")}）`);
-    const side=iL>=0?(/bot|bottom|^b$|底/i.test(r[iL])?"BOT":/top|^t$|頂|正/i.test(r[iL])?"TOP":""):selectedSide;
+    const side=iL>=0?placementSide(r[iL]):selectedSide;
     if(!side||(selectedSide!=="BOTH"&&side!==selectedSide))throw new Error(`上傳失敗：面別錯誤（第 ${i+2} 列）`);
     const key=side+"\0"+ref;if(seen.has(key))throw new Error(`上傳失敗：重複位號（${side} ${ref}，第 ${seen.get(key)}、${i+2} 列）`);
     seen.set(key,i+2);items.push({ref,x:x*k,y:y*k,pkg:iT>=0?safeId(r[iT])||"":"",side,rot:iO>=0?+r[iO]||0:0});
@@ -13530,7 +13556,7 @@ function unpivotWide(tab,o={}){const w=wideCols(tab.head),R={};
   const isLr=w&&w.bases.some(b=>/\(%\)/i.test(b));
   if(isZsf&&isLr)throw new Error("同一檔案同時包含振順豐 (mm) 與立榮 (%) 橫排欄位，無法判斷格式");
   if(!w||!(R.h||R.v||R.a))throw new Error("不是立榮格式（或振順豐格式）：找不到 Height(%)1、Volume(%)1 或 Volume(mm)1… 這類各板橫排的欄位。請改選「通用格式」，或確認選對檔案");
-  const n=tab.head.map(normH),compAliases=["componentid","component","comp","refdes","designator","location","位號","元件","元件位號"],iComp=findCol(n,compAliases),iPad=findCol(n,["padid","pad","pinid","pin","焊墊"]);
+  const n=tab.head.map(normH),compAliases=WIDE_KEY_COLS.comp,iComp=findCol(n,compAliases),iPad=findCol(n,WIDE_KEY_COLS.pad);
   if(iComp<0){
     const detected=tab.head.slice(0,10).map(h=>`"${h}"`).join(", ");
     throw new Error(`找不到 Component ID（元件位號）欄位。系統支援的別名包括：${compAliases.join(", ")}。目前檔案前 10 個欄位為：[${detected}]。請確認欄位名稱或點擊「下載立榮範本 CSV」比對。`);
@@ -13926,9 +13952,6 @@ async function saveControlledPlacement(fl,part,rev,side,unit){
   const rec=await RecDB.create({kind:"place",part,rev,side,unit,name:safeId(fl.name),comps:res.items.length},u8);
   return{rec,tab,res,u8};
 }
-function headerPlaceUnit(head){const xy=head.filter(h=>/^(?:x|y|center[xy]|mid[xy]|pos[xy]|[xy]pos|location[xy])/i.test(String(h).trim()));
-  const found=new Set(xy.flatMap(h=>/\bmil\b|_mil|\(mil\)/i.test(h)?["mil"]:/\binch\b|\(in\)|_in\b/i.test(h)?["inch"]:/\bmm\b|_mm\b/i.test(h)?["mm"]:[]));
-  return found.size===1?[...found][0]:found.size>1?"conflict":""}
 function applyProfile(v){const head=IMP.tab.head;
   if(v==="auto"){IMP.map=autoMap(head);setOpts(guessOpts(head,IMP.map))}
   else if(v==="phme"){IMP.map=autoMap(head);delete IMP.map.board;setOpts({offUnit:"pct",heightUnit:"um",volBasis:"aperture"})}

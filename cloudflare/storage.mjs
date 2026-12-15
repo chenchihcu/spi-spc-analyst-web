@@ -1,4 +1,4 @@
-// Netlify Blobs 相容介面。索引與稽核放 D1，二進位原始檔與分享本文放私有 R2。
+// Blobs 風格的儲存介面（目前沒有呼叫者）。索引與稽核放 D1，二進位原始檔與分享本文放私有 R2。
 // D1 的 (store,key) 唯一鍵與 etag 比對提供條件寫入；R2 物件不對外公開。
 const token = () => crypto.randomUUID();
 const objectKey = (store, key) => `${store}/${key}`;

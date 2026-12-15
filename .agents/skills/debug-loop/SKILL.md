@@ -29,7 +29,7 @@ debug-loop（本技能，負責調度與判定）
 ├─ 1 發現（每輪都跑，依變更挑節點）
 │   ├─ gates.mjs plan/run ─────── 測試、語法、掃描、mutation、test:slow
 │   ├─ code-review ────────────── diff／分支的正確性
-│   ├─ security-review ────────── 動到 cloudflare/、lib/auth*、netlify/、登入或分享時
+│   ├─ security-review ────────── 動到 cloudflare/、lib/auth*、登入或分享時
 │   ├─ verify-spi-spc ─────────── 動到畫面、登入、記錄庫、3D、報告時（實際點過）
 │   └─ design:accessibility-review ─ 動到版面、配色、觸控時
 ├─ 2 分診 → 寫入問題清單（findings.md）
@@ -134,7 +134,7 @@ node .agents/skills/debug-loop/scripts/gates.mjs run
 
 **收尾層級**：依最後的實際改動決定，不是一律 V3。完整套件約 16 分鐘，跑在沒有改動的程式上只花時間、不增加證據。
 
-- 改到產品程式（`spi-spc.html`、`lib/`、`cloudflare/`、`netlify/`）或巡檢模式：`--level V3`。
+- 改到產品程式（`spi-spc.html`、`lib/`、`cloudflare/`）或巡檢模式：`--level V3`。
 - 只改測試或 fixture：`gates.mjs run` 的建議層級（聚焦測試；改到 mutation fixture 時含 mutation-check）。
 - 沒有任何改動（例如判定 `not-a-bug`）：不需要收尾關卡，報告引用支持判定的那次測試輸出即可。
 

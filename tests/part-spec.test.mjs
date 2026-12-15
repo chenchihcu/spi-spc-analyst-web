@@ -126,7 +126,7 @@ test("標準化：鍵順序不同的同一份規格產生相同位元組與指�
   assert.match(core.partSpecBodyCheck(new Uint8Array(body(o)), { part: "OTHER" }).error, /料號/);
 });
 
-test("records 欄位：kind spec 只需料號；note／basedOn 清理；舊 Netlify 處理器拒收料號規格", async () => {
+test("records 欄位：kind spec 只需料號；note／basedOn 清理；通用 handleRecords 拒收料號規格", async () => {
   const m = checkMeta({ kind: "spec", part: "P1", note: "<x>", basedOn: "bad", makeDefault: 1 }).meta;
   assert.deepEqual(m, { kind: "spec", part: "P1", name: "料號規格.json", note: "x", basedOn: "", makeDefault: true });
   assert.match(checkMeta({ kind: "spec", part: "" }).error, /料號/);

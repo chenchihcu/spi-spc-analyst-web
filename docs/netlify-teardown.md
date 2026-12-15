@@ -1,5 +1,8 @@
 # Netlify 資源徹底下線與清理手冊 (Netlify Teardown Runbook)
 
+> [!NOTE]
+> 歷史文件。Netlify 已下線，文中的 `tools/migrate-netlify-blobs.mjs`、`netlify/` 等已自程式庫移除，需要時從 git 歷史（commit `129961d`）取回。
+
 本文件依據《SPI·SPC 分析台規格書 v1.20》第 9.2 節之 D2 階段編寫，供帳戶持有人（系統管理員）在 Cloudflare 7 天穩定期（D0）屆滿且確認不回滾後，依序執行 Netlify 平台資源之徹底刪除。
 
 > [!CAUTION]

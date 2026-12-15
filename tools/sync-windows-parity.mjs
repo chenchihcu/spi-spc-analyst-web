@@ -16,22 +16,26 @@ function stripModuleExports(src) {
     .replace(/^export \{[\s\S]*?\};?\s*$/m, "");
 }
 
-export async function syncWindowsParity() {
-  const lib = await readFile(libPath, "utf8");
-  const body = stripModuleExports(lib).trim();
-  const html = await readFile(htmlPath, "utf8");
-  const block = `${START}\n${body}\n${END}`;
+/** 純函式：回傳同步後的 HTML，不寫檔（tools/check-sync.mjs 共用） */
+export function renderWindowsParity(html, lib) {
   if (!html.includes(START) || !html.includes(END)) {
     throw new Error("spi-spc.html 缺少 @windows-parity 標記");
   }
+  const body = stripModuleExports(lib).trim();
+  const block = `${START}\n${body}\n${END}`;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const next = html.replace(new RegExp(`${esc(START)}[\\s\\S]*?${esc(END)}`), block);
-  if (next === html) throw new Error("windows-parity 區塊未更新");
-  await writeFile(htmlPath, next);
-  return { bytes: Buffer.byteLength(body) };
+  return { next: html.replace(new RegExp(`${esc(START)}[\\s\\S]*?${esc(END)}`), () => block), bytes: Buffer.byteLength(body) };
+}
+
+export async function syncWindowsParity() {
+  const lib = await readFile(libPath, "utf8");
+  const html = await readFile(htmlPath, "utf8");
+  const { next, bytes } = renderWindowsParity(html, lib);
+  if (next !== html) await writeFile(htmlPath, next);
+  return { bytes, changed: next !== html };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { bytes } = await syncWindowsParity();
-  console.log(`Synced windows-parity into spi-spc.html (${bytes} bytes)`);
+  const { bytes, changed } = await syncWindowsParity();
+  console.log(`${changed ? "Synced" : "Unchanged"} windows-parity in spi-spc.html (${bytes} bytes)`);
 }
