@@ -57,3 +57,38 @@ for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
   });
 }
 function pkillSleepers() { try { spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" }); } catch {} }
+
+// SIGKILL 無法攔截：下一次啟動 mutation-check 時要自動還原上次遺留的破壞
+test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", async () => {
+  const orig = snap();
+  const dir = mkdtempSync(path.join(tmpdir(), "mut-"));
+  const marker = path.join(dir, "started");
+  const sleeper = path.join(dir, "sleep.test.js");
+  writeFileSync(sleeper, `require("fs").writeFileSync(${JSON.stringify(marker)}, "1"); setTimeout(() => {}, 60000);\n`);
+  const from = uniqueLine(orig);
+  const spec = path.join(dir, "spec.json");
+  writeFileSync(spec, JSON.stringify({ test: sleeper, mutations: [{ name: "x", from, to: from + " /*MUT*/" }] }));
+  const empty = path.join(dir, "empty.json");
+  writeFileSync(empty, JSON.stringify({ test: sleeper, mutations: [] }));
+  const run = (s) => spawn(process.execPath, [path.join(ROOT, "tools", "mutation-check.mjs"), s], { cwd: ROOT, stdio: "ignore", env });
+  const dirtyFiles = () => files.filter((f) => readFileSync(f, "utf8") !== orig.get(f));
+  const first = run(spec);
+  try {
+    for (let i = 0; i < 200 && !existsSync(marker); i++) await sleep(50);
+    assert.ok(existsSync(marker), "前提：破壞已套用、測試子行程在跑");
+    first.kill("SIGKILL");
+    await new Promise((r) => first.on("exit", r));
+    spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" });
+    await sleep(300);
+    assert.equal(dirtyFiles().length, 1, "前提：SIGKILL 後 src/ 留下一個被破壞的檔案");
+    const second = run(empty);
+    const code = await new Promise((r) => second.on("exit", r));
+    assert.equal(code, 0);
+    assert.deepEqual(dirtyFiles(), [], "第二次啟動後 src/ 應已還原");
+  } finally {
+    first.kill("SIGKILL");
+    for (const [f, t] of orig) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t);
+    spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
