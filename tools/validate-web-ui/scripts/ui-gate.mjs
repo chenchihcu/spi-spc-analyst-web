@@ -311,7 +311,7 @@ async function run(args) {
     if (err.message !== 'stop') fail('G1', { rule: 'runner', detail: String(err.stack || err).slice(0, 600) });
   } finally {
     if (server && server.exitCode === null) { try { process.kill(-server.pid, 'SIGTERM'); } catch {} }
-    if (stateDir) fs.rmSync(stateDir, { recursive: true, force: true }); // runner-owned temp state only
+    if (stateDir) { try { fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch { /* Windows 上 wrangler 可能尚未釋放暫存檔；不讓清理失敗蓋掉關卡結果 */ } } // runner-owned temp state only
   }
   for (const g of GATES) if (gates[g].status === 'pending') gates[g].status = 'not-run';
   const result = {
