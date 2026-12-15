@@ -46,3 +46,16 @@ test('package.json UU content is blocked even with markers', () => {
   assert.equal(info.category, 'version_files');
   assert.equal(info.autoResolvable, false);
 });
+test('CRLF 換行（Windows 檢出）的衝突標記同樣可解析與自動解決', () => {
+  for (const [name, file] of [['ui-gate-audit-checklist.md', 'docs/ui-gate-audit.md'], ['docs-prose-conflict.md', 'docs/foo.md']]) {
+    const raw = readFileSync(path.join(fixtureDir, name), 'utf8').replace(/\r?\n/g, '\r\n');
+    assert.ok(parseConflictHunks(raw).length > 0, `${name} 應找到衝突區塊`);
+    const info = analyzeFileContent(file, raw);
+    if (name.startsWith('ui-gate')) {
+      assert.equal(info.autoResolvable, true);
+      assert.equal(parseConflictHunks(resolveDocChecklistConflicts(raw).content).length, 0);
+    } else {
+      assert.equal(info.reason, 'prose_in_hunk');
+    }
+  }
+});
