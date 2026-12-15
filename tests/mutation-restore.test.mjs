@@ -25,13 +25,15 @@ function uniqueLine(orig) {
   throw new Error("找不到唯一的行");
 }
 
+// Windows 沒有 POSIX 信號：kill() 一律強制終止，信號處理器不會執行；該平台的還原由下方 SIGKILL 測試（下次啟動自動還原）涵蓋
+const NO_SIGNALS = process.platform === "win32" && "Windows 沒有 POSIX 信號，強制終止後的還原由 SIGKILL 測試涵蓋";
 for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
-  test(`mutation-check 收到 ${sig} 時還原 src/`, async () => {
+  test(`mutation-check 收到 ${sig} 時還原 src/`, { skip: NO_SIGNALS }, async () => {
     const orig = snap();
     const dir = mkdtempSync(path.join(tmpdir(), "mut-"));
     const sleeper = path.join(dir, "sleep.test.js");
     const marker = path.join(dir, "started");
-    writeFileSync(sleeper, `require("fs").writeFileSync(${JSON.stringify(marker)}, "1"); setTimeout(() => {}, 60000);\n`);
+    writeFileSync(sleeper, `require("fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setTimeout(() => {}, 60000);\n`);
     const spec = path.join(dir, "spec.json");
     const from = uniqueLine(orig);
     writeFileSync(spec, JSON.stringify({ test: sleeper, mutations: [{ name: "x", from, to: from + " /*MUT*/" }] }));
@@ -51,12 +53,16 @@ for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
     } finally {
       child.kill("SIGKILL");
       for (const [f, t] of orig) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t);
-      pkillSleepers();
-      rmSync(dir, { recursive: true, force: true });
+      killSleeper(marker);
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 }
-function pkillSleepers() { try { spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" }); } catch {} }
+// 測試子行程把自己的 PID 寫進 marker，用 Node 終止它；不用 pkill（Windows 沒有，spawn 的 ENOENT 是非同步事件，try/catch 接不住）
+function killSleeper(marker) {
+  const pid = existsSync(marker) ? Number(readFileSync(marker, "utf8")) : 0;
+  if (pid > 0) try { process.kill(pid, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
+}
 
 // SIGKILL 無法攔截：下一次啟動 mutation-check 時要自動還原上次遺留的破壞
 test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", async () => {
@@ -64,7 +70,7 @@ test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", asy
   const dir = mkdtempSync(path.join(tmpdir(), "mut-"));
   const marker = path.join(dir, "started");
   const sleeper = path.join(dir, "sleep.test.js");
-  writeFileSync(sleeper, `require("fs").writeFileSync(${JSON.stringify(marker)}, "1"); setTimeout(() => {}, 60000);\n`);
+  writeFileSync(sleeper, `require("fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setTimeout(() => {}, 60000);\n`);
   const from = uniqueLine(orig);
   const spec = path.join(dir, "spec.json");
   writeFileSync(spec, JSON.stringify({ test: sleeper, mutations: [{ name: "x", from, to: from + " /*MUT*/" }] }));
@@ -78,7 +84,7 @@ test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", asy
     assert.ok(existsSync(marker), "前提：破壞已套用、測試子行程在跑");
     first.kill("SIGKILL");
     await new Promise((r) => first.on("exit", r));
-    spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" });
+    killSleeper(marker);
     await sleep(300);
     assert.equal(dirtyFiles().length, 1, "前提：SIGKILL 後 src/ 留下一個被破壞的檔案");
     const second = run(empty);
@@ -88,7 +94,7 @@ test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", asy
   } finally {
     first.kill("SIGKILL");
     for (const [f, t] of orig) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t);
-    spawn("pkill", ["-f", "mut-.*sleep.test.js"], { stdio: "ignore" });
-    rmSync(dir, { recursive: true, force: true });
+    killSleeper(marker);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
