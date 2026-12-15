@@ -30,7 +30,7 @@ export function pathCategory(file) {
 
 export function parseConflictHunks(content) {
   const hunks = [];
-  const re = /<<<<<<<[^\n]*\n([\s\S]*?)=======\n([\s\S]*?)>>>>>>>[^\n]*/g;
+  const re = /<<<<<<<[^\r\n]*\r?\n([\s\S]*?)=======\r?\n([\s\S]*?)>>>>>>>[^\r\n]*/g;
   let m;
   while ((m = re.exec(content)) !== null) {
     hunks.push({
