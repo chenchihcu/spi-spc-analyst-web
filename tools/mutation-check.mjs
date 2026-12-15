@@ -5,7 +5,7 @@
 //   檔案格式：{ "test": "tests/xxx.test.mjs", "mutations": [{ "name", "from", "to" }] }，from 必須在原檔中恰好出現一次
 // 結束碼：全部變紅 0；有綠燈、樣式不唯一或執行錯誤 1
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -19,7 +19,18 @@ const origs = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 let bad = 0;
 
 const restore = () => { for (const [f, t] of origs) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t); };
-process.on("SIGINT", () => { restore(); process.exit(130); });
+// 被中斷（Ctrl-C、pkill 預設的 SIGTERM、終端機關閉的 SIGHUP）時也要還原；finally 在信號終止時不會執行。
+// 測試必須用非同步 spawn：spawnSync 會卡住事件迴圈，信號處理器在測試執行期間（正是 src/ 被破壞的時候）跑不到。
+let child = null;
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(sig, () => { if (child) child.kill("SIGKILL"); restore(); process.exit(code); });
+const runTest = () => new Promise((resolve) => {
+  let stdout = "";
+  child = spawn(process.execPath, ["--test", "--test-reporter=tap", test], { cwd: ROOT });
+  child.stdout.on("data", (d) => { stdout += d; });
+  child.stderr.on("data", () => {});
+  child.on("error", (error) => resolve({ error, stdout }));
+  child.on("close", () => { child = null; resolve({ stdout }); });
+});
 try {
   for (const m of mutations) {
     const hitsBy = [...origs].map(([f, t]) => {
@@ -32,7 +43,7 @@ try {
     const h = hitsBy[0];
     const to = h.eol === "\r\n" ? m.to.replace(/\r?\n/g, "\r\n") : m.to;
     writeFileSync(h.f, h.t.replace(h.from, () => to));
-    const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", test], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 30 });
+    const r = await runTest();
     writeFileSync(h.f, h.t);
     if (r.error) { bad++; console.log(`✗ ${m.name}: 執行錯誤 ${r.error.message}`); continue; }
     const failed = Number((r.stdout.match(/^(?:#|ℹ) fail (\d+)/m) || [])[1] || 0);
