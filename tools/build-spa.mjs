@@ -52,7 +52,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const target = join(root, "spi-spc.html");
   if (process.argv.includes("--check")) {
     const cur = await readFile(target, "utf8").catch(() => "");
-    if (cur !== html) { console.log("DRIFT: spi-spc.html 與 src/ 的建置結果不同；請執行 node tools/build-spa.mjs"); process.exit(1); }
+    const lf = (t) => t.replace(/\r\n/g, "\n"); // Windows autocrlf 檢出為 CRLF 時，只比內容不比換行
+    if (lf(cur) !== lf(html)) { console.log("DRIFT: spi-spc.html 與 src/ 的建置結果不同；請執行 node tools/build-spa.mjs"); process.exit(1); }
     console.log("OK: spi-spc.html 與 src/ 建置結果一致");
   } else {
     await writeFile(target, html);
