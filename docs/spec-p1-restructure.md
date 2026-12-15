@@ -11,7 +11,7 @@
 - `src/ui/app.mjs`：原第二個 `<script>`（介面主程式）逐字搬出，所用核心名稱以明確 `import` 列出；`AI_PROVIDERS_META` 由建置時的虛擬模組 `virtual:ai-providers-meta` 產生（內容與原內嵌區塊逐字相同，不在執行期求值）。
 - `src/index.html`：標記與樣式；`tools/build-spa.mjs` 以 Vite（Rollup，`minify:false`、`target:esnext`，原始碼文字不重排）打包成單一 IIFE，嵌回 `spi-spc.html`。`spi-spc.html` 仍是提交的單一離線 HTML，由 `node tools/build-spa.mjs` 產生；`node tools/build-spa.mjs --check`（`npm run check:spa`）取代 `tools/check-sync.mjs`。
 - `npm run build:cloudflare` 先建置 `spi-spc.html` 再輸出 `dist/`；Cloudflare build command 不變（`npm ci && npm run build:cloudflare`）。
-- `src/legacy-globals.mjs`：過渡層（階段 4 已移到 `tests/_globals.mjs`，只供測試頁面使用）。
+- `src/legacy-globals.mjs`：過渡層（階段 4 移到 `tests/_globals.mjs`；eval 轉換後已刪除）。
 - 移除：`tools/check-sync.mjs`、`tools/sync-*.mjs`（5 支）、`tools/patch-nav-js.mjs`、`tools/patch-nav-taxonomy.mjs`。
 - `tests/_load.js` 的 `loadCore()` 改為 `require("../src/core/core.mjs")`（取代 vm 沙箱）。
 - 修正：`lib/spi-stats-ext.mjs` 的 `_extStrokeNorm` 原為內嵌時才可見的私有函式，核心有使用；加上 `export`。
@@ -88,7 +88,10 @@
 ### 進度：eval 轉換（2026-12-15）
 - 完成：測試中 `w.eval("…")` 約 190 處改為一般 JS（經 `w.SPI_MODULES.名稱`），涵蓋 17 個測試檔與 `tests/_load.js` 的 `seedPartSpec`。轉換用 espree AST codemod（dev-only，`npm i --no-save espree`，不進 package.json、不入庫）：字串／模板常值、自由識別字皆為模組匯出者才轉；單一運算式直接取代，多敘述包成 `(() => {…})()` 或區塊。
 - 手動處理：`part-spec.test.mjs` 的 `run(js字串)` 與 `part-spec-ui.test.mjs` 的 `J(w, js字串)` 原本把「程式碼字串」傳給 helper，改成傳 closure；`vendor.test.mjs` 的區域 `H = "SPI_MODULES"` 改直接用 `w.SPI_MODULES.setTab`。
-- 保留 eval（共 2 處）：
+- 保留 eval（原列 2 處，其一已確認為無效指令並刪除，見下方更正）：
   - `records-ui.test.mjs`：`saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}` 重新指派模組私有綁定，import／`SPI_MODULES` 的 setter 只改攤平物件、不改模組內部綁定，無法取代；若要移除需在原始碼提供注入點（屬產品變更，本次不做）。
   - `sim3d-realism.test.mjs`：`w.eval(threeCode)` 是在頁面內執行 vendor 的 three.js 原始碼，本質上就是求值。
-- 剩餘：`tests/_entry.mjs`／`tests/_globals.mjs` 的過渡層仍在（上述 2 處與頁面內嵌處理器仍依賴）。
+- 更正：上述 `saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}` 實際是無效指令（`updateStartupDbBanner` 在原始碼不存在，`saveRunsSoon` 是模組內部函式、沒有程式從 window 讀它），刪除後測試照過，不需注入點；正式頁面也沒有行內處理器屬性。因此 `tests/_globals.mjs` 已一併刪除。
+- 剩餘 eval：只有 `sim3d-realism.test.mjs` 的 `w.eval(threeCode)`（在頁面內執行 three.js 原始碼，本質上就是求值）。
+- 修正 `tools/mutation-check.mjs`（2026-12-15）：被 `pkill`（SIGTERM）中斷時曾把破壞留在 `src/`。原因有二：只處理 SIGINT；且以 `spawnSync` 跑測試會卡住事件迴圈，信號處理器在 `src/` 被破壞的期間根本跑不到。改為非同步 spawn，並處理 SIGINT／SIGTERM／SIGHUP（先終止子行程再還原）。`tests/mutation-restore.test.mjs` 驗證三種信號後 `src/` 皆還原；舊版三項皆紅。
+- 補強 `tools/mutation-check.mjs`：SIGKILL 無法攔截，改為套用破壞前先把原檔另存到 `.build/mutation-backup.json`（已被 git 忽略），下次啟動時先還原遺留再開始，並印出「已還原上次被中斷遺留的破壞」。`tests/mutation-restore.test.mjs` 新增 SIGKILL 情境。
