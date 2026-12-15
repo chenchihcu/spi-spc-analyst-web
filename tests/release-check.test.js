@@ -7,12 +7,13 @@ const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'tools/release-check.js'), 'utf8');
 
 // Exercise the real orchestration without recursively launching this test suite.
-function run(args, { testFailure = false, secret = false, htmlOverride = null } = {}) {
+function run(args, { testFailure = false, secret = false, htmlOverride = null, readmeOverride = null, drift = false } = {}) {
   let tests = 0, scans = 0, result, exit;
   const fakeFs = Object.create(fs);
   fakeFs.readFileSync = (file, ...rest) => String(file).endsWith('release-sentinel.txt')
     ? 'sk-' + 'A'.repeat(24)
-    : htmlOverride !== null && String(file).endsWith('spi-spc.html') ? htmlOverride : fs.readFileSync(file, ...rest);
+    : htmlOverride !== null && String(file).endsWith('spi-spc.html') ? htmlOverride
+    : readmeOverride !== null && String(file).endsWith('README.md') ? readmeOverride : fs.readFileSync(file, ...rest);
   vm.runInNewContext(source, {
     __dirname: path.join(root, 'tools'),
     require(name) {
@@ -21,6 +22,10 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null } 
       if (name === 'child_process') return { execSync(command) {
         if (command === 'node tools/ui-gate-run.mjs --check --json') {
           return JSON.stringify({ gated: true, triggered: false, valid: true, reason: 'no watched change vs base' });
+        }
+        if (command === 'node tools/check-sync.mjs') {
+          if (drift) throw Object.assign(new Error('drift'), { status: 1, stdout: 'DRIFT: windows-parity' });
+          return 'OK';
         }
         if (command.startsWith('node --test ')) {
           tests++;
@@ -46,7 +51,21 @@ test('release scans do not launch tests or claim release readiness', () => {
   assert.equal(r.result.checks.tests.status, 'not-run');
   assert.equal(r.result.overall, 'SCAN ONLY');
   assert.equal(r.exit, 0);
-  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'tests', 'ui-gate', 'version']);
+  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'sync', 'tests', 'ui-gate', 'version']);
+});
+
+test('lib／HTML 分岔會阻擋發布', () => {
+  const r = run(['--scans-only'], { drift: true });
+  assert.equal(r.result.checks.sync.status, 'fail');
+  assert.equal(r.result.overall, 'BLOCKED');
+});
+
+test('README 主頁籤數與程式不符時 docs 為 FAIL', () => {
+  assert.equal(run(['--scans-only']).result.checks.docs.status, 'pass');
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\d+ 個主頁籤/, '14 個主頁籤');
+  const r = run(['--scans-only'], { readmeOverride: readme });
+  assert.equal(r.result.checks.docs.status, 'fail');
+  assert.equal(r.result.overall, 'BLOCKED');
 });
 
 test('release scan allows only the four reviewed runtime diagnostics', () => {

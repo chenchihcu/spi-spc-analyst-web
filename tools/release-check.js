@@ -61,7 +61,23 @@ const put = (k, status, messages) => (out[k] = { status, messages });
   if (!rd) put("docs", "fail", ["FACT: 找不到 README.md"]);
   else {
     const secs = ["快速開始|Getting Started|Install|安裝", "使用|Usage", "設定|Configuration"].filter((p) => new RegExp(`^##\\s*(${p})`, "m").test(rd));
-    put("docs", /^# /m.test(rd) && secs.length >= 2 ? "pass" : "warn", [`FACT: README 標題${/^# /m.test(rd) ? "存在" : "缺少"}，含 ${secs.length} 個必要段落（快速開始／使用／設定）`]);
+    const m = [`FACT: README 標題${/^# /m.test(rd) ? "存在" : "缺少"}，含 ${secs.length} 個必要段落（快速開始／使用／設定）`];
+    let st = /^# /m.test(rd) && secs.length >= 2 ? "pass" : "warn";
+    const tabs = (html.match(/<button class="tab" role="tab" data-tab=/g) || []).length;
+    const claimed = +((rd.match(/(\d+)\s*個主頁籤/) || [])[1] || 0);
+    if (claimed !== tabs) { st = "fail"; m.push(`FACT: README 主頁籤數 ${claimed || "未寫明"}，程式為 ${tabs}`); }
+    else m.push(`FACT: README 主頁籤數與程式一致（${tabs}）`);
+    put("docs", st, m);
+  }
+}
+// 4b. lib 正本與 HTML 副本一致（同步後 HTML 不變）
+{
+  try {
+    const r = execSync("node tools/check-sync.mjs", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    put("sync", "pass", [`FACT: ${String(r).trim()}`]);
+  } catch (e) {
+    const detail = String(e.stdout || e.stderr || e.message || "").trim().split("\n")[0].slice(0, 200);
+    put("sync", "fail", [`FACT: 內嵌區塊與 lib 不一致 ${detail}`, "NEXT: 比對後將差異補回 lib 或執行 tools/sync-*.mjs"]);
   }
 }
 // 5. 相依與環境
