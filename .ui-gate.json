@@ -53,7 +53,8 @@
       "paths": ["spi-spc.html", "vendor/**"],
       "flows": [
         "tests/flows/app-tabs.flow.spec.mjs",
-        "tests/flows/duo-landscape.flow.spec.mjs"
+        "tests/flows/duo-landscape.flow.spec.mjs",
+        "tests/flows/header-version.flow.spec.mjs"
       ],
       "persists": false
     },
