@@ -94,3 +94,4 @@
 - 更正：上述 `saveRunsSoon=()=>{};updateStartupDbBanner=()=>{}` 實際是無效指令（`updateStartupDbBanner` 在原始碼不存在，`saveRunsSoon` 是模組內部函式、沒有程式從 window 讀它），刪除後測試照過，不需注入點；正式頁面也沒有行內處理器屬性。因此 `tests/_globals.mjs` 已一併刪除。
 - 剩餘 eval：只有 `sim3d-realism.test.mjs` 的 `w.eval(threeCode)`（在頁面內執行 three.js 原始碼，本質上就是求值）。
 - 修正 `tools/mutation-check.mjs`（2026-12-15）：被 `pkill`（SIGTERM）中斷時曾把破壞留在 `src/`。原因有二：只處理 SIGINT；且以 `spawnSync` 跑測試會卡住事件迴圈，信號處理器在 `src/` 被破壞的期間根本跑不到。改為非同步 spawn，並處理 SIGINT／SIGTERM／SIGHUP（先終止子行程再還原）。`tests/mutation-restore.test.mjs` 驗證三種信號後 `src/` 皆還原；舊版三項皆紅。
+- 補強 `tools/mutation-check.mjs`：SIGKILL 無法攔截，改為套用破壞前先把原檔另存到 `.build/mutation-backup.json`（已被 git 忽略），下次啟動時先還原遺留再開始，並印出「已還原上次被中斷遺留的破壞」。`tests/mutation-restore.test.mjs` 新增 SIGKILL 情境。
