@@ -47,10 +47,10 @@ async function page() {
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = {};
+    w.SPI_MODULES = {};
     w.addEventListener("error", e => errs.push(e.message));
   } });
-  const w = dom.window, hook = w.SPI_TEST_HOOK;
+  const w = dom.window, hook = w.SPI_MODULES;
   assert.ok(await until(() => hook.RecDB && hook.RecDB.ready), "頁面初始化");
   await hook.RecDB.ready;
   // 資料：受控座標、料號規格、錫膏層、引用錫膏層的量測

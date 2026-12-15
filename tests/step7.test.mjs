@@ -1,3 +1,4 @@
+import __load from "./_load.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ import { createCloudHarness, installBrowserCloud } from './_cloud-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
-const htmlSource = fs.readFileSync(path.join(ROOT, 'spi-spc.html'), 'utf8');
+const htmlSource = fs.readFileSync(__load.HTML, 'utf8');
 const headersSource = fs.readFileSync(path.join(ROOT, '_headers'), 'utf8');
 
 function createDom({ width = 1280, height = 800, coarse = false, threeRendererThrows = false, cloud = null, fetchImpl = null } = {}) {
@@ -44,7 +45,7 @@ function createDom({ width = 1280, height = 800, coarse = false, threeRendererTh
     pretendToBeVisual: true,
     virtualConsole,
     beforeParse(window) {
-      window.SPI_TEST_HOOK = { bootSample: true };
+      window.SPI_MODULES = { bootSample: true };
       window.TextEncoder = TextEncoder;
       window.TextDecoder = TextDecoder;
       window.innerWidth = curWidth;
@@ -175,7 +176,7 @@ test('步驟 7 (D-07 & 第 7 節): 11 組視口矩陣 data-layout 判定與 CSS 
 
   const dom = createDom({ width: 1280, height: 800, coarse: false });
   const { window } = dom;
-  const { SPI_TEST_HOOK } = window;
+  const { SPI_MODULES } = window;
 
   const matrix = [
     // Phone (4 viewports)
@@ -196,7 +197,7 @@ test('步驟 7 (D-07 & 第 7 節): 11 組視口矩陣 data-layout 判定與 CSS 
 
   for (const vp of matrix) {
     window.setViewport(vp.w, vp.h, vp.coarse);
-    SPI_TEST_HOOK.updateLayout();
+    SPI_MODULES.updateLayout();
     assert.equal(
       window.document.documentElement.dataset.layout,
       vp.expected,
@@ -233,7 +234,7 @@ test('步驟 7 (D-07 & 第 7 節): 11 組視口矩陣 data-layout 判定與 CSS 
 
 test('步驟 7 (D-53): 匯入流程狀態、錯誤導引、來源說明與共用搜尋', async () => {
   const dom = createDom();
-  const { document, SPI_TEST_HOOK: hook } = dom.window;
+  const { document, SPI_MODULES: hook } = dom.window;
   await hook.RecDB.ready;
   const csv = 'Board,Pad,Component,Package,Volume(%),Height(um),Area(%)\nB1,P1,U1,QFN,100,120,100\nB1,P2,U1,QFN,102,121,99\nB2,P1,U1,QFN,98,119,101\nB2,P2,U1,QFN,101,120,100';
 
@@ -283,7 +284,7 @@ test('步驟 7 (D-54): 開啟已存紀錄時呈現完整檔案指紋與未知歷
     workOrder: 'WO-54', placeId: place.id, vendor: 'generic', name: 'measured-54.csv', stencil: 120,
   }, csv);
   const dom = createDom({ cloud });
-  const { document, SPI_TEST_HOOK: hook } = dom.window;
+  const { document, SPI_MODULES: hook } = dom.window;
   await hook.RecDB.ready;
 
   await hook.openRecord(rec);
@@ -299,7 +300,7 @@ test('步驟 7 (D-54): 開啟已存紀錄時呈現完整檔案指紋與未知歷
 test('步驟 7 (D-68): 平板與小桌機頂部頁籤左右捲動鈕、寬表首欄黏性與 .view3d 高度', () => {
   const dom = createDom({ width: 820, height: 1180, coarse: true });
   const { document } = dom.window;
-  const { SPI_TEST_HOOK } = dom.window;
+  const { SPI_MODULES } = dom.window;
 
   // ① .tabs-bar 與 #tabScrollL / #tabScrollR
   const tabsNav = document.querySelector('nav.tabs');
@@ -310,13 +311,13 @@ test('步驟 7 (D-68): 平板與小桌機頂部頁籤左右捲動鈕、寬表首
   Object.defineProperty(tabsNav, 'clientWidth', { value: 500, configurable: true });
   Object.defineProperty(tabsNav, 'scrollWidth', { value: 900, configurable: true });
   tabsNav.scrollLeft = 0;
-  SPI_TEST_HOOK.tabFade();
+  SPI_MODULES.tabFade();
   assert.equal(btnL.hidden, true, '在最左端時 #tabScrollL 應隱藏');
   assert.equal(btnR.hidden, false, '右側尚有內容時 #tabScrollR 應顯示');
 
   btnR.click();
   assert.ok(tabsNav.scrollLeft > 0, '點擊 #tabScrollR 應向右捲動 nav.tabs');
-  SPI_TEST_HOOK.tabFade();
+  SPI_MODULES.tabFade();
   assert.equal(btnL.hidden, false, '捲動後 #tabScrollL 應顯示');
 
   // ② 寬表在 601–1279px 的首欄 sticky 與 .has-overflow + .tbl-scroll-hint
@@ -335,7 +336,7 @@ test('步驟 7 (D-68): 平板與小桌機頂部頁籤左右捲動鈕、寬表首
 
   Object.defineProperty(tblWrap, 'clientWidth', { value: 400, configurable: true });
   Object.defineProperty(tbl, 'scrollWidth', { value: 720, configurable: true });
-  SPI_TEST_HOOK.limitTables(activePanel);
+  SPI_MODULES.limitTables(activePanel);
   assert.ok(tblWrap.classList.contains('has-overflow'), '水平溢位時 .tbl 應加上 .has-overflow');
   assert.ok(
     tblWrap.nextElementSibling && tblWrap.nextElementSibling.classList.contains('tbl-scroll-hint'),
@@ -356,7 +357,7 @@ test('步驟 7 (D-22 & D-27): WebGL 建立失敗時優雅降級且 2D 圖表照�
   // 1. WebGLRenderer 拋錯情境
   const domFail = createDom({ width: 1280, height: 800, coarse: false, threeRendererThrows: true });
   const docFail = domFail.window.document;
-  const hookFail = domFail.window.SPI_TEST_HOOK;
+  const hookFail = domFail.window.SPI_MODULES;
 
   await hookFail.render3D();
   assert.equal(hookFail.T.ok, false, 'WebGLRenderer 拋錯時 T.ok 應為 false');
@@ -391,7 +392,7 @@ test('步驟 7 (D-22 & D-27): WebGL 建立失敗時優雅降級且 2D 圖表照�
   // 2. WebGL 正常建立、contextlost / contextrestored、切離分頁停止 rAF 與手機 #btn3dTouch 切換
   const domOk = createDom({ width: 390, height: 844, coarse: true, threeRendererThrows: false });
   const docOk = domOk.window.document;
-  const hookOk = domOk.window.SPI_TEST_HOOK;
+  const hookOk = domOk.window.SPI_MODULES;
 
   hookOk.setTab('sim3d');
   await hookOk.render3D();
@@ -440,15 +441,15 @@ test('步驟 7 (D-19 & D-52): 觸控裝置 hitRadius: 24、toast <= 4s 含關閉
     placeId: place.id, vendor: 'generic', name: 'dup.csv', stencil: 120 }, csv);
   const dom = createDom({ width: 390, height: 844, coarse: true, cloud });
   const { document } = dom.window;
-  const { SPI_TEST_HOOK } = dom.window;
+  const { SPI_MODULES } = dom.window;
 
   // D-19: coarse pointer 下 Chart.js 點擊目標放大至 hitRadius: 24, hoverRadius: 8
-  const opts = SPI_TEST_HOOK.baseOpts({});
+  const opts = SPI_MODULES.baseOpts({});
   assert.equal(opts.elements?.point?.hitRadius, 24, '觸控裝置點選目標 hitRadius 應為 24');
   assert.equal(opts.elements?.point?.hoverRadius, 8, '觸控裝置點選目標 hoverRadius 應為 8');
 
   // D-52: toast 關閉鈕與 <= 4s
-  SPI_TEST_HOOK.toast('測試訊息', 5000);
+  SPI_MODULES.toast('測試訊息', 5000);
   const toastEl = document.getElementById('toast');
   assert.ok(toastEl.classList.contains('on'), 'toast 應顯示');
   const closeBtn = toastEl.querySelector('.toast-close');
@@ -457,16 +458,16 @@ test('步驟 7 (D-19 & D-52): 觸控裝置 hitRadius: 24、toast <= 4s 含關閉
   assert.ok(!toastEl.classList.contains('on'), '點擊 .toast-close 應立即關閉 toast');
 
   // D-52: 409 重複上傳時在 #impDupNotice 與 #recNote 持續性行內顯示
-  await SPI_TEST_HOOK.RecDB.ready;
+  await SPI_MODULES.RecDB.ready;
   document.getElementById('btnSelectPlace').click();
   for (let i = 0; i < 100 && !document.querySelector('#tblPickPlace [data-pact="use-place"]'); i++) await new Promise(r => setTimeout(r, 20));
   assert.ok(document.querySelector('#tblPickPlace [data-pact="use-place"]'), '受控座標應可供重複匯入時選取');
   document.querySelector('#tblPickPlace [data-pact="use-place"]').click();
-  for (let i = 0; i < 100 && SPI_TEST_HOOK.getPlace()?.part !== 'PART-01'; i++) await new Promise(r => setTimeout(r, 20));
-  assert.equal(SPI_TEST_HOOK.getPlace()?.part, 'PART-01');
+  for (let i = 0; i < 100 && SPI_MODULES.getPlace()?.part !== 'PART-01'; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(SPI_MODULES.getPlace()?.part, 'PART-01');
   document.getElementById('recPickerClose').click();
   document.getElementById('selSide').value = 'TOP';
-  SPI_TEST_HOOK.startImport(csv, 'dup.csv');
+  SPI_MODULES.startImport(csv, 'dup.csv');
   document.getElementById('inLot').value = 'LOT-01';
   document.getElementById('inPart').value = 'PART-01';
   document.getElementById('inRev').value = 'V1';
@@ -491,12 +492,12 @@ test('FR-6: 載入驗證後的知識庫規則不應因覆寫常數失敗', async
       return { ok: true, json: async () => payload };
     },
   });
-  const { SPI_TEST_HOOK } = dom.window;
-  await SPI_TEST_HOOK.loadSpiKbRules();
+  const { SPI_MODULES } = dom.window;
+  await SPI_MODULES.loadSpiKbRules();
 
   assert.ok(fetchCount > 0, '應向既有規則檔來源發出載入請求');
-  assert.equal(SPI_TEST_HOOK.getSpiKbRulesLoadError(), null);
-  assert.deepEqual(Array.from(SPI_TEST_HOOK.getSpiKbRules(), rule => rule.id), payload.rules.map(rule => rule.id));
+  assert.equal(SPI_MODULES.getSpiKbRulesLoadError(), null);
+  assert.deepEqual(Array.from(SPI_MODULES.getSpiKbRules(), rule => rule.id), payload.rules.map(rule => rule.id));
   dom.window.close();
 });
 
@@ -506,8 +507,8 @@ test("紀錄選取視窗：開啟聚焦搜尋，關閉與 Escape 返回入口", 
   const opener = document.getElementById("btnOpenRecModal");
   const query = document.getElementById("recPickerQ");
   const modal = document.getElementById("recPickerModal");
-  await dom.window.SPI_TEST_HOOK.RecDB.ready;
-  dom.window.SPI_TEST_HOOK.RecDB.list = async () => [];
+  await dom.window.SPI_MODULES.RecDB.ready;
+  dom.window.SPI_MODULES.RecDB.list = async () => [];
   const list = document.getElementById("tblPickSpi");
   const waitRendered = async () => {
     const deadline = Date.now() + 2000;

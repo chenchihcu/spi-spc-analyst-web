@@ -37,7 +37,7 @@ function page(cloud) {
       w.addEventListener('error', (e) => errs.push(e.message));
       withIdb(w);
       if (cloud) installBrowserCloud(w, cloud);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     }
   });
   return { dom, errs };
@@ -46,8 +46,8 @@ function page(cloud) {
 async function cloudPage() {
   const cloud = await createCloudHarness();
   const result = page(cloud);
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 
@@ -78,7 +78,7 @@ async function loadPlacement(dom, filename, cloud) {
     for (let i = 0; i < 100 && !d.querySelector('#tblPickPlace [data-pact="use-place"]'); i++) await tick(20);
     assert.ok(d.querySelector('#tblPickPlace [data-pact="use-place"]'), '受控座標應可選取');
     d.querySelector('#tblPickPlace [data-pact="use-place"]').click();
-    await placeUntil(() => dom.window.SPI_TEST_HOOK.getPlace()?.part === 'GOLDEN');
+    await placeUntil(() => dom.window.SPI_MODULES.getPlace()?.part === 'GOLDEN');
     assert.equal(getPlacePart(dom.window), 'GOLDEN');
     d.querySelector('#selSide').value = 'TOP';
     setVendor(dom, 'generic');
@@ -108,7 +108,7 @@ async function applyImport(dom, expectedRows, cloud) {
 }
 
 async function openHistoricalFixture(dom, filename, expectedRows, autoApply = true) {
-  const w = dom.window, hook = w.SPI_TEST_HOOK;
+  const w = dom.window, hook = w.SPI_MODULES;
   const bytes = fs.readFileSync(path.join(FIXTURES_DIR, filename));
   const data = new w.Uint8Array(bytes);
   const part = 'PART-GOLDEN';
@@ -314,7 +314,7 @@ test('[D-42] refdes_suffix_strip_join: 通用位號保留 _N 後綴且列出未�
   const rows = JSON.parse(w.eval('JSON.stringify(S.rows)'));
   assert.equal(rows.length, 10);
   assert.ok(rows.every(r => r.comp.endsWith('_1') && r.componentX == null && r.componentY == null), '通用格式不得剝除 _N 來借用座標');
-  assert.deepEqual([...w.SPI_TEST_HOOK.curRun().info.src.unmatchedRefs], ['R1_1', 'R2_1']);
+  assert.deepEqual([...w.SPI_MODULES.curRun().info.src.unmatchedRefs], ['R1_1', 'R2_1']);
 });
 
 test('[D-25] partial_coord_match: 同板同位號同焊墊重測即使封裝不同也拒絕正式匯入', { skip: !JSDOM && '未安裝 jsdom' }, async () => {

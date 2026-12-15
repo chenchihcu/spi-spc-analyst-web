@@ -2,4 +2,6 @@
 const $=s=>(typeof document!=="undefined"&&document?document.querySelector(s):null),$$=s=>(typeof document!=="undefined"&&document?[...document.querySelectorAll(s)]:[]);
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const OFFLINE=!!window.SPI_OFFLINE;
-export { $, $$, OFFLINE, css };
+/* 啟動選項：預設空白啟動；測試入口（tests/_entry.mjs）在載入前把 sample 設為 true 以載入內建範例 */
+const bootOptions={sample:false};
+export { bootOptions, $, $$, OFFLINE, css };

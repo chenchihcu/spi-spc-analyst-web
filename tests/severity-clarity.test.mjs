@@ -10,7 +10,7 @@ const fs = require("fs");
 const { HTML, withIdb, seedPartSpec, loadCore, baseState } = require("./_load.js");
 import { createCloudHarness, installBrowserCloud } from './_cloud-harness.mjs';
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-const H = "SPI_TEST_HOOK";
+const H = "SPI_MODULES";
 
 function page(cloud) {
   const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
@@ -24,7 +24,7 @@ function page(cloud) {
     w.addEventListener("error", (e) => errs.push(e.message));
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   return { dom, errs };
 }
@@ -32,7 +32,7 @@ function page(cloud) {
 test("問題地圖以同板個別焊墊的等級上色，篩選仍顯示原卡", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page();
   const w = dom.window, d = w.document;
-  const h = w.SPI_TEST_HOOK;
+  const h = w.SPI_MODULES;
   for (let i = 0; i < 100 && !h.S.F.length; i++) await tick(20);
   const f = h.S.F.find(x => x.sig.t === "iso");
   assert.ok(f);
@@ -116,13 +116,13 @@ test("同名回合：舊版高度 % 警示與重新匯入按鈕附上列序，�
   const { dom, errs } = page(cloud);
   await tick(60);
   const w = dom.window, d = w.document;
-  await w.SPI_TEST_HOOK.RecDB.ready;
+  await w.SPI_MODULES.RecDB.ready;
   d.querySelector('#btnSelectPlace').click();
   for (let i = 0; i < 100 && !d.querySelector('#tblPickPlace [data-pact="use-place"]'); i++) await tick(20);
   assert.ok(d.querySelector('#tblPickPlace [data-pact="use-place"]'));
   d.querySelector('#tblPickPlace [data-pact="use-place"]').click();
-  for (let i = 0; i < 100 && w.SPI_TEST_HOOK.getPlace()?.part !== 'DEMO-05'; i++) await tick(20);
-  assert.equal(w.SPI_TEST_HOOK.getPlace()?.part, 'DEMO-05');
+  for (let i = 0; i < 100 && w.SPI_MODULES.getPlace()?.part !== 'DEMO-05'; i++) await tick(20);
+  assert.equal(w.SPI_MODULES.getPlace()?.part, 'DEMO-05');
   d.querySelector('#recPickerClose').click();
   d.querySelector('#selSide').value = 'TOP';
   const s = d.querySelector("#selVendor"); s.value = "lirong"; s.dispatchEvent(new w.Event("change"));

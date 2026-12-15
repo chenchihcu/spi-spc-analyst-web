@@ -2593,6 +2593,11 @@ input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:v
 (function () {
 'use strict';
 
+/* ui/dom.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+const $=s=>(typeof document!=="undefined"&&document?document.querySelector(s):null),$$=s=>(typeof document!=="undefined"&&document?[...document.querySelectorAll(s)]:[]);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const OFFLINE=!!window.SPI_OFFLINE;
+
 /**
  * SPI 進階統計分析擴充引擎 — 純函式（無 DOM / window 相依）。
  * 瀏覽器端由 src/core/core.mjs 直接匯入，Vite 建置時打包進 spi-spc.html。
@@ -3909,12 +3914,6 @@ function calcDoeInteraction(boards, resp = "vol", factorKeys = ["pressure", "spe
 
 /** Windows 桌面對照行為 — 純函式（FR-1～FR-11）。瀏覽器端由 src/core/core.mjs 直接匯入。 */
 
-const EVIDENCE_KINDS = Object.freeze([
-  "統計計算",
-  "圖表證據",
-  "規則推論",
-  "未納入",
-]);
 
 const PENDING_VERIFY_LABEL = "待查";
 
@@ -3951,11 +3950,6 @@ function crossEvidenceKind(row) {
   if (/熱圖|LISA|散佈|圖表|Moran|空間聚類/.test(src + ev)) return "圖表證據";
   if (/知識庫|規則 R\d+|SPI 製程/.test(src + ev)) return "規則推論";
   return "統計計算";
-}
-
-function evidenceKindBadge(kind) {
-  const k = EVIDENCE_KINDS.includes(kind) ? kind : "未納入";
-  return k;
 }
 
 /** FR-3：報告「資料範圍揭露」空間段落 */
@@ -4013,7 +4007,7 @@ function validateKbRulesPayload(payload, expectedFingerprint) {
   if (!payload || typeof payload !== "object") {
     return { ok: false, error: "規則檔格式不正確" };
   }
-  if (expectedFingerprint && payload.fingerprint && payload.fingerprint !== expectedFingerprint) {
+  if (payload.fingerprint && payload.fingerprint !== expectedFingerprint) {
     return { ok: false, error: "規則檔指紋不符，無法載入" };
   }
   if (!Array.isArray(payload.rules) || !payload.rules.length) {
@@ -4038,15 +4032,6 @@ function issueCollapsedSummary(issue, metricsMap) {
   const clip = fact.length > 36 ? fact.slice(0, 36) + "…" : fact;
   return `${metric} · ${clip}`;
 }
-
-/** FR-8：關係圖軸與既有圖重複檢查 */
-const REL_CHART_TYPES = Object.freeze([
-  "specScatter",
-  "quad",
-  "corr",
-  "parallel",
-  "radar",
-]);
 
 const RESERVED_AXIS_KEYS = new Set([
   "height,area",
@@ -4127,15 +4112,9 @@ function parseGeometryPadListCsv(text) {
   return { ok: true, pads: [...new Set(pads.map(normPadKeyForCoverage))] };
 }
 
-function gateKpiPendingVerify(pendingVerify, numericValue, formatter) {
-  if (pendingVerify) return PENDING_VERIFY_LABEL;
-  if (numericValue == null || !Number.isFinite(numericValue)) return "—";
-  return typeof formatter === "function" ? formatter(numericValue) : String(numericValue);
-}
-
 /** FR-10：立榮／振順豐子板柏拉圖分組 */
 function paretoGroupKey(refdes, vendor) {
-  const raw = String(refdes || "未知").trim();
+  const raw = String(refdes).trim();
   if (vendor === "lirong" || vendor === "zsf") {
     const m = raw.match(/^(.+?)([_-])(\d+)$/);
     if (m) return { key: `${m[1]}${m[2]}${m[3]}`, suffix: m[3], subpanel: m[3] };
@@ -4145,7 +4124,7 @@ function paretoGroupKey(refdes, vendor) {
 
 function aggregateParetoByVendor(defRows, vendor, countFn) {
   const counts = {};
-  const count = typeof countFn === "function" ? countFn : (r) => (r.codes ? r.codes.length : 1);
+  const count = (r) => (r.codes ? r.codes.length : 1);
   for (const r of defRows || []) {
     const ref = r.comp || r.refdes || "未知";
     const { key } = paretoGroupKey(ref, vendor);
@@ -4406,14 +4385,7 @@ function padReps(R){const m=new Map();for(const r of R)if(!m.has(r.pad))m.set(r.
 /* 最小／最大值：與 Math.min(...a)／Math.max(...a) 相同（含 NaN 傳遞與數值轉型），但不展開大陣列（資料量大時展開會堆疊溢位） */
 /* 資料指紋（問題偵測結果快取用）：每列全部欄位（不含衍生的 hpct）混入兩組 32 位元 FNV 雜湊。
    數值以 IEEE-754 位元混入；欄位名與文字值以「首次出現序號」混入，最後再把所有不重複文字依序雜湊一次（同一份資料順序相同，序號就相同） */
-const FP_F64=new Float64Array(1),FP_U32=new Uint32Array(FP_F64.buffer);
-function rowsFingerprint(rows){let a=2166136261,b=3735928559,x=0;const ids=new Map(),id=t=>{let v=ids.get(t);if(v===undefined){v=ids.size+1;ids.set(t,v);}return v};
-  for(const r of rows){for(const k in r){if(k==="hpct")continue;const v=r[k];x=id(k);a=Math.imul(a^x,16777619);b=Math.imul(b^x,2246822519);
-      if(typeof v==="number"){FP_F64[0]=v;x=FP_U32[0];a=Math.imul(a^x,16777619);b=Math.imul(b^x,2246822519);x=FP_U32[1];}
-      else x=v==null?(v===null?-1:-2):-2-id(typeof v==="object"?JSON.stringify(v):String(v));
-      a=Math.imul(a^x,16777619);b=Math.imul(b^x,2246822519);}a=Math.imul(a^-9,16777619);b=Math.imul(b^-9,2246822519);}
-  for(const t of ids.keys()){for(let i=0;i<t.length;i++){x=t.charCodeAt(i);a=Math.imul(a^x,16777619);b=Math.imul(b^x,2246822519);}a=Math.imul(a^-7,16777619);b=Math.imul(b^-7,2246822519);}
-  return rows.length+":"+(a>>>0).toString(36)+"."+(b>>>0).toString(36)}
+const FP_F64=new Float64Array(1);new Uint32Array(FP_F64.buffer);
 function minMax(a,fn){let lo=Infinity,hi=-Infinity;for(const x of a){const v=+fn(x);if(v!==v)return [NaN,NaN];if(v<lo)lo=v;if(v>hi)hi=v;}return [lo,hi]}
 function sd(a){if(a.length<2)return 0;const m=mean(a);let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-m)**2;return Math.sqrt(s/(a.length-1))}
 function quant(sorted,p){const i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo)}
@@ -4421,7 +4393,6 @@ function lgamma(z){const g=7,c=[0.99999999999980993,676.5203681218851,-1259.1392
 function c4(n){return n<2?1:Math.sqrt(2/(n-1))*Math.exp(lgamma(n/2)-lgamma((n-1)/2))}
 const SQRT_PI=Math.sqrt(Math.PI);
 function erfc(x){if(x<0)return 2-erfc(-x);if(x===0)return 1;if(x<1.5){let term=x,sum=x,x2=x*x;for(let k=1;k<50;k++){term*=-x2/k;const add=term/(2*k+1);sum+=add;if(Math.abs(add)<1e-17*Math.abs(sum))break}return 1-(2/SQRT_PI)*sum}let f=x,C=f,D=0;for(let m=1;m<=60;m++){const a=m/2,b=x;D=b+a*D;if(D===0)D=1e-30;C=b+a/C;if(C===0)C=1e-30;D=1/D;const delta=C*D;f*=delta;if(Math.abs(delta-1)<1e-16)break}return (Math.exp(-x*x)/SQRT_PI)/f}
-function erf(x){return 1-erfc(x)}
 const Phi=z=>z<0?0.5*erfc(-z/Math.SQRT2):1-0.5*erfc(z/Math.SQRT2);
 function invPhi(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416],pl=0.02425;let q,r;if(p<pl){q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}q=p-0.5;r=q*q;return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
 function pearson(x,y){const n=x.length;if(n<3)return NaN;const mx=mean(x),my=mean(y);let sxy=0,sxx=0,syy=0;for(let i=0;i<n;i++){const dx=x[i]-mx,dy=y[i]-my;sxy+=dx*dy;sxx+=dx*dx;syy+=dy*dy;}return sxy/Math.sqrt(sxx*syy)}
@@ -4726,11 +4697,6 @@ function scopeLabel(st){const p=scopePart(st);
 /* 範圍失效（換回合、重新匯入、改群組）時退回較寬的範圍，不報錯 */
 function normalizeScope(st){if(!st.comp)return false;const p=scopePart(st);
   if(!p||(!isAllGrp(st.group)&&!p.groups.includes(st.group))){st.comp=null;return true}return false}
-/* 每個分頁的範圍屬性：scoped＝隨範圍篩選；board＝全板分析（顯示提示）；none＝與範圍無關 */
-const SCOPE_PANELS={issues:"scoped",overview:"scoped",control:"scoped",capability:"scoped",sim3d:"scoped",deep:"scoped",improve:"board",ai:"scoped",report:"scoped",gate:"none",data:"none",share:"none",shares:"none",mail:"scoped"};
-/* 分頁內仍以全板資料計算的區塊（元素 id）；每個都要有 .scope-board-note */
-const SCOPE_BOARD_CARDS=["cardPmap","cardT2","cardMorph","cardMatrix","cardImproveScope"];
-const SCOPE_BOARD_NOTE="全板分析，不隨元件範圍變動";
 /* 介面端共用的範圍判斷：S.group／S.comp 改變時才重建篩選函式 */
 let SCOPE_FN={g:undefined,c:undefined,f:null};
 function inScopeS(r){if(SCOPE_FN.g!==S.group||SCOPE_FN.c!==S.comp)SCOPE_FN={g:S.group,c:S.comp,f:scopeFilter(S)};return SCOPE_FN.f(r)}
@@ -4837,14 +4803,6 @@ function anKey(st){return JSON.stringify([clsSig(st),st.metric,st.group,st.comp|
 function anHas(st){const s=AN_STORE.get(st.rows),k=anKey(st);return !!(s&&s.lru.some(e=>e.key===k))}
 /* 背景預算的量測層結果放進快取（排在最舊的位置，不擠掉使用者正在看的結果） */
 function anPutKey(rows,key,B){const s=anStore(rows);if(s.lru.some(e=>e.key===key))return;if(s.lru.length>=AN_LRU)return;s.lru.push({key,B});}
-/* 背景執行緒端：算出量測層結果並打包成可結構化複製的形式——列物件改成列索引、延遲欄位先算好（非常態能力保留原始值供其他模式重算） */
-function anWork(st){for(const r of st.rows){if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,padThk(r,st));else delete r.hpct;}
-  const B=analyzeBase(st),pos=new Map();st.rows.forEach((r,i)=>pos.set(r,i));const m=B.m,mode=st.capDistMode||"auto";
-  const P={};for(const k in B)if(typeof B[k]!=="function"&&k!=="rows"&&k!=="defRows"&&k!=="defSrc")P[k]=B[k];
-  P.rowsIdx=Int32Array.from(B.rows,r=>pos.get(r));
-  P.def={i:Int32Array.from(B.defSrc,r=>pos.get(r)),codes:B.defRows.map(d=>d.codes),h:Float64Array.from(B.defRows,d=>d.hpct===undefined?NaN:d.hpct)};
-  P.ewmaMeta={rejected:B.ewma.rejected,reason:B.ewma.reason,subgroupWarning:B.ewma.subgroupWarning};
-  P.all=Float64Array.from(B.rows,r=>r[m]);P.nnMode=mode;P.nn=B.nonNormalOf(mode);P.sa=B.spatialOf();return P}
 /* 主執行緒端：依列索引還原成與 analyzeBase 相同的量測層結果（缺陷列副本的 hpct 用背景端算當下的值，與同步計算相同） */
 const AN_PACKED=new Set(["rowsIdx","def","ewmaMeta","all","nnMode","nn","sa"]);
 function anUnpack(P,st){const R=st.rows,B={};for(const k in P)if(!AN_PACKED.has(k))B[k]=P[k];
@@ -5351,11 +5309,6 @@ function advAnalyze(st,A){const m=A.m,G=st.rows.filter(scopeFilter(st));
 }
 
 /* core/failure-modes.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
-/* ============ 失效模式交叉比對 ============
-   錫膏印刷的失效通常是多因素的：每個候選失效模式列出「支持」與「矛盾」的證據，證據分屬六個獨立面向
-   （形狀＝體積／面積／高度的組合、時間＝板序、空間＝座標、設計＝開孔、對位、量測）。
-   至少兩個面向支持且無矛盾才判「可能」；只有一個面向為「待確認」；同時有支持與矛盾為「證據矛盾」 */
-const FM_DIMS=["形狀","時間","空間","設計","對位","量測"];
 function failureModes(st,F,c){
   if(!st)st=S;
   if(!F)F=[];
@@ -5519,8 +5472,6 @@ const PLACE_COLS={
   pkg:["parttype","package","footprint","pkg","封裝","partdecal","pattern"],
   side:["layer","side","面別","面","tb","mirror"],
   rot:["orient","rotation","rot","angle","角度"]};
-/* 通用量測檔的面別欄（只有伺服器受控匯入檢查） */
-const MEASURE_SIDE_COLS=["side","layer","面別"];
 /* 面別欄的值 → "TOP"／"BOT"／""（無法判讀）。涵蓋 TopLayer、BottomLayer、BTM、T／B、頂／底 */
 const placementSide=v=>{const s=String(v??"").trim();return /bot|底|(^|[^a-z])(btm|b)([^a-z]|$)/i.test(s)?"BOT":/top|頂|正|(^|[^a-z])t([^a-z]|$)/i.test(s)?"TOP":""};
 function headerPlaceUnit(head){const xy=head.filter(h=>/^(?:x|y|center[xy]|mid[xy]|pos[xy]|[xy]pos|location[xy])/i.test(String(h).trim()));
@@ -5879,7 +5830,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   return {rows,metrics:mets,info}}
-function parseCSV(text,sub=5){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,guessOpts(tab.head,map),sub)}
 
 /* domain/export.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 /* 匯出 CSV：文字以 = + - @ 或定位／換行字元開頭時前面加 '，避免在 Excel 開啟時被當成公式執行；純數值（含 -1.5、+3%）維持數值 */
@@ -6116,37 +6066,8 @@ function fmKbDetailsHtml(ruleIds){
     return `<div style="margin:4px 0"><b class="mono">${fmKbEsc(rid)}</b>（${fmKbEsc(rObj.type)}）：${fmKbEsc(rObj.desc)}<br><span style="color:var(--muted)">原因：${rObj.causes.map(fmKbEsc).join("；")}｜建議：${fmKbEsc(rObj.action)}</span></div>`}).join("");
   return `<div style="margin-top:6px;padding:6px 10px;background:var(--surface2);border-radius:4px;font-size:var(--fs-caption)"><b style="color:var(--ink)">SPI 製程對應知識庫規則：</b>${body}</div>`;
 }
-
-function issuesMd(F, st){
-  if(!F)F=(st&&st.F)||S.F||[];
-  if(!st)st=S;
-  const ver=typeof document!=="undefined"?((document.querySelector("#appVer")||{}).textContent||""):(typeof APP!=="undefined"?APP.ver:"");
-  const built=typeof document!=="undefined"?((document.querySelector("#appBuilt")||{}).textContent||""):(typeof APP!=="undefined"?APP.built:"");
-  const src=st.source||"";
-  const sten=st.stencil||"";
-  const stepOn=st.step&&st.step.on;
-  return `# SPI 問題偵測清單
-
-- 版本：${ver} · 系統更新 ${built} · 產生時間：${fmtNowUtc8()}
-- 資料來源：${src}；鋼板 ${sten} µm${stepOn?"（階梯）":""}
-- 分析範圍：${typeof scopeLabel==="function"?scopeLabel(st):"全部元件"}
-
-`+focusedProblemsMd(F,"##")+`## 統計發現清單
-
-`+F.map(x=>`## #${x.no!=null?x.no:x.id}［${x.level||(typeof LVL_MAP!=="undefined"&&LVL_MAP[x.lv])||x.lv}］${x.title}
-
-- 面向：${x.category||x.cat}｜規則：${x.rule_id}（${x.rule_name}）｜量測項目：${x.metric}
-- 板號：${x.boards}｜子板：${x.subboard}｜元件群組：${x.group}｜元件位號：${x.refdes}｜焊墊：${x.pads}
-- 觀測值：${x.observed}｜界限／規格：${x.limit}｜z：${x.z}｜p：${x.p}
-- 事實：
-${(x.facts||[]).map(t=>"  - "+t).join("\n")}
-- 推論（信心 ${x.confidence||x.conf}）：${x.inference||x.cause}
-- 建議動作：${x.action}
-- 跨面向佐證：${(x.corroborated_by||x.corrob||[]).length?(x.corroborated_by||x.corrob).map(i=>"#"+i).join("、"):"無"}${(x.same_phenomenon||[]).length?`；同一現象：${x.same_phenomenon.map(i=>"#"+i).join("、")}`:""}${(x.explained_pads||[]).length?`；已解釋焊墊：${x.explained_pads.join("；")}`:""}
-`).join("\n")+fmMd(F,st);
-}
 function fmMd(F, st){
-  if(!F)F=(st&&st.F)||S.F||[];
+  if(!F)F=S.F||[];
   const Me=F.meta||(S.F&&S.F.meta);if(!Me||!Me.modes)return "";
   return `\n## 失效模式交叉比對
 
@@ -7170,11 +7091,6 @@ function buildProblemCases(F,st){
   cases.forEach((c,i)=>{c.id=i+1;c.card_ids.forEach(cid=>{const m=byCid.get(cid);if(m){m.case_id=c.id;m.case_title=c.title;}});});
   return cases;
 }
-/* 問題頁計數：依問題定義檢視數「案」（案的嚴重度＝成員最高），依統計規則檢視數「卡」；兩者不可混用 */
-function issueCaseCounts(F,cases){const cards={ng:0,warn:0,info:0},byCase={ng:0,warn:0,info:0};
-  for(const x of F||[])if(x.lv in cards)cards[x.lv]++;
-  for(const c of cases||(F&&F.meta&&F.meta.cases)||[])if(c.lv in byCase)byCase[c.lv]++;
-  return {cards,cases:byCase};}
 const FOCUS_DOMAINS=[
   {key:"aperture",name:"元件開孔與能力不足",what:"製程能力不足",act:"檢查鋼板開孔與厚度"},
   {key:"align",name:"印刷對位偏移",what:"印刷偏移",act:"校正鋼板對位"},
@@ -7240,7 +7156,6 @@ function focusedProblemsMd(F,headingPrefix="##"){
 /* onStage(i,n,名稱)：可選的進度回呼（背景計算時回報進度），不影響結果 */
 function detectIssues(st,onStage){
   const R=st.rows;if(!R.length)return [];
-  const stage=(i,t)=>{if(onStage)try{onStage(i,11,t);}catch(e){}};
   const stOff=!st.step||!st.step.on,baseThk=st.stencil||120;for(const r of R)if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,stOff?baseThk:padThk(r,st));else delete r.hpct;
   const boards=[...new Set(R.map(r=>r.board))],groups=[...new Set(R.map(r=>r.group))],nb=boards.length,nPads=new Set(R.map(r=>r.pad)).size;
   const MS=["volume",st.heightUnit!=="unknown"&&R.some(r=>r.height!=null)?"hpct":null,"area","offx","offy"].filter(k=>k&&R.some(r=>r[k]!=null));
@@ -7300,8 +7215,6 @@ function detectIssues(st,onStage){
   const evBars=(title,labels,values,hi,unit,ref)=>({type:"bars",title,labels,values,hi,unit,ref:ref||[]});
   const gRows=new Map(groups.map(g=>[g,[]]));for(const r of R)gRows.get(r.group).push(r);   // 群組索引（列順序與逐群組篩選相同）
   const gmC={},grpMed=k=>gmC[k]||(gmC[k]=groups.map(x=>med(gRows.get(x).map(r=>r[k]).filter(v=>v!=null))));
-
-  stage(1,"規格與拼板");
   // 0. 拼板子板位置效應（先算：顯著時，後續單板異常改用扣除子板效應後的值，避免同一原因重複列出）
   const figAdj={};
   const figs=[...new Set(R.map(r=>r.figure).filter(x=>x!=null))];
@@ -7362,7 +7275,6 @@ function detectIssues(st,onStage){
       facts:evidence,
       cause:"資料量測單位與規格單位可能不一致，或規格寬度／群組規格尺度異常；請確認規格設定與匯入單位。",conf:"高",action:ACT.unit,go:{tab:"data",sub:"paste-spec"}});
   }
-  stage(2,"單板異常");
   // 1. 單板異常（整板 / 板 × 元件群組）：以其他板的穩健中位數與 MAD 比較；若刮刀前後行程有效且該 (k, g) 兩行程 Welch p<0.01，複核該板在同行程內是否仍成立
   const SK=strokeOf(st),useStrokeAdj=!SK.insufficient&&(SK.fromField||figs.length<2);
   const hits=[];let nT1=0;const gBm={};
@@ -7462,8 +7374,6 @@ function detectIssues(st,onStage){
         facts:hk.map(h=>`${lab(h.k)} 平均 ${f(h.v,1)} ${u(h.k)}，其他板中位數 ${f(h.m,1)}（差 ${sgn(h.d)}${f(h.d,1)}，穩健 z = ${f(h.z,1)}）`).concat([`該區不良焊墊 ${nd} / ${rs.length} 個（全部量測項目），其中${ks.map(lab).join("、")}超規 ${noos} 個${pOut.has(b)?"；本板 P′ 圖越界":""}`],oosFact),
         cause:off?"局部 PCB 漲縮或鋼板開孔位置偏差":low?"該區開孔堵塞、鋼板底面殘錫或擦拭不足；只出現在這片板，屬突發":high?"鋼板與 PCB 局部密合不良（支撐不足、鋼板變形）造成溢錫":"刮刀局部壓力或錫膏滾動異常",conf:low&&noos?"中":"低",action:off?ACT.local_off:low?ACT.local_low:high?ACT.local_high:ACT.local_other,
         ev:evSeries(hk[0].k,g,[b]),go:{tab:"sim3d",board:b,metric:hk[0].k,group:"ALL"}});}}
-
-  stage(3,"系統性問題");
   // 2. 系統性問題：元件群組整體能力不足 / 個別焊墊位置長期偏離（焊墊位置穩健 Cpk，排除單板突發，D-62、N7-5）
   const gPads={};for(const g of groups){const pads={};(gIdx[g]||[]).forEach(r=>{const p=pads[r.pad]||(pads[r.pad]={r,rows:[]});p.rows.push(r);});gPads[g]=Object.values(pads).filter(p=>p.rows.length>=5);}
   for(const k of MS)for(const g of groups){
@@ -7510,8 +7420,6 @@ function detectIssues(st,onStage){
           facts:out.slice(0,10).map(p=>`${p.pad}（全部板）：中位數 ${f(p.m,1)} ${u(k)}（同群組中位 ${f(cm,1)}，規格 ${fmtSpecSpan(sp,0)} ${u(k)}），焊墊位置穩健 Cpk ${f(p.cpk)}`),
           cause:"該位置開孔個別問題（孔壁毛邊、局部堵塞、開孔尺寸誤差）或焊墊設計差異，每片板都會重複",conf:"中",action:ACT.pad,
           ev:evBars(`${g} 各焊墊位置${lab(k)}中位數`,P.map(p=>p.pad),P.map(p=>p.m),out.map(o=>P.indexOf(o)),u(k),[cm]),go:{tab:"control",chart:"imr",pad:out[0].pad,metric:k,group:"ALL"}});}}}
-
-  stage(4,"持續漂移");
   // 3. 持續漂移：CUSUM（板平均先縮尾，避免單板突發觸發），回推變化起點
   for(const k of MS){const bm=boardMeans(k);if(nb<8||bm.some(v=>!isFinite(v)))continue;
     const w=winsor(bm),mr=w.slice(1).map((v,i)=>Math.abs(v-w[i])),sB=mean(mr)/1.128,mu=mean(w);if(!(sB>0))continue;
@@ -7657,8 +7565,6 @@ function detectIssues(st,onStage){
         ev:(()=>{const top=ks.slice(0,10),ref=[...new Set(top.filter(c=>c.over).map(c=>hasLsl(c.sp)&&c.x<c.sp.lsl?c.sp.lsl:c.sp.usl).filter(isFinite))];
           return {type:"bars",title:`各極端焊墊${lab(k)}實測值`,unit:u(k),labels:top.map(c=>`${c.r.board}/${c.r.pad}`),values:top.map(c=>c.x),ref,hi:top.map((c,i)=>c.lv===cardLv?i:-1).filter(i=>i>=0)}})(),
         go:{tab:"sim3d",board:ks[0].r.board,metric:k,group:"ALL"}});}}
-
-  stage(5,"雙變數離群");
   // M-18 雙變數離群值偵測 (FastMCD 2D)
   {const hM=MS.includes("hpct")?"hpct":"height",mcdPairs=[["area",hM],["area","offx"],["area","offy"]],padMs=["area",hM,"offx","offy"];
     // explained_pads 是「板/焊墊」；MCD 用焊墊跨板平均，只要該焊墊已被焊墊位置、重複犯或孤立極端卡涵蓋即排除，避免已知異常重複列出
@@ -7720,8 +7626,6 @@ function detectIssues(st,onStage){
       }
     }
   }
-
-  stage(6,"空間梯度");
   // 4. 空間梯度：扣除元件群組差異後，焊墊平均與座標的相關
   for(const k of MS.filter(k=>!isOff(k))){const pads={};R.filter(r=>r[k]!=null&&r.x!=null&&!r.gridPos).forEach(r=>(pads[r.pad]=pads[r.pad]||{r,v:[]}).v.push(r[k]));
     const P=Object.values(pads).map(p=>({pad:p.r.pad,r:p.r,x:p.r.x,y:p.r.y,g:p.r.group,m:mean(p.v)}));if(P.length<12)continue;
@@ -7739,8 +7643,6 @@ function detectIssues(st,onStage){
         limit:"|r| ≥ 0.30 且 p < 0.001",z:`r = ${f(r,2)}（t = ${f(tt,2)}，df = ${df}）`,p:p<.001?"< 0.001":f(p,4),
         facts:[`扣除 ${Object.keys(gm).length} 個元件群組效果後（全部板／全部焊墊），${lab(k)}與 ${ax.toUpperCase()} 座標相關 r = ${f(r,2)}（t = ${f(tt,2)}，df = ${df}，p ${p<.001?"< 0.001":"= "+f(p,3)}，門檻 |r| ≥ 0.30）`,`板面 ${f(rg,0)} mm 範圍內變化約 ${f(Math.abs(sl*rg),1)} ${u(k)}`],
         cause:ax===(st.sqDir==="X"?"x":"y")?`沿刮刀行程方向（${(st.sqDir||"Y")} 向）：錫膏滾動量沿行程變化、刮刀速度／壓力不穩、脫模不平行或支撐不平`:`垂直刮刀行程方向：刮刀兩端壓力不均或平行度偏差、刮刀刃口局部磨耗、PCB 支撐不平`,conf:"中",action:ACT.grad,ev:(()=>{const raw=P.map(p=>p[ax]),lo=Math.min(...raw),hi=Math.max(...raw),nbin=6,w=(hi-lo)/nbin||1,L=[],V=[];for(let i=0;i<nbin;i++){const q=P.filter(p=>p[ax]>=lo+i*w&&(i===nbin-1?p[ax]<=hi:p[ax]<lo+(i+1)*w));L.push(`${ax.toUpperCase()} ${f(lo+i*w,0)}–${f(lo+(i+1)*w,0)}`);V.push(q.length?mean(q.map(p=>p.res)):NaN);}return evBars(`沿 ${ax.toUpperCase()} 座標的偏差（扣除群組平均）`,L,V,[],u(k),[0])})(),go:{tab:"cross",metric:k,group:"ALL"}});}}
-
-  stage(7,"刮刀與對位");
   // 5. 刮刀前後（優先讀方向欄位，無則依板序奇偶推定，D-61、D-64）/ 6. 擦拭週期（板平均先縮尾，參數式自助法校準，D-64）
   const N=Math.max(2,Math.round(st.wipe||5)),mShape=MS.filter(k=>!isOff(k)),aB=.05/Math.max(1,mShape.length)/4;
   for(const k of mShape){const raw=boardMeans(k);if(nb<8||raw.some(v=>!isFinite(v)))continue;const bm=winsor(raw);
@@ -7788,8 +7690,6 @@ function detectIssues(st,onStage){
   addAl(tr,alTitle(tr,"整板平移"),x=>`${x.b}：平移 X ${f(x.a.tx,1)}、Y ${f(x.a.ty,1)} µm（擬合殘差 ${f(x.a.resid,1)} µm）`,"印刷機對位補償或 Mark 點辨識誤差",a=>Math.hypot(a.tx,a.ty),"各板整板平移量 µm","tr","對位分解：平移 >25 µm","剛體對位最小平方法分解（|tx| 或 |ty| > 25 µm）","|tx| 或 |ty| ≤ 25 µm",ACT.align_tr);
   addAl(ro,alTitle(ro,"旋轉偏移"),x=>`${x.b}：旋轉 ${f(x.a.thDeg,3)}°，板邊位移約 ${f(x.a.rotEdge,0)} µm`,"PCB 定位銷／夾持不正或 Mark 點辨識誤差",a=>a.rotEdge,"各板旋轉造成的板邊位移 µm","ro","對位分解：旋轉板邊位移 >20 µm","剛體對位最小平方法分解（旋轉板邊位移 |θ|·R > 20 µm）","旋轉板邊位移 ≤ 20 µm",ACT.align_ro);
   addAl(sc,alTitle(sc,"伸縮（漲縮）"),x=>`${x.b}：伸縮 X ${f(x.a.ex*1000,0)} / Y ${f(x.a.ey*1000,0)} ppm，板邊約 ${f(x.a.strEdge,0)} µm`,"鋼板張力不足或 PCB 批次漲縮，需鋼板補償",a=>a.strEdge,"各板伸縮造成的板邊位移 µm","sc","對位分解：伸縮板邊位移 >20 µm","剛體對位最小平方法分解（伸縮板邊位移 max(|ex|,|ey|)·R > 20 µm）","伸縮板邊位移 ≤ 20 µm",ACT.align_sc);
-
-  stage(8,"設計與量測");
   // 8. 設計（DFM）：面積比、寬厚比、轉移效率
   for(const g of groups){const grs=gIdx[g]||[],rsAll=padReps(grs);if(!rsAll.length)continue;
     // 只用有真實尺寸（CSV 開孔、群組指定尺寸或資料焊墊尺寸）的焊墊算幾何；全為估算時面積比無法判定（NaN）
@@ -7835,8 +7735,6 @@ function detectIssues(st,onStage){
           `體積 ÷ 預測值 中位數 ${f(MC.med,3)}；偏離最大的 5 個焊墊：${top5Txt}`
         ],
         cause:"SPI 程式內鋼板厚度（含階梯區）設定與此處不一致，或基準面／翹曲補償問題；先確認再採信其他結論",conf:"中",action:ACT.msa,go:{tab:"data",sub:"stencil-spec"}});}}
-
-  stage(9,"管制圖規則");
   // 10. D-47 Nelson 規則卡（與畫面選擇無關：重用每個量測項目、群組＝全部的 X̄ 圖分析與板別界限）
   {const M=MS.length,zFW=nb>0&&M>0?invPhi(1-0.05/(2*M*nb)):3.5;
     for(const k of MS){
@@ -7876,8 +7774,6 @@ function detectIssues(st,onStage){
           ],
           cause:r.hint,conf:lv==="ng"?"高":lv==="warn"?"中":"低",action:ACT.nelson,
           ev:evSeries(k,null,hitB,`各板平均${lab(k)}（X̄ 圖 Nelson 規則 ${r.id}）`,bm),go:{tab:"control",chart:"xbars",metric:k,group:"ALL"}});}}}
-
-  stage(10,"進階特徵");
   /* ---- 進階分析特徵問題偵測 (RFC-SPI-2026-001) ---- */
   // 1. 形貌缺陷：橋接餘裕不足
   const bmRows=R.filter(r=>r.bridgemargin!=null&&isFinite(r.bridgemargin));
@@ -8091,8 +7987,6 @@ function detectIssues(st,onStage){
       }
     }
   }
-
-  stage(11,"佐證整理");
   // D-29 佐證與同一現象：只有來自不同證據族（FAMILY）且非衍生關係的發現才互相佐證；
   // 同期間、同量測項目的 Nelson 卡與趨勢／單板／孤立極端焊墊卡，或同族／衍生關係（MC.derived 為真時的 volume 與 hpct/area）列為 same_phenomenon
   /* 每張卡的涉及板與量測項目只算一次（兩兩比對時問題數上千，不可每對重建） */
@@ -8707,24 +8601,6 @@ function parseGerber(input, opts = {}) {
     pads, draws: keepDraws ? draws : [], padCount: kept, stats, warnings: [...warnings] };
 }
 
-/** Worker 用的輕量檢查（免費方案 CPU 10 ms）：只做原生字串搜尋，不逐指令解析。
- *  確認格式與單位宣告、計數閃光與區域；外框尺寸等完整檢查在瀏覽器登錄前以 parseGerber 完成。 */
-function quickCheckGerber(input) {
-  if (input && input.length > GERBER_LIMITS.maxRawBytes) return { error: `檔案 ${(input.length / 1048576).toFixed(1)} MB，超過板面圖檔上限 ${GERBER_LIMITS.maxRawBytes / 1048576} MB：請只輸出單一圖層`, code: "too_large_file" };
-  const text = gerberText(input);
-  const head = text.slice(0, 65536);
-  if (!text || /\u0000/.test(head.slice(0, 4096)) || !/[*%]/.test(head)) return { error: "不是 Gerber 檔：請選錫膏層、銅箔層或板框的 Gerber（.gtp、.gbr 等）", code: "not_gerber" };
-  if (!/%FS[LTD]?[AI]?(?:N\d+)?(?:G\d+)?X\d\dY\d\d/.test(head)) return { error: "缺少 FS 格式宣告：請由 CAD 重新輸出 RS-274X（Extended Gerber）", code: "no_format" };
-  if (!/%MO(?:MM|IN)\*/.test(head) && !/(?:^|[*\s])G7[01]\*/.test(head)) return { error: "缺少單位宣告（MO）：請由 CAD 重新輸出 RS-274X（Extended Gerber）", code: "no_unit" };
-  // D 碼可寫成 D03* 或 D3*（與完整解析一致）；只計數不建陣列
-  const count = re => { let n = 0; while (re.exec(text)) n++; return n; };
-  const flashes = count(/D0*3\*/g), regions = count(/G36\*/g), draws = count(/D0*1\*/g);
-  if (flashes + regions > GERBER_LIMITS.maxPads) return { error: `焊墊 ${flashes + regions} 個，超過上限 ${GERBER_LIMITS.maxPads}：請只輸出單一圖層，不要用整個拼板`, code: "too_many_pads" };
-  if (!flashes && !regions && !draws) return { error: "檔案中沒有焊墊或線段：請確認選的是錫膏層、銅箔層或板框檔", code: "no_pads" };
-  const ff = ((head.match(/%TF\.FileFunction,([^*]*)\*%/) || [])[1] || "").replace(/[^\w ,.+-]/g, "").slice(0, 64);
-  return { ok: true, parser: GERBER_PARSER_VERSION, flashes, regions, draws, fileFunction: ff, unit: /%MOIN\*/.test(head) || /G70\*/.test(head) ? "inch" : "mm" };
-}
-
 /** 依副檔名推定圖層（使用者仍須確認） */
 function gerberLayerFromName(name) {
   const n = String(name || "").toLowerCase();
@@ -8895,7 +8771,6 @@ gerberText,
 layoutTransform,
 matchLayoutParts,
 parseGerber,
-quickCheckGerber,
 unionAreaPerim
 }, Symbol.toStringTag, { value: 'Module' }));
 
@@ -9114,361 +8989,7 @@ function grrAnalyze(rows,m,tol,opts={}){const R=rows.filter(r=>r[m]!=null),parts
 
 /* 統計核心入口：彙整 core/（純統計）與 domain/（匯入、規格、回合）各模組，對外名稱與拆分前相同。 */
 /* 求值順序：模組間有函式層級的循環匯入；issues 先進入，使 stats-base 等先完成求值（issues 的頂層常數用到 Phi） */
-if(typeof window!=="undefined"&&window.SPI_TEST_HOOK&&typeof window.SPI_TEST_HOOK==="object")Object.assign(window.SPI_TEST_HOOK,{loadSpiKbRules,getSpiKbRules:()=>SPI_PROCESS_KB_RULES,getSpiKbRulesLoadError:()=>SPI_KB_RULES_LOAD_ERROR});
 loadSpiKbRules();
-
-const core = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-__proto__: null,
-AIAG_CONSTANTS,
-ALL_GRP,
-AN_LRU,
-AN_PACKED,
-AN_STORE,
-CAL_B,
-CAL_CACHE,
-CAL_SEED,
-CRC32_TABLE,
-DEFECTS,
-DEF_SPECS,
-EVIDENCE_KINDS,
-FACT,
-FAMILY,
-FIELDS,
-FM_DIMS,
-FOCUS_DOMAINS,
-FP_F64,
-FP_U32,
-GEN_TABLE,
-GEN_TABLE_NB,
-GERBER,
-GROUP_BASIS_LABELS,
-HIGH_DENSITY_3D_THRESHOLD,
-ISS_CSV_COLS,
-LAYOUT_LAYER_NAME,
-LVL_MAP,
-MCD_CHI2,
-MCD_THR,
-MCD_THR_N,
-MEASURE_SIDE_COLS,
-METRICS,
-NELSON,
-NN_MIXED,
-NUMF,
-OKCODES,
-PART_SPEC_LABEL,
-PART_SPEC_MAX_GROUPS,
-PART_SPEC_METRICS,
-PART_SPEC_SCHEMA,
-PENDING_VERIFY_LABEL,
-PLACE_COLS,
-Phi,
-REL_CHART_TYPES,
-RESP,
-ROBZ_A,
-ROBZ_A1,
-ROBZ_N,
-ROBZ_Q,
-S,
-SCOPE_BOARD_CARDS,
-SCOPE_BOARD_NOTE,
-get SCOPE_FN () { return SCOPE_FN; },
-SCOPE_PANELS,
-SCOPE_PARTS,
-SPI_KB_EXPECTED_FP,
-get SPI_KB_RULES_LOAD_ERROR () { return SPI_KB_RULES_LOAD_ERROR; },
-get SPI_KB_RULES_VERSION () { return SPI_KB_RULES_VERSION; },
-get SPI_PROCESS_KB_RULES () { return SPI_PROCESS_KB_RULES; },
-SQRT_PI,
-WIDE_KEY_COLS,
-XBAR_FA,
-XBAR_FA_AI,
-_extStrokeNorm,
-adSample,
-adSampleHash,
-adVerdict,
-advAnalyze,
-aggregateParetoByVendor,
-alignFit,
-anHas,
-anKey,
-anPutKey,
-anStore,
-anUnpack,
-anWork,
-analyze,
-analyzeBase,
-analyzePauseDecay,
-analyzeView,
-andersonDarling,
-anova1,
-aoiCorr,
-apVolNL,
-aperture,
-areaRatio,
-aspectRatio,
-autoMap,
-betaInc,
-betacf,
-boardOverlapAfterS0,
-buildDiagnosticModel,
-buildFocusedProblems,
-buildLayout,
-buildLayoutInfo,
-buildPartSpecsG,
-buildProblemCases,
-buildRows,
-buildSpatialPoints,
-buildStatsData,
-c4,
-calcAcfPacf,
-calcApertureOrientation,
-calcBoardProfileXY,
-calcCaCpQuadrant,
-calcCpkVal,
-calcDoeInteraction,
-calcGChart,
-calcLaneyUChart,
-calcMoranAndLISA,
-calcMultiVari,
-calcNonNormalCapability,
-calcOffsetEllipse,
-calcPrinterCorrection,
-calcRollingCpk,
-calcVarianceComponents,
-classify,
-clsOf,
-clsSig,
-compKeyOf,
-compKeyParse,
-compXY,
-compareRuns,
-computeLocalOosDensity,
-computePadCoverage,
-computeSidedPpmBlock,
-computeXbarR,
-crc32,
-createZipStored,
-crossEvidenceKind,
-crossValidate,
-csvTable,
-currentGroupBasis,
-densityColor,
-detectIssues,
-detrend,
-dfmTable,
-dfmTable0,
-diagEntity,
-diagLabel,
-diagNumber,
-diagRowClass,
-diagValue,
-diagnosticMatch,
-diagnosticSource,
-doeAnalyze,
-erf,
-erfc,
-evidenceKindBadge,
-f,
-failureModes,
-fastMcd2D,
-fileAperture,
-filterFalseNelsonR2,
-findCol,
-fitBoxCox,
-fitIsoPercentile,
-fitJohnson,
-fmKbDetailsHtml,
-fmKbEsc,
-fmKbHeadHtml,
-fmMd,
-fmtLimVal,
-fmtNowUtc8,
-fmtPpm,
-fmtSpecSpan,
-focusDomainOf,
-focusedProblemsMd,
-formatOverviewCpkKpi,
-formatSidedPpmBlock,
-formatUtc8Date,
-gateKpiPendingVerify,
-gauss,
-genRow,
-geomAssumed,
-groupBasisForRows,
-groupBasisLabel,
-groupBasisOfRow,
-grrAnalyze,
-guessOpts,
-hasAnySpec,
-hasLsl,
-hasSpatialXY,
-hasTwoSpec,
-hasUsl,
-hasValidSpatialXY,
-headerPlaceUnit,
-hotellingT2,
-hpctOf,
-hpctToH,
-ibeta,
-inScopeS,
-inv4,
-invBeta,
-invF,
-invPhi,
-isAllGrp,
-isNumLim,
-isTwoSidedSpec,
-isWide,
-isoScan,
-isoStat,
-issueCardBoardSet,
-issueCardMetrics,
-issueCaseCounts,
-issueCollapsedSummary,
-issueFactsEvidenceKind,
-issueInferenceEvidenceKind,
-issueMetricLabel,
-issuesCsv,
-issuesMd,
-issuesXlsx,
-layoutGeomPads,
-layoutPadSet,
-layoutPartsFromRows,
-layoutStatusText,
-lazy,
-lgamma,
-loadSpiKbRules,
-matInvAndCond,
-maxThkForAR,
-mcdThr,
-mean,
-med,
-metricUnit,
-minMax,
-msaCheck,
-mulberry,
-nelZero,
-nelson,
-nelson1Level,
-nelsonAfterS0,
-normGen,
-normH,
-normPadKey,
-normPadKeyForCoverage,
-normalizeScope,
-overallVerdict,
-overviewCpkSnapshotKey,
-padReps,
-padThk,
-paretoGroupKey,
-parseAOI,
-parseCSV,
-parseGRR,
-parseGeometryPadListCsv,
-partSpecBodyCheck,
-partSpecCanon,
-partSpecCheck,
-partSpecEncode,
-partSpecToState,
-partSpecWin,
-passFailMatrix,
-passFailMatrix0,
-pearson,
-placementSide,
-poissonLogSumExp,
-poissonSf,
-poly,
-quant,
-r3,
-realXY,
-relChartAxisKey,
-relChartCollinearityReject,
-relChartDuplicateReason,
-reportSpatialExclusionLines,
-rescaleHpct,
-resolutionOf,
-rng,
-robZBig,
-robZThr,
-robZp,
-robZpTxt,
-robZq,
-robust,
-rowsFingerprint,
-runGroupStats,
-safeId,
-sampleAOI,
-sampleData,
-sampleGRR,
-samplePhmeCSV,
-scatterDisplayDisclosure,
-scopeFilter,
-scopeIsNarrow,
-scopeLabel,
-scopePart,
-scopeParts,
-scopeSpecGroup,
-scopedDfmTable,
-sd,
-selMed,
-shapiroWilk,
-skewKurt,
-solve3,
-spatialChartUnavailableText,
-spatialXY,
-specClassify,
-specClean,
-specFor,
-specOfGroup,
-specReady,
-specSrcText,
-specTgtFallback,
-specWin,
-stabilityCaveat,
-stabilityText,
-stateToPartSpec,
-statsDataCsv,
-statsRows,
-stepHLim,
-stepHpct,
-strokeCalP,
-strokeOf,
-tP,
-threeWaySigma,
-toCSV,
-updatePadCoverageState,
-validateKbRulesPayload,
-welch,
-wideCols,
-wideRole,
-wilson,
-winsor,
-wipeCalP,
-wipeScan,
-wipeStat,
-wipeStatBuf,
-withScopeCsv,
-xbarSigTxt,
-zoneOf
-}, Symbol.toStringTag, { value: 'Module' }));
-
-/* 過渡層：把核心的頂層名稱掛回 window，讓既有測試的 w.eval("名稱") 與頁面內嵌處理器維持可用。
-   只由瀏覽器入口（src/main.js）載入；測試與伺服器端直接匯入 src/core/*，不受影響。
-   測試全部改為模組匯入後移除本檔（見 docs/spec-p1-restructure.md）。 */
-for (const k of Object.keys(core)) {
-  try {
-    Object.defineProperty(globalThis, k, {
-      configurable: true,
-      get() { return core[k]; },
-      set(v) { Object.defineProperty(globalThis, k, { value: v, writable: true, configurable: true }); },
-    });
-  } catch { /* 瀏覽器內建不可改寫的名稱略過 */ }
-}
-
-/* ui/dom.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-const $=s=>(typeof document!=="undefined"&&document?document.querySelector(s):null),$$=s=>(typeof document!=="undefined"&&document?[...document.querySelectorAll(s)]:[]);
-const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const OFFLINE=!!window.SPI_OFFLINE;
 
 /* render/pareto-cross.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 /* ---------- 柏拉圖 ---------- */
@@ -9858,17 +9379,6 @@ function renderBoard2D(){
     if($("#csPadTitle"))$("#csPadTitle").textContent="無選取焊墊";
     drawCrossSectionProfile(null);
   }
-}
-function dispose3D(){
-  if(T.raf){cancelAnimationFrame(T.raf);T.raf=0;}
-  if(T.root&&T.root.children){
-    while(T.root.children.length){const o=T.root.children.pop();if(o.geometry&&o.geometry.dispose)o.geometry.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m&&m.dispose&&m.dispose());else if(o.material&&o.material.dispose)o.material.dispose();if(typeof o.dispose==="function")o.dispose();}
-  }
-  T.meshes=[];
-  if(T.renderer){
-    try{if(T.renderer.dispose)T.renderer.dispose();if(T.renderer.domElement&&T.renderer.domElement.parentNode)T.renderer.domElement.remove();}catch(e){}
-  }
-  T.renderer=null;T.scene=null;T.cam=null;T.root=null;T.ok=false;
 }
 function init3D(){const el=$("#view3d");
   if(T.ok){if(el&&T.renderer&&!T.renderer.domElement.isConnected)el.prepend(T.renderer.domElement);return true}
@@ -13350,7 +12860,7 @@ function reportMd(){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn
 - 刮刀行程方向：沿 ${S.sqDir||"Y"}；擦拭間隔：每 ${S.wipe} 片
 - 鋼板厚度：${S.stencil} µm（高度規格 ${S.htol.lo??"—"}%–${S.htol.hi??"—"}% 厚度）
 - 階梯鋼板：${S.step.on?S.step.zones.map(z=>`${z.name} ${z.t} µm（${z.mode==="group"?"群組 "+z.group:`X ${z.x0}–${z.x1}, Y ${z.y0}–${z.y1} mm`}）`).join("；")+`（涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋任何焊墊":""}）`:"未啟用"}
-- 系統版本：${APP$1.ver} · 系統更新 ${APP$1.built}
+- 系統版本：${APP.ver} · 系統更新 ${APP.built}
 - 試產回合：${curRun$1()?curRun$1().name:""}
 ${runSrc(curRun$1())?`- 資料來源追溯：${srcLine(runSrc(curRun$1()))}\n- 原始檔 SHA-256：${runSrc(curRun$1()).sha256}\n`:""}
 ## 一、執行摘要
@@ -14298,7 +13808,6 @@ function setupExportCenter() {
   function close() {
     closeModal("exportCenterModal");
   }
-  __set_closeExportCenterModal(close);
 
   const closeBtn = $("#exportCenterClose");
   if (closeBtn) closeBtn.onclick = close;
@@ -14354,7 +13863,6 @@ function setupExportCenter() {
 
 
 
-/* 測試用：只有測試在載入前設定 window.SPI_TEST_HOOK 時才公開內部函式 */
 
 function pdfFileName(){
   const src=runSrc(curRun$1());
@@ -14815,7 +14323,7 @@ function renderReport(){
         <h1 style="font-size:var(--fs-title);margin:0">SPI·SPC 錫膏印刷統計製程管制分析報告</h1>
       </div>
       <div style="font-size:var(--fs-caption);color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px">
-        <span>產生時間：${nowStr} (UTC+8)</span><span>系統版本：${esc(APP$1.ver)} · ${esc(APP$1.built)}</span>
+        <span>產生時間：${nowStr} (UTC+8)</span><span>系統版本：${esc(APP.ver)} · ${esc(APP.built)}</span>
       </div>
     </div>
     <div class="tbl" style="margin-bottom:20px"><table><tbody>
@@ -15106,7 +14614,7 @@ async function generateReportPdfBlob(opts={}){
   if(chs[1]){
     printText("SPI·SPC 錫膏印刷統計製程管制分析報告",14,curY,{bold:true,size:16});
     curY+=8;
-    printText(`產生時間：${nowStr} (UTC+8)  ｜  系統版本：${APP$1.ver} · ${APP$1.built}`,14,curY,{size:9,color:[120,120,120]});
+    printText(`產生時間：${nowStr} (UTC+8)  ｜  系統版本：${APP.ver} · ${APP.built}`,14,curY,{size:9,color:[120,120,120]});
     curY+=8;
     const src=runSrc(curRun$1()),swo=src&&src.supplierWo?src.supplierWo:"—",owo=src&&src.outsourceWo?src.outsourceWo:"—";
     drawTable(["項目","內容","項目","內容"],[
@@ -15395,7 +14903,7 @@ async function generateReportPdfBlob(opts={}){
     doc.setDrawColor(220,225,230);doc.line(14,287,196,287);
     doc.text(`列印時間：${nowStr} (UTC+8)`,14,292);
     doc.text(`第 ${i} 頁，共 ${totalPages} 頁`,105,292,{align:"center"});
-    doc.text(`系統版本 ${APP$1.ver}`,196,292,{align:"right"});
+    doc.text(`系統版本 ${APP.ver}`,196,292,{align:"right"});
   }
 
   const blob=doc.output("blob");
@@ -15685,7 +15193,7 @@ function toggleTheme(){
 }
 
 
-function setDuoTab(pane, tab){if(!S.duo)return;if(pane==="left"){S.duo.leftTab=tab;S.tab=tab;}else if(pane==="right"){S.duo.rightTab=tab;updateDuoThumbDock();}renderTab$1();}
+function setDuoTab(pane, tab){if(!S.duo)return;{S.duo.rightTab=tab;updateDuoThumbDock();}renderTab$1();}
 function swapDuoPanes(){if(!S.duo||!S.duo.active)return;const t=S.duo.leftTab;S.duo.leftTab=S.duo.rightTab;S.duo.rightTab=t;S.tab=S.duo.leftTab;updateDuoThumbDock();renderTab$1();}
 function toggleDuoMode(forceState){if(!S.duo)return;const next=(typeof forceState==="boolean")?forceState:!S.duo.active;S.duo.active=next;document.body.classList.toggle("duo-mode",next);const btn=$("#duoToggleBtn");if(btn){btn.setAttribute("aria-pressed",next?"true":"false");btn.classList.toggle("active",next);}const mDuo=$("#mBtnDuo");if(mDuo){mDuo.setAttribute("aria-pressed",next?"true":"false");mDuo.classList.toggle("active",next);}const dock=$("#duoThumbDock");if(dock)dock.hidden=!next;updateDuoThumbDock();updateSettingsUi();showPanels(S.tab);renderTab$1();}
 function updateDuoThumbDock(){const dock=$("#duoThumbDock");if(!dock)return;const rTab=S.duo?.rightTab||"sim3d",rLabels={sim3d:"3D",control:"管制圖",capability:"能力",issues:"問題","issues/cross":"交叉驗證",deep:"製程跡象","control/multi":"多變量"};const lbl=$("#duoRightTabLabel");if(lbl)lbl.textContent=rLabels[rTab]||rTab;const bList=(S.rows&&S.rows.length)?[...new Set(S.rows.map(r=>r.board))].sort((a,b)=>a-b):[];const tot=bList.length||1,curIdx=S.board!=null?Math.max(1,bList.indexOf(S.board)+1):1;const curEl=$("#duoCurBoard"),totEl=$("#duoTotBoards");if(curEl)curEl.textContent=String(curIdx);if(totEl)totEl.textContent=String(tot);}
@@ -15705,7 +15213,6 @@ function setupDuoEventBus(){window.addEventListener("spc:duo-pad-select",e=>{con
 
 
 let openExportCenterModal = null;
-let closeExportCenterModal = null;
 
 async function exportRepPdf({ lite = false } = {}) {
   if (!needData()) return;
@@ -15870,7 +15377,6 @@ function openUploadRefModal(mode, opts = {}) {
 const openPlaceUploadDialog = (opts = {}) => openUploadRefModal("place", opts);
 const openLayoutUploadDialog = (opts = {}) => openUploadRefModal("layout", opts);
 function __set_openExportCenterModal(v){openExportCenterModal=v;return v}
-function __set_closeExportCenterModal(v){closeExportCenterModal=v;return v}
 function __set_PICKER_TAB(v){PICKER_TAB=v;return v}
 function __set_PICKER_SIDE_FILTER(v){PICKER_SIDE_FILTER=v;return v}
 function __set_PICKER_QUALITY_FILTER(v){PICKER_QUALITY_FILTER=v;return v}
@@ -17227,9 +16733,9 @@ function clearRuns(){S.runs=[];S.runId=null;S.cmpA=null;S.cmpB=null;
   $$(".panel canvas").forEach(c=>{if(c.closest("#view3d"))return;const x=c.getContext&&c.getContext("2d");if(x)x.clearRect(0,0,c.width,c.height);});
   syncControls();recompute();saveRunsSoon();updateLoadStates();}
 /* 範例資料只在使用者按下「載入範例資料」時載入 */
-function loadSample(){initRuns(true);setTab("issues");toast("已載入範例資料");}
+function loadSample(){initRuns();setTab("issues");toast("已載入範例資料");}
 function initRuns(reset){S.runs=[];S.runId=null;
-  if(reset){S.specSrc="sample";S.partSpec=null;S.specDraft=null;S.specsG=null;S.specs=clone(DEF_SPECS);S.stencil=120;S.htol={lo:75,hi:125};S.step=DEF_ZONES();S.selZone=1;S.aperture={groups:{}};S.wipe=5;persist();}
+  {S.specSrc="sample";S.partSpec=null;S.specDraft=null;S.specsG=null;S.specs=clone(DEF_SPECS);S.stencil=120;S.htol={lo:75,hi:125};S.step=DEF_ZONES();S.selZone=1;S.aperture={groups:{}};S.wipe=5;persist();}
   const a=addRun("試產 1 · 鋼板 V1",sampleData(),["volume","height","area","offx","offy"],sampleCfg());S.runs[0].sample=true;
   const cb=sampleCfg();cb.aperture={groups:{"U2 BGA":{red:-8}}};cb.wipe=3;
   addRun("試產 2 · V2 BGA 加大＋奈米塗層",sampleData({variant:"B"}),["volume","height","area","offx","offy"],cb);S.runs[1].sample=true;
@@ -19199,7 +18705,7 @@ function renderCompare(){if(S.runs.length<2){$("#cmpTbl").innerHTML="";$("#cmpLe
     <div><div class="fact">B 新出現或仍存在</div><ul style="margin:4px 0;padding-left:18px">${FB.map(x=>`<li>${kA.has(keyOf(x))?"":'<span class="pill warn">新</span> '}${esc(x.title)}</li>`).join("")||'<li class="note">無</li>'}</ul></div></div>`;
 }
 
-function exportCompareMd(){if(!CMP)return;const{ra,rb,R,FA,FB}=CMP;save("run-compare.md",`# 試產回合比較\n\n- 版本：${APP$1.ver} · 系統更新 ${APP$1.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[S.cmpM].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
+function exportCompareMd(){if(!CMP)return;const{ra,rb,R,FA,FB}=CMP;save("run-compare.md",`# 試產回合比較\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[S.cmpM].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
   +R.map(x=>{const gLabel=x.g==="整體"&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
     const detail=(x.better&&x.better.length?"改善："+x.better.join("、"):"")+(x.better&&x.better.length&&x.worse&&x.worse.length?"；":"")+(x.worse&&x.worse.length?"惡化："+x.worse.join("、"):"");
     const verdictCell=detail?`${x.verdict}（${detail}）`:x.verdict;
@@ -19231,7 +18737,7 @@ function renderDfm(){if(!(S.rows&&S.rows.length)){DFM=[];$("#dfmSub").textConten
 function dfmRows(){return DFM||dfmTable(S)}
 function exportDfmCsv(){save("stencil-dfm.csv",toCSV([["rank","group","aperture_mm","source","stencil_um","area_ratio","aspect_ratio","max_thk_for_AR066_um","transfer_eff_pct","cv_pct","robust_cpk","defect_ppm","risk","actions","spec_source"],
   ...dfmRows().map((x,i)=>[i+1,x.g,x.geomAssumed?"未提供":x.ap.shape==="round"?"D"+f(x.ap.L,3):f(x.ap.L,3)+"x"+f(x.ap.W,3),x.geomAssumed?"未提供尺寸":x.ap.src,x.thk,f(x.ar,3),f(x.asp,2),f(x.tmax,0),f(x.te,1),f(x.cv,1),f(x.cpk),Math.round(x.ppm),x.lvl+" "+f(x.score,1),x.acts.map(a=>`${a.act}（${a.why} → ${a.exp}）`).join(" | "),specSrcText()])]));}
-function exportDfmMd(){const r=curRun$1();save("stencil-dfm.md",`# 鋼板開孔修改建議表\n\n- 版本：${APP$1.ver} · 系統更新 ${APP$1.built} · 產生時間：${fmtNowUtc8()}\n- 回合：${r?r.name:""}；鋼板 ${S.stencil} µm${S.step.on?"（階梯："+S.step.zones.map(z=>z.name+" "+z.t+" µm").join("、")+"）":""}\n- 判定依據：IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值為依 SPI 資料推算的估計，開鋼板前請與鋼板廠確認。\n\n`
+function exportDfmMd(){const r=curRun$1();save("stencil-dfm.md",`# 鋼板開孔修改建議表\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- 回合：${r?r.name:""}；鋼板 ${S.stencil} µm${S.step.on?"（階梯："+S.step.zones.map(z=>z.name+" "+z.t+" µm").join("、")+"）":""}\n- 判定依據：IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值為依 SPI 資料推算的估計，開鋼板前請與鋼板廠確認。\n\n`
   +dfmRows().map((x,i)=>`## ${i+1}. ${x.g}（風險 ${x.lvl}，${f(x.score,1)} 分）\n\n- 開孔 ${x.geomAssumed?"未提供尺寸":`${x.ap.shape==="round"?"Ø"+f(x.ap.L,3):f(x.ap.L,3)+" × "+f(x.ap.W,3)} mm（${x.ap.src}）`}，鋼板 ${x.thk} µm\n- 面積比 ${f(x.ar,2)}、寬厚比 ${f(x.asp,2)}、AR 0.66 最大可用厚度 ${f(x.tmax,0)} µm\n- 轉移效率 ${f(x.te,1)}%、CV ${f(x.cv,1)}%、穩健 Cpk ${f(x.cpk)}、不良 ${fmtPpm(x.ppm)} PPM\n- 建議：\n${x.acts.map(a=>`  - ${a.act}（${a.why} → ${a.exp}）`).join("\n")}\n`).join("\n"));}
 
 /* ---------- 實驗驗證：AOI / DOE / GR&R ---------- */
@@ -19355,7 +18861,7 @@ function renderGRR(){const G=S.grr;const ms=G?G.metrics:["volume"];if(!ms.includ
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
 
-const APP$1={get ver(){return ($("#appVer")||{}).textContent||""},get built(){return ($("#appBuilt")||{}).textContent||""}};
+const APP={get ver(){return ($("#appVer")||{}).textContent||""},get built(){return ($("#appBuilt")||{}).textContent||""}};
 
 
 const charts={};
@@ -19596,7 +19102,7 @@ const DetCache={max:10,mem:new Map(),
 let CORE_FP=null;
 /* 快取 key：資料指紋由背景執行緒算好傳回（rowsFingerprint，不佔主執行緒）；設定不含回合編號，同一份資料換回合也能命中 */
 function detCacheKey(fp){if(CORE_FP===null){let h=2166136261;const t=document.getElementById("core").textContent;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),16777619);CORE_FP=(h>>>0).toString(36);}
-  return [APP$1.ver,CORE_FP,fp,JSON.stringify([S.specs,S.specsG,S.specSrc,S.sqDir,S.stencil,S.htol,S.step,S.aperture,S.wipe])].join("|")}
+  return [APP.ver,CORE_FP,fp,JSON.stringify([S.specs,S.specsG,S.specSrc,S.sqDir,S.stencil,S.htol,S.step,S.aperture,S.wipe])].join("|")}
 /* 只有讀取問題偵測結果的頁面，背景結果回來時才需要重畫（交叉驗證頁的失效模式比對讀 S.F.meta） */
 const F_TABS=new Set(["issues","overview","deep","improve","report"]);
 let RENDER_HOLD=0;
@@ -19654,10 +19160,9 @@ function __set_detGen(v){detGen=v;return v}
 
 /* ui/boot.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 if(OFFLINE&&$("#offlineBanner"))$("#offlineBanner").hidden=false;
-if($("#moreAppVer"))$("#moreAppVer").textContent=APP$1.ver;
-if($("#moreAppBuilt"))$("#moreAppBuilt").textContent=APP$1.built;
+if($("#moreAppVer"))$("#moreAppVer").textContent=APP.ver;
+if($("#moreAppBuilt"))$("#moreAppBuilt").textContent=APP.built;
 if(window.Chart)Chart.register(vlines,limitLabels);
-if(window.SPI_TEST_HOOK&&typeof window.SPI_TEST_HOOK==="object")Object.assign(window.SPI_TEST_HOOK,{limitLabels,chartCaptionFontPx});
 $("#railSpecBtn").onclick=$("#btnGoStencilThk").onclick=()=>{setTab("data");setSub("stencil-spec","thk");const el=$("#inStencil2");if(el)el.focus({preventScroll:true});};
 (function(){const cv=$("#zoneMap");const pt=e=>{const rc=cv.getBoundingClientRect(),X=mapXf(cv);return X.toMm((e.clientX-rc.left)*cv.width/rc.width,(e.clientY-rc.top)*cv.height/rc.height)};
   cv.addEventListener("pointerdown",e=>{if(!S.step.zones.length)return;cv.setPointerCapture(e.pointerId);const[x,y]=pt(e);__set_zDrag({x0:x,y0:y,x1:x,y1:y});});
@@ -20152,7 +19657,7 @@ S.cmpA=null;
 S.cmpB=null;
 S.aoiBw=10;
 S.grr=null;
-if(window.SPI_TEST_HOOK&&window.SPI_TEST_HOOK.bootSample===true)initRuns(false);else clearRuns();
+clearRuns();
 purgeLegacyData().then(()=>meP).then(j=>{if((j||HAS_API)&&window.DecompressionStream)return openShareFromUrl()});
 updateLayout();
 try {
@@ -20184,9 +19689,6 @@ setupDuoEventBus();
 setupDuoPostureDetector();
 setupRecPicker();
 setupExportCenter();
-if(window.SPI_TEST_HOOK&&typeof window.SPI_TEST_HOOK==="object")Object.assign(window.SPI_TEST_HOOK,{buildDiagnosticModel,diagnosticSource,diagnosticMatch,DIAG,diagnosticModel,diagnosticAnalysis,renderDiagnostic,openDiagnostic,backDiagnostic,selectDiagnostic,syncDiagnostic,switchRun,clearRuns,importSearchMatch,renderImportSourceSummary,updateImportWorkflow,showImportValidationError,clearImportValidationError});
-if(window.SPI_TEST_HOOK&&typeof window.SPI_TEST_HOOK==="object")window.SPI_TEST_HOOK.specDownloadInfo=specDownloadInfo;
-if(window.SPI_TEST_HOOK&&typeof window.SPI_TEST_HOOK==="object")Object.assign(window.SPI_TEST_HOOK,{setCompFromShortcut,attachLayoutToRun,refreshLayoutRow,pmapLayout,layoutIdsFor,evSvg,overallVerdict,focusDomainOf,buildFocusedProblems,focusedProblemsMd,renderIssues,flashIssue,sharePack,issueScope,scopedFindings,issueBoardList,compSearch,compCandidates,setComp,syncScopeUI,scopeLabel,scopeParts,buildPrintHeadHtml,getPlace:()=>PLACE,setPlace:s=>{__set_PLACE({recId:s.recId||null,part:s.part||"",rev:s.rev||"",name:s.name,tab:s.tab,side:s.side,unit:s.unit,res:parsePlacement(s.tab,s.unit,s.side)});placeShow();},S,RecDB,renderAudit,loadSample,clearRuns,purgeLegacyData,renderIssues,renderPmap,renderOverview,renderLISAUI,renderRelChartUI,renderGeomPadStatus,issueList,addRun,LocalRec,sha256js,auditFp,reportMd,issuesMd,issuesCsv,curRun: curRun$1,aiPayload,apiPayload,aiFallbackModels,saveAiGoodModel,recompute,switchRun,setTab,setSub,updateSettingsUi,scrollSettingsAnchor,updateLayout,PHONE_MQ,TABLET_MQ,updateRailSummary,syncMobileTabs,T,init3D,render3D,build3D,renderBoard2D,dispose3D,diag3D,check3DRender,safeBoard2D,pick,drawHeat,HIGH_DENSITY_3D_THRESHOLD,computeLocalOosDensity,densityColor,calcShapeFactor,getSolderGrainTexture,getRealPasteMat,createSolderPasteGeometry,selectPadForProfile,highlightSelectedPad3D,focusPad3D,placeSizeErr,placeUnitWarn,parsePlacement,headerPlaceUnit,pos3D,spreadOffset,pos3DNote,realXY,ext3D,fit3D,size3DNote,wrapCanvasText,toast,tabFade,limitTables,baseOpts,startImport,capture3DImage,renderReport,generateReportPdfBlob,pdfFileName,beforePrint,afterPrint,drawPareto,renderOffscreenChart,ensureJsPdf,ensurePdfFonts,updatePrint3D,buildMailSummary,buildMailtoUrl,validateEmailList,isAppleDevice,initMailPage,updateMailPdf,getMailChapters,getReportChapters,renderMailChapterSummary,csvTable,parseAOI,aoiCorr,normPadKey,unpivotWide,buildRows,zonesChanged,setStep,applyStencil,renderZones,syncControls,fastMcd2D,passFailMatrix,buildStatsData,statsDataCsv,hotellingT2,shapiroWilk,computeXbarR,AIAG_CONSTANTS,SPI_PROCESS_KB_RULES,SPI_KB_RULES_VERSION,validateKbRulesPayload,EVIDENCE_KINDS,spatialChartUnavailableText,hasValidSpatialXY,issueFactsEvidenceKind,crossEvidenceKind,scatterDisplayDisclosure,computePadCoverage,parseGeometryPadListCsv,paretoGroupKey,aggregateParetoByVendor,computeSidedPpmBlock,formatSidedPpmBlock,relChartDuplicateReason,PENDING_VERIFY_LABEL,fmtNowUtc8,formatUtc8Date,issuesXlsx,createZipStored,setupRecPicker,renderRecPicker,openRecord,openRecPickerModal,switchPickerTab,openPlaceUploadDialog,openLayoutUploadDialog,recordView,useSpec,savePartSpec,defaultSpecFor,loadSpecRec,specDraft,specEdit,renderSpecTbl,renderSpecVers,newRunCfg,sampleCfg,gateOn,runPart: runPart$1,toggleDuoMode,setDuoTab,swapDuoPanes,changeDuoBoard,cycleDuoRightTab,setupDuoPostureDetector,setDuoPosture,suspendDuoSim3D,setupDuoEventBus,setupExportCenter,openExportCenterModal,closeExportCenterModal,triggerExportByType,downloadDeliverablesQueue,applyPlacePreviewToRun,clearPlacePreviewFromRun,syncPlaceToCurrentRun,pos3DNote,usePlaceRec,loadStateModel,updateLoadStates,resolveComponentSpec,calcPadOffsetAndGeom,buildComponent3DObject,buildComponentMeshes3D});
 if($("#geomPadFile"))$("#geomPadFile").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{const p=parseGeometryPadListCsv(rd.result);if(!p.ok){toast("幾何焊墊清單："+p.error);e.target.value="";return}S.geometryPads=p.pads;persist();updatePadCoverageState();recompute();renderGeomPadStatus();toast(`已匯入 ${p.pads.length} 個幾何焊墊`);e.target.value="";};rd.readAsText(f);});
 if($("#geomPadClear"))$("#geomPadClear").onclick=()=>{S.geometryPads=null;S.padCoverage=null;S.pendingVerify=false;persist();updatePadCoverageState();recompute();renderGeomPadStatus();};
 if(initHash)setTab(initHash,true);

@@ -24,7 +24,7 @@ function page(cloud) {
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs };
@@ -145,7 +145,7 @@ test("流程：鋼板厚度必填 → 未定義規格時鎖定 → 驗證與草�
   assert.equal(w.eval("S.specDraft"), null);
   assert.ok(await until(() => w.eval("!!S.A")), "解鎖後開始分析");
   assert.match($("#partSpecBar").textContent, /料號 NEW-1 · v1（預設）/);
-  assert.match(w.eval("SPI_TEST_HOOK.reportMd()"), /規格來源：料號規格 NEW-1 v1（SHA-256 [0-9a-f]{12}）/);
+  assert.match(w.eval("SPI_MODULES.reportMd()"), /規格來源：料號規格 NEW-1 v1（SHA-256 [0-9a-f]{12}）/);
 
   // 5. 同料號再匯入：厚度空白也會自動套用預設版並帶入存檔時的鋼板厚度
   await pickFile(dom, "NEW-1_TOP_2.csv", CSV.replace("B1,P0,U1,100", "B1,P0,U1,101"));
@@ -215,13 +215,13 @@ test("流程：鋼板厚度必填 → 未定義規格時鎖定 → 驗證與草�
   assert.ok(auditTxt.some((t) => /設為預設前一版：v1 → 新版：v2/.test(t)), "版本清單的切換也有記錄");
   assert.ok(auditTxt.some((t) => /設為預設前一版：無 → 新版：v1/.test(t)), "第一版存檔即設為預設");
   // 舊「設為預設」紀錄沒有 sha256：指紋欄不可顯示 "undefined…"（2026-10-25 正式站唯讀驗收 not pass）
-  assert.doesNotMatch(w.SPI_TEST_HOOK.auditFp({}), /undefined/, "缺指紋時不可出現 undefined");
-  assert.match(w.SPI_TEST_HOOK.auditFp({}), /舊紀錄未記錄/, "缺指紋時標示舊紀錄未記錄");
-  assert.match(w.SPI_TEST_HOOK.auditFp({ sha256: "0123456789abcdef" }), /title="0123456789abcdef">0123456789…</, "有指紋時沿用前 10 碼");
+  assert.doesNotMatch(w.SPI_MODULES.auditFp({}), /undefined/, "缺指紋時不可出現 undefined");
+  assert.match(w.SPI_MODULES.auditFp({}), /舊紀錄未記錄/, "缺指紋時標示舊紀錄未記錄");
+  assert.match(w.SPI_MODULES.auditFp({ sha256: "0123456789abcdef" }), /title="0123456789abcdef">0123456789…</, "有指紋時沿用前 10 碼");
   assert.ok(auditTxt.every((t) => !/undefined/.test(t)), "稽核清單不可出現 undefined");
-  w.SPI_TEST_HOOK.beforePrint(); w.SPI_TEST_HOOK.afterPrint();
+  w.SPI_MODULES.beforePrint(); w.SPI_MODULES.afterPrint();
   assert.match($("#printHead").textContent, /規格來源：料號規格 NEW-1 v1（SHA-256 [0-9a-f]{12}）/);
-  const csv = w.eval("SPI_TEST_HOOK.issuesCsv(S.F)").split("\n");
+  const csv = w.eval("SPI_MODULES.issuesCsv(S.F)").split("\n");
   assert.match(csv[0], /,spec_source,case_id,case_title$/); assert.match(csv[1], /料號規格 NEW-1 v1/);
 
   // 9b. 料號規格版本的檔案管理：匯出 JSON、刪除（需確認；取消不刪）；刪除套用中的預設版 → 規格值留在表單、分析鎖定
@@ -278,7 +278,7 @@ test("流程：鋼板厚度必填 → 未定義規格時鎖定 → 驗證與草�
   assert.ok(savedImportMeta.every((meta) => meta.stencil === 100), "不可變資料庫紀錄仍保存匯入時厚度");
 
   // 11. 範例回合仍可直接分析
-  w.eval("SPI_TEST_HOOK.switchRun(S.runs[0].id)");
+  w.eval("SPI_MODULES.switchRun(S.runs[0].id)");
   assert.equal(w.eval("S.specSrc"), "sample"); assert.ok(w.eval("!!S.A"));
   assert.deepEqual(errs, []);
 });

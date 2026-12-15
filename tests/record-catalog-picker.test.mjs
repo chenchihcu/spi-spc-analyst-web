@@ -26,7 +26,7 @@ function page(saved = [], { fetch: fetchStub, cloud } = {}) {
     if (fetchStub) w.fetch = fetchStub;
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs };
@@ -39,8 +39,8 @@ async function until(fn, n = 150) { for (let i = 0; i < n; i++) { if (fn()) retu
 async function cloudPage() {
   const cloud = await createCloudHarness();
   const result = page([], { cloud });
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 

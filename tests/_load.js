@@ -2,7 +2,28 @@
 const fs = require("fs");
 const path = require("path");
 
-const HTML = path.join(__dirname, "..", "spi-spc.html");
+const ROOT = path.join(__dirname, "..");
+// 頁面測試用的建置：入口為 tests/_entry.mjs（攤平成 window.SPI_MODULES），來源比輸出新時才重建
+const HTML = path.join(ROOT, ".build", "spi-spc.test.html");
+function newestMtime(dir) {
+  let t = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    t = Math.max(t, e.isDirectory() ? newestMtime(p) : fs.statSync(p).mtimeMs);
+  }
+  return t;
+}
+function ensureTestHtml() {
+  const inputs = [path.join(ROOT, "src"), path.join(ROOT, "lib")];
+  const files = ["tools/build-spa.mjs", "tests/_entry.mjs", "tests/_entry-options.mjs", "tests/_globals.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
+  const newest = Math.max(...inputs.map(newestMtime), ...files.map((f) => fs.statSync(f).mtimeMs));
+  const built = fs.existsSync(HTML) ? fs.statSync(HTML).mtimeMs : 0;
+  if (built < newest) {
+    const r = require("child_process").spawnSync(process.execPath, [path.join(ROOT, "tests", "_build-test-html.mjs")], { cwd: ROOT, encoding: "utf8" });
+    if (r.status !== 0) throw new Error("測試頁面建置失敗：" + r.stderr + r.stdout);
+  }
+}
+ensureTestHtml();
 
 function loadCore() {
   // 統計核心已拆為 ES 模組（src/core/core.mjs）；以 require(esm) 同步匯入，不再從 HTML 取出腳本。
@@ -38,7 +59,7 @@ async function seedPartSpec(w, part, { stencil = 120, specs = null, groups = {} 
     const src=${specs ? JSON.stringify(specs) : "DEF_SPECS"};for(const k of PART_SPEC_METRICS)sp.specs[k]={...src[k]};
     const e=partSpecEncode(sp);if(e.error)throw new Error(e.error);
     // Historical fixture only: product RecDB.create remains cloud-only.
-    try{return await SPI_TEST_HOOK.LocalRec.create({kind:"spec",part:sp.part,makeDefault:true},e.bytes,"fixture@example.test")}
+    try{return await SPI_MODULES.LocalRec.create({kind:"spec",part:sp.part,makeDefault:true},e.bytes,"fixture@example.test")}
     catch(er){if(er.existing)return null;throw er}})()`;
   return w.eval(js);
 }

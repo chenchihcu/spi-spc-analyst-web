@@ -26,7 +26,7 @@ function page(cloud) {
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
     w.confirm = () => true;
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   return { dom, errs };
 }
@@ -40,8 +40,8 @@ function setVendor(dom, v) { const s = dom.window.document.querySelector("#selVe
 async function cloudPage() {
   const cloud = await createCloudHarness();
   const result = page(cloud);
-  await result.dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await result.dom.window.SPI_TEST_HOOK.RecDB.list();
+  await result.dom.window.SPI_MODULES.RecDB.ready;
+  await result.dom.window.SPI_MODULES.RecDB.list();
   return { ...result, cloud };
 }
 async function applyControlledPlace(w, d, part, rev, side, unit, body, name) {
@@ -60,8 +60,8 @@ async function controlledVendorPage(part) {
   await cloud.upload({ kind: 'place', part, rev: 'V1', side: 'TOP', unit: 'mm', name: `${part}-TOP.csv` },
     'RefDes,X,Y,Layer\nC1,10,20,TOP\nR2,30,40,TOP\nG9,50,60,TOP\n');
   const result = page(cloud), w = result.dom.window, d = w.document;
-  await w.SPI_TEST_HOOK.RecDB.ready;
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.ready;
+  await w.SPI_MODULES.RecDB.list();
   d.querySelector('#btnSelectPlace').click();
   for (let i = 0; i < 100 && !d.querySelector('#tblPickPlace [data-pact="use-place"]'); i++) await tick(20);
   assert.ok(d.querySelector('#tblPickPlace [data-pact="use-place"]'), '受控座標應可選取');
@@ -265,7 +265,7 @@ test("立榮格式高度 % 匯入後改鋼板厚度：µm 高度依比例換算�
 test("v9.13.3 前匯入的高度 % 回合（沒有 hPctThk）：回合管理與試產比較顯示警示，重新匯入後取代並消失", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = await controlledVendorPage('DEMO-03');
   await tick(60);
-  const w = dom.window, d = w.document, H = "SPI_TEST_HOOK";
+  const w = dom.window, d = w.document, H = "SPI_MODULES";
   setVendor(dom, "lirong");
   await pick(dom, "#fileIn", "DEMO-03_TOP_spi.csv", Buffer.from(WIDE));
   setImportFields(d, 'DEMO-03', 'V1', 'LOT-C');
@@ -323,7 +323,7 @@ test("沒有 hPctThk 但來源不是高度 % 格式（通用格式）的回合�
   d.querySelector("#btnApply").click();
   for (let i = 0; i < 100 && w.eval("S.rows.length") !== 15; i++) await tick(20);
   assert.equal(w.eval("S.runs.find((r) => r.id === S.runId).info.hPctThk"), undefined, "通用格式本來就沒有 hPctThk");
-  w.eval(`SPI_TEST_HOOK.setTab("data")`); d.querySelector('#p-data .subtab[data-sub="runs"]').click();
+  w.eval(`SPI_MODULES.setTab("data")`); d.querySelector('#p-data .subtab[data-sub="runs"]').click();
   await tick(300);
   assert.equal(d.querySelector("#runLegacy").hidden, true);
   assert.doesNotMatch(d.querySelector("#runTbl").textContent, /高度需重新匯入/);

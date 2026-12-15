@@ -19,26 +19,26 @@ function open() {
       w.matchMedia = () => ({ matches: false, addEventListener() {} });
       w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
       w.Chart = class { constructor(_c, cfg) { charts.push(cfg); } destroy() {} static register() {} };
-      withIdb(w); w.SPI_TEST_HOOK = { bootSample: true };
+      withIdb(w); w.SPI_MODULES = { bootSample: true };
     } });
   return { w: dom.window, errs, charts };
 }
 async function ready(w) {   // 條件輪詢（帶逾時），不用固定休眠
   for (let i = 0; i < 200; i++) {
-    const H = w.SPI_TEST_HOOK;
+    const H = w.SPI_MODULES;
     if (H && typeof H.setTab === "function" && H.S?.rows?.length) return;
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error("頁面初始化逾時：SPI_TEST_HOOK 未就緒");
+  throw new Error("頁面初始化逾時：SPI_MODULES 未就緒");
 }
 const arChart = (charts) => charts.filter((c) => c?.options?.scales?.x?.title?.text === "面積比 AR").at(-1);
 
 test("群組數 ≤ 色盤：逐群組列圖例，參考線分成兩項", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.setTab("deep/adv");
   const leg = w.document.querySelector("#arLeg");
-  const groups = [...new Set(w.SPI_TEST_HOOK.S.rows.map((r) => r.group))];
+  const groups = [...new Set(w.SPI_MODULES.S.rows.map((r) => r.group))];
   assert.ok(groups.length <= 6, `範例資料群組數 ${groups.length}`);
   for (const g of groups) assert.ok(leg.textContent.includes(g), `圖例應含群組 ${g}`);
   const spans = [...leg.querySelectorAll("span")].map((s) => s.textContent);
@@ -51,11 +51,11 @@ test("群組數 ≤ 色盤：逐群組列圖例，參考線分成兩項", { skip
 test("群組數 > 色盤（以 refdes 分群）：圖例只列判讀等級，不列群組名稱", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   for (const r of S.rows) r.group = "X" + r.pad;   // 每個焊墊各成一群，模擬大量 refdes 群組
   const groups = new Set(S.rows.map((r) => r.group));
   assert.ok(groups.size > 6);
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.setTab("deep/adv");
   const leg = w.document.querySelector("#arLeg");
   const spans = [...leg.querySelectorAll("span")].map((s) => s.textContent);
   assert.ok(spans.length <= 6, `圖例項目 ${spans.length}：${spans.join(" | ")}`);
@@ -74,10 +74,10 @@ const ptsOf = (c) => c.data.datasets.filter((d) => d.type !== "line").flatMap((d
 test("全部焊墊尺寸未提供：不畫估算的面積比，表格不判定風險", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   for (const r of S.rows) { r.w = 0.7; r.d = 0.7; r.apL = undefined; r.apW = undefined; r.dimAssumed = true; }
   const before = charts.length;
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.setTab("deep/adv");
   assert.equal(charts.slice(before).filter((c) => c?.options?.scales?.x?.title?.text === "面積比 AR").length, 0, "不應建立面積比散佈圖");
   const doc = w.document;
   assert.equal(doc.querySelector("#cAR").parentElement.hidden, true);
@@ -86,7 +86,7 @@ test("全部焊墊尺寸未提供：不畫估算的面積比，表格不判定�
   const tbl = doc.querySelector("#arTbl").textContent;
   assert.ok(!tbl.includes("風險"), "估算幾何不可判定風險");
   assert.match(tbl, /面積比無法判定/);
-  w.SPI_TEST_HOOK.setTab("dfm");
+  w.SPI_MODULES.setTab("dfm");
   assert.ok(!/\d\.\d{3}×\d\.\d{3}/.test(doc.querySelector("#dfmTbl").textContent), "DFM 表不可列出 0.7 mm 估算開孔");
   assert.deepEqual(errs, []);
 });
@@ -94,11 +94,11 @@ test("全部焊墊尺寸未提供：不畫估算的面積比，表格不判定�
 test("部分焊墊尺寸未提供：只畫有真實幾何的焊墊", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   const groups = [...new Set(S.rows.map((r) => r.group))];
   const est = groups[0];
   for (const r of S.rows) if (r.group === est) { r.w = 0.7; r.d = 0.7; r.apL = undefined; r.apW = undefined; r.dimAssumed = true; }
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.setTab("deep/adv");
   const pts = ptsOf(arChart(charts));
   const realPads = new Set(S.rows.filter((r) => r.volume != null && r.group !== est).map((r) => r.pad));
   assert.equal(pts.length, realPads.size);
@@ -110,9 +110,9 @@ test("部分焊墊尺寸未提供：只畫有真實幾何的焊墊", { skip: !JS
 test("所有焊墊 AR 相同：顯示說明，x 軸涵蓋資料與 0.66", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   for (const r of S.rows) { r.apL = 0.8; r.apW = 0.8; r.dimAssumed = false; r.shape = "rect"; }
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  w.SPI_MODULES.setTab("deep/adv");
   const c = arChart(charts), pts = ptsOf(c), xs = pts.map((p) => p.x);
   assert.equal(new Set(xs.map((x) => x.toFixed(2))).size, 1);
   const { min, max } = c.options.scales.x;
@@ -128,7 +128,7 @@ const byCanvasLabel = (charts, pred) => charts.filter(pred).at(-1);
 test("轉移效率 A vs B 長條從 0 開始；擦拭週期平均改用點；群組多時平均標記縮小", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, charts } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK;
+  const H = w.SPI_MODULES;
   H.setTab("deep");
   const wipe = byCanvasLabel(charts, (c) => c?.options?.scales?.y2?.title?.text === "不良率");
   assert.ok(wipe, "擦拭週期圖");
@@ -150,7 +150,7 @@ test("轉移效率 A vs B 長條從 0 開始；擦拭週期平均改用點；群
 test("回合比較：A 缺尺寸、B 有尺寸時面積比欄仍顯示 B 的值", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK, S = H.S;
+  const H = w.SPI_MODULES, S = H.S;
   assert.ok(S.runs.length >= 2, "範例有兩個回合");
   const a = S.runs.find((r) => r.id !== S.runId), b = S.runs.find((r) => r.id === S.runId);   // 目前回合讀 S.rows，改用非目前回合當 A
   a.rows = a.rows.map((r) => ({ ...r, w: 0.7, d: 0.7, apL: undefined, apW: undefined, dimAssumed: true }));

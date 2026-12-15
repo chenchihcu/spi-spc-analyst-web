@@ -166,13 +166,13 @@ async function createPage() {
       w.scrollTo = () => {};
       w.Chart = class { constructor(_c, cfg) { if (!cfg || !cfg.data) throw new Error("圖表設定錯誤"); } destroy() {} static register() {} };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
   const w = dom.window;
   const until = async (fn, ms = 5000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error("等待逾時"); await new Promise((r) => setTimeout(r, 10)); } };
-  await until(() => w.SPI_TEST_HOOK.S && w.SPI_TEST_HOOK.S.A && w.SPI_TEST_HOOK.S.F && !w.SPI_TEST_HOOK.S.F.pending);
-  return { w, d: w.document, H: w.SPI_TEST_HOOK, errs, until, rows0: w.SPI_TEST_HOOK.S.rows };
+  await until(() => w.SPI_MODULES.S && w.SPI_MODULES.S.A && w.SPI_MODULES.S.F && !w.SPI_MODULES.S.F.pending);
+  return { w, d: w.document, H: w.SPI_MODULES, errs, until, rows0: w.SPI_MODULES.S.rows };
 }
 
 test("選元件 → 提示列、分析、問題清單、報告、AI、匯出與分享一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {

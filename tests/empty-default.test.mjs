@@ -45,7 +45,7 @@ function open({ idb = new IDBFactory(), storage = {}, offline = false } = {}) {
       if (!w.TextEncoder) w.TextEncoder = TextEncoder;
       if (!w.TextDecoder) w.TextDecoder = TextDecoder;
       for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
-      w.SPI_TEST_HOOK = {};
+      w.SPI_MODULES = {};
     } });
   return { w: dom.window, d: dom.window.document, errs, calls, idb };
 }
@@ -53,12 +53,12 @@ async function until(fn, what) {   // 條件輪詢（帶逾時），不用固定
   for (let i = 0; i < 300; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
   throw new Error("逾時：" + what);
 }
-const ready = (w) => until(() => typeof w.SPI_TEST_HOOK?.setTab === "function" && Array.isArray(w.SPI_TEST_HOOK.S?.runs), "SPI_TEST_HOOK 未就緒");
+const ready = (w) => until(() => typeof w.SPI_MODULES?.setTab === "function" && Array.isArray(w.SPI_MODULES.S?.runs), "SPI_MODULES 未就緒");
 
 test("FR-1：開啟頁面沒有回合、不分析，各頁顯示空白狀態而非規格鎖定", { skip }, async () => {
   const { w, d, errs } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK, S = H.S;
+  const H = w.SPI_MODULES, S = H.S;
   assert.equal(S.runs.length, 0, "不可自動載入範例回合");
   assert.equal(S.rows.length, 0);
   assert.equal(S.A, null, "沒有資料不可產生分析結果");
@@ -92,18 +92,18 @@ test("FR-2/FR-3/FR-11：舊版留在瀏覽器的資料於開啟時清除，偏�
     "spi-profiles": JSON.stringify([{ name: "我的格式" }]),
   } });
   await ready(w);
-  const S = w.SPI_TEST_HOOK.S;
+  const S = w.SPI_MODULES.S;
   assert.equal(S.runs.length, 0, "不可還原上次的回合");
   assert.equal(S.stencil, 120, "鋼板厚度回到預設");
   assert.deepEqual({ ...S.htol }, { lo: 75, hi: 125 }, "高度公差回到預設");
-  assert.equal(w.SPI_TEST_HOOK.getPlace(), null, "座標檔不沿用");
+  assert.equal(w.SPI_MODULES.getPlace(), null, "座標檔不沿用");
   assert.equal(d.querySelector("#inPart").value, "", "產品料號不帶入上次的值");
   await until(() => w.localStorage.getItem("spi-stencil") === null, "清除 spi-stencil");
   for (const k of ["spi-stencil", "spi-place", "spi-last-part"]) assert.equal(w.localStorage.getItem(k), null, k + " 應清除");
   assert.equal(w.localStorage.getItem("spi-theme"), "dark", "主題偏好保留");
   assert.ok(w.localStorage.getItem("spi-profiles"), "欄位對應設定檔保留");
   assert.equal(d.documentElement.dataset.theme, "dark", "深色主題仍套用");
-  await w.SPI_TEST_HOOK.purgeLegacyData();
+  await w.SPI_MODULES.purgeLegacyData();
   const names = (await idb.databases()).map((x) => x.name);
   assert.ok(!names.includes("spi-spc"), "舊版保存回合的資料庫應刪除");
   assert.ok(!names.includes("spi-spc-cache"), "舊版問題偵測快取應刪除");
@@ -112,7 +112,7 @@ test("FR-2/FR-3/FR-11：舊版留在瀏覽器的資料於開啟時清除，偏�
 test("FR-7/FR-2/FR-10：範例只由按鈕載入、不寫入瀏覽器；刪除最後一個回合回到空白", { skip }, async () => {
   const { w, d, errs, idb } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK, S = H.S;
+  const H = w.SPI_MODULES, S = H.S;
   d.querySelector("#issList [data-load-sample]").click();
   await until(() => S.runs.length === 2 && S.F && S.F.length > 0 && !S.F.pending, "範例偵測完成");
   assert.deepEqual([...S.runs.map((r) => r.name)], ["試產 1 · 鋼板 V1", "試產 2 · V2 BGA 加大＋奈米塗層"]);
@@ -144,7 +144,7 @@ test("FR-6：沒有資料時列印、PDF、交付包、AI 都不產生輸出", {
   d.querySelector("#btnRepPrint").click();
   await until(() => /目前沒有量測資料/.test(toast()), "列印提示");
   assert.equal(calls.print, 0, "不可開啟列印");
-  await d.defaultView.SPI_TEST_HOOK.triggerExportByType("rep-pdf");
+  await d.defaultView.SPI_MODULES.triggerExportByType("rep-pdf");
   d.querySelector("#btnDownloadStandardBundle").click();
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(calls.blob, 0, "不可產生下載檔");
@@ -157,7 +157,7 @@ test("FR-6：沒有資料時列印、PDF、交付包、AI 都不產生輸出", {
 test("刪除最後一個回合：已畫好的圖表一併銷毀；郵件 PDF 的分享與下載停用", { skip }, async () => {
   const { w, d, calls, errs } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK, S = H.S;
+  const H = w.SPI_MODULES, S = H.S;
   H.loadSample();
   await until(() => S.F && S.F.length > 0 && !S.F.pending, "範例偵測完成");
   for (const t of ["overview", "control", "capability"]) H.setTab(t);
@@ -177,7 +177,7 @@ test("刪除最後一個回合：已畫好的圖表一併銷毀；郵件 PDF 的
 test("空白狀態載入實驗範例：使用示範規格，不被規格鎖定", { skip }, async () => {
   const { w, d, errs } = open();
   await ready(w);
-  const H = w.SPI_TEST_HOOK;
+  const H = w.SPI_MODULES;
   H.setTab("improve/lab");
   d.querySelector("#btnDoeSample").click();
   const run = H.S.runs.find((r) => r.name.startsWith("DOE"));
@@ -191,7 +191,7 @@ test("空白狀態載入實驗範例：使用示範規格，不被規格鎖定",
 test("空白狀態選「取代目前回合」匯入：沒有目前回合時改為建立新回合", { skip }, async () => {
   const { w, d, errs } = open({ offline: true });
   await ready(w);
-  const H = w.SPI_TEST_HOOK, $ = (s) => d.querySelector(s);
+  const H = w.SPI_MODULES, $ = (s) => d.querySelector(s);
   const CSV = "Board,Pad,Component,Volume,Height(um),Area\n" + Array.from({ length: 60 }, (_, i) => `B${Math.floor(i / 6) + 1},P${i % 6},U1,${100 + (i % 5)},120,100`).join("\n");
   const inp = $("#fileIn");
   Object.defineProperty(inp, "files", { configurable: true, value: [new w.File([Buffer.from(CSV)], "line.csv")] });

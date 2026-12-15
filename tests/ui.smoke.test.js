@@ -25,7 +25,7 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
       w.Chart = class { constructor(_c, cfg) { if (!cfg || !cfg.data) throw new Error("圖表設定錯誤"); } destroy() {} static register() {} };
       w.claude = { use: async (n) => (n === "downloads" ? { save: async () => {} } : null) };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
   const w = dom.window, d = w.document, $ = (s) => d.querySelector(s);
@@ -79,11 +79,11 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   assert.equal(headN[1] + headN[2] + headN[3], headN[0], "嚴重度加總等於焦點問題總數");
   chipCheck("#issList > .iss-focus");
   // flashIssue 跨嚴重度篩選跳轉時，應切回全部並同時展開證據折疊區與目標卡片
-  const firstNg = w.SPI_TEST_HOOK.S.F.find((x) => x.lv === "ng");
+  const firstNg = w.SPI_MODULES.S.F.find((x) => x.lv === "ng");
   if (firstNg) {
     d.querySelector('#issFilter [data-lv="info"]').click();
-    w.SPI_TEST_HOOK.flashIssue(firstNg.id);
-    assert.equal(w.SPI_TEST_HOOK.S.issLv, "all", "flashIssue 應切回全部嚴重度");
+    w.SPI_MODULES.flashIssue(firstNg.id);
+    assert.equal(w.SPI_MODULES.S.issLv, "all", "flashIssue 應切回全部嚴重度");
     const targetCard = d.querySelector(`#iss-${firstNg.id}`);
     assert.equal(targetCard?.open, true, "flashIssue 應展開目標卡片");
     assert.equal(targetCard?.closest("details.iss-ev-fold")?.open, true, "flashIssue 應展開外層統計證據折疊區");
@@ -161,28 +161,28 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   d.querySelector("#appSettingsClose").click();
   assert.equal(d.querySelector("#appSettingsModal").hidden, true, "關閉後設定對話框應隱藏");
   assert.ok(!d.querySelector("#appSettingsModal").classList.contains("open"), "關閉後應移除 .open");
-  w.SPI_TEST_HOOK.setSub("specs", "spec");
-  assert.equal(w.SPI_TEST_HOOK.S.sub, "paste-spec", "舊別名 specs 應對應錫膏印刷規格設定");
-  w.SPI_TEST_HOOK.setSub("settings");
-  assert.equal(w.SPI_TEST_HOOK.S.sub, "paste-spec", "舊別名 settings 應對應錫膏印刷規格設定");
-  w.SPI_TEST_HOOK.setSub("stencil");
-  assert.equal(w.SPI_TEST_HOOK.S.sub, "stencil-spec", "舊別名 stencil 應對應鋼板規格設定");
+  w.SPI_MODULES.setSub("specs", "spec");
+  assert.equal(w.SPI_MODULES.S.sub, "paste-spec", "舊別名 specs 應對應錫膏印刷規格設定");
+  w.SPI_MODULES.setSub("settings");
+  assert.equal(w.SPI_MODULES.S.sub, "paste-spec", "舊別名 settings 應對應錫膏印刷規格設定");
+  w.SPI_MODULES.setSub("stencil");
+  assert.equal(w.SPI_MODULES.S.sub, "stencil-spec", "舊別名 stencil 應對應鋼板規格設定");
   assert.equal(d.querySelector('#p-data div[data-sub="stencil-spec"]').hidden, false, "鋼板頁應顯示");
   // 捷徑落點：鋼板／規格 → 鋼板頁聚焦厚度；擦拭連結 → 錫膏印刷頁聚焦擦拭；錫膏頁「修改鋼板厚度」→ 鋼板頁
   tab("issues"); $("#railSpecBtn").click();
-  assert.equal(w.SPI_TEST_HOOK.S.sub, "stencil-spec", "鋼板／規格捷徑應開鋼板規格設定");
+  assert.equal(w.SPI_MODULES.S.sub, "stencil-spec", "鋼板／規格捷徑應開鋼板規格設定");
   assert.equal(d.activeElement, $("#inStencil2"), "鋼板／規格捷徑應聚焦厚度");
-  w.SPI_TEST_HOOK.setSub("paste-spec");
-  assert.match($("#pasteStencilRef").textContent, new RegExp(`鋼板厚度 ${w.SPI_TEST_HOOK.S.stencil} µm`), "錫膏印刷頁應顯示目前鋼板厚度");
+  w.SPI_MODULES.setSub("paste-spec");
+  assert.match($("#pasteStencilRef").textContent, new RegExp(`鋼板厚度 ${w.SPI_MODULES.S.stencil} µm`), "錫膏印刷頁應顯示目前鋼板厚度");
   assert.equal(d.querySelector('#p-data div[data-sub="paste-spec"] input#inStencil2'), null, "錫膏印刷頁不可直接改厚度");
   $("#btnGoStencilThk").click();
-  assert.equal(w.SPI_TEST_HOOK.S.sub, "stencil-spec", "修改鋼板厚度連結應開鋼板規格設定");
+  assert.equal(w.SPI_MODULES.S.sub, "stencil-spec", "修改鋼板厚度連結應開鋼板規格設定");
   assert.equal(d.activeElement, $("#inStencil2"));
-  if ($("#btnGoWipeSpec")) { $("#btnGoWipeSpec").click(); assert.equal(w.SPI_TEST_HOOK.S.sub, "paste-spec", "擦拭連結應開錫膏印刷規格設定"); assert.equal(d.activeElement, $("#inWipe2")); }
-  w.SPI_TEST_HOOK.setTab("deep/cross");
+  if ($("#btnGoWipeSpec")) { $("#btnGoWipeSpec").click(); assert.equal(w.SPI_MODULES.S.sub, "paste-spec", "擦拭連結應開錫膏印刷規格設定"); assert.equal(d.activeElement, $("#inWipe2")); }
+  w.SPI_MODULES.setTab("deep/cross");
   assert.equal($("[data-tab=issues]").getAttribute("aria-selected"), "true", "#deep/cross 應開問題偵測");
-  assert.equal(w.SPI_TEST_HOOK.S.issuesSub, "cross", "#deep/cross 應開交叉驗證");
-  w.SPI_TEST_HOOK.setTab("deep/adv");
+  assert.equal(w.SPI_MODULES.S.issuesSub, "cross", "#deep/cross 應開交叉驗證");
+  w.SPI_MODULES.setTab("deep/adv");
   assert.equal($("[data-tab=deep]").getAttribute("aria-selected"), "true", "#deep/adv 應開製程跡象");
   assert.equal(d.querySelector(".rail #selChart"), null, "分析設定列不應含管制圖種類");
   // 換回合後，先前展開的問題不會自動展開
@@ -191,7 +191,7 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   change($("#selRun"), "2"); tab("issues");
   assert.equal(d.querySelectorAll("#issList details.iss-card[open]").length, 0, "換回合後全部收合");
   change($("#selRun"), "1"); tab("issues");
-  const hook = w.SPI_TEST_HOOK;
+  const hook = w.SPI_MODULES;
   assert.equal(hook.S.pmapSelection.mode, "all");
   const before = hook.issuesCsv(hook.S.F);
   const batch = $("#pmap [data-mode=batch]");
@@ -233,7 +233,7 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   }
 
   // 記錄庫匯入資料分頁：簡化為流程卡＋3張獨立卡片（無巢狀卡）、進階設定預設收合、跨卡事件委派及空狀態呈現
-  w.SPI_TEST_HOOK.setSub("import");
+  w.SPI_MODULES.setSub("import");
   const impSub = d.getElementById("boxPickImport");
   assert.ok(impSub && !impSub.hidden, "setSub('import') 應開啟記錄庫「匯入資料」分頁 #boxPickImport");
   assert.ok(impSub.querySelector(".imp-flow-card"), "應有頂部匯入流程總覽卡");
@@ -251,10 +251,10 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   assert.match($("#impSourceSummary").textContent, /PART-X-01/, "跨卡片修改 #inPart 應透過 #boxPickImport 委派更新來源摘要");
   d.getElementById("recPickerClose").click();
   tab("data");
-  w.SPI_TEST_HOOK.setSub("runs");
+  w.SPI_MODULES.setSub("runs");
   while (hook.S.runs.length) d.querySelector("#runTbl [data-delrun]").click();
   assert.ok(d.querySelector("#runTbl tbody .empty-row .empty-cell"), "無回合時 #runTbl 應呈現空狀態列");
-  w.SPI_TEST_HOOK.setSub("stencil-spec");
+  w.SPI_MODULES.setSub("stencil-spec");
   assert.ok(d.querySelector("#apTbl tbody .empty-row .empty-cell"), "無量測資料時 #apTbl 應呈現空狀態列");
   $("#btnSample").click();
   assert.equal(d.querySelector("#runTbl tbody .empty-row"), null, "載入範例後應顯示正常回合列");
@@ -271,7 +271,7 @@ test("匯入資料中的 HTML 不會被執行（XSS）", { skip: !JSDOM && "未�
     w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
     Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
     w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {}; w.scrollBy = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} }; withIdb(w); installBrowserCloud(w, cloud); w.SPI_TEST_HOOK = { bootSample: true }; } });
+    w.Chart = class { constructor() {} destroy() {} static register() {} }; withIdb(w); installBrowserCloud(w, cloud); w.SPI_MODULES = { bootSample: true }; } });
   const w = dom.window, d = w.document, $ = (s) => d.querySelector(s);
   await new Promise((r) => setTimeout(r, 50));
   const csv = "Board,Pad,Component,Result,Volume,Height(um),Area\n" + Array.from({ length: 60 }, (_, i) => `"B${Math.floor(i / 6) + 1}<img src=x onerror=1>",P${i % 6}<b>x</b>,U1,"NG<img src=y>",${i === 13 ? 40 : 100 + (i % 5)},120,${i === 13 ? 40 : 100}`).join("\n");
@@ -279,16 +279,16 @@ test("匯入資料中的 HTML 不會被執行（XSS）", { skip: !JSDOM && "未�
   $("#btnPickPlace").click();
   for (let i = 0; i < 150 && !$("#tblPickPlace [data-pact='use-place']"); i++) await new Promise(r => setTimeout(r, 20));
   assert.ok($("#tblPickPlace [data-pact='use-place']"), "有效受控座標應可選取");
-  await w.SPI_TEST_HOOK.RecDB.get(w.SPI_TEST_HOOK.RecDB.cache.find(r => r.kind === 'place'));
+  await w.SPI_MODULES.RecDB.get(w.SPI_MODULES.RecDB.cache.find(r => r.kind === 'place'));
   $("#tblPickPlace [data-pact='use-place']").click();
-  for (let i = 0; i < 100 && w.SPI_TEST_HOOK.getPlace()?.part !== "Psvg onload=1"; i++) await new Promise(r => setTimeout(r, 20));
-  assert.equal(w.SPI_TEST_HOOK.getPlace()?.part, "Psvg onload=1", `座標選取失敗：${JSON.stringify({toast:$("#toast")?.textContent,notice:$("#recPickerNotice").textContent,place:$("#placeState")?.textContent})}`);
+  for (let i = 0; i < 100 && w.SPI_MODULES.getPlace()?.part !== "Psvg onload=1"; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(w.SPI_MODULES.getPlace()?.part, "Psvg onload=1", `座標選取失敗：${JSON.stringify({toast:$("#toast")?.textContent,notice:$("#recPickerNotice").textContent,place:$("#placeState")?.textContent})}`);
   $("[data-tab=data]").click(); $("#selSide").value = "TOP"; $("#pasteIn").value = csv; $("#btnRead").click(); $("#inRunName").value = "<img src=z onerror=1>";
   $("#inLot").value = "L1<img src=q onerror=1>"; $("#inPart").value = "P<svg onload=1>";
   $("#inRev").value = "V1"; $("#inWorkOrder").value = "WO-XSS"; $("#inImpStencil").value = "120";
   $("#btnApply").click();
   for (let i = 0; i < 100 && w.eval("S.runs.length") < 3; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(w.eval("S.runs.length"), 3, `存入資料庫後建立回合：${JSON.stringify({mode:w.SPI_TEST_HOOK.RecDB.mode,place:$("#placeState").textContent,note:$("#recNote").textContent,parse:$("#parseErr").textContent,map:$("#mapPrev").textContent.slice(0,200)})}`);
+  assert.equal(w.eval("S.runs.length"), 3, `存入資料庫後建立回合：${JSON.stringify({mode:w.SPI_MODULES.RecDB.mode,place:$("#placeState").textContent,note:$("#recNote").textContent,parse:$("#parseErr").textContent,map:$("#mapPrev").textContent.slice(0,200)})}`);
   $("#btnOpenRecModal").click();
   for (let i = 0; i < 100 && !/L1/.test($("#tblPickSpi").textContent); i++) await new Promise((r) => setTimeout(r, 50));
   assert.match($("#tblPickSpi").textContent, /L1/);

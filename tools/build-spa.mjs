@@ -17,7 +17,7 @@ export const aiProvidersMetaPlugin = {
   load(id) { return id === "\0" + VIRTUAL ? `export default ${formatAiProvidersMetaObjectLiteral()};` : null; },
 };
 
-export async function bundleApp() {
+export async function bundleApp(entry = join(root, "src", "main.mjs")) {
   const out = await build({
     root,
     configFile: false,
@@ -27,7 +27,7 @@ export async function bundleApp() {
       write: false,
       minify: false,
       target: "esnext",
-      lib: { entry: join(root, "src", "main.mjs"), formats: ["iife"], name: "SPI", fileName: "app" },
+      lib: { entry, formats: ["iife"], name: "SPI", fileName: "app" },
       rollupOptions: { output: { indent: false } }, // 不縮排：既有測試以 "\nfunction ..." 定位原始碼
     },
   });
@@ -37,11 +37,11 @@ export async function bundleApp() {
   return chunk.code;
 }
 
-export async function renderHtml() {
+export async function renderHtml(entry) {
   const tpl = await readFile(join(root, "src", "index.html"), "utf8");
   const marker = "/*@APP_SCRIPT@*/";
   if (tpl.split(marker).length !== 2) throw new Error("src/index.html 的 @APP_SCRIPT 標記應恰好 1 個");
-  const code = (await bundleApp()).replace(/<\/script/gi, "<\\/script");
+  const code = (await bundleApp(entry)).replace(/<\/script/gi, "<\\/script");
   return tpl.replace(marker, () => "\n" + code.trim() + "\n");
 }
 

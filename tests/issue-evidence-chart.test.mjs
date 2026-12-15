@@ -23,16 +23,16 @@ async function samplePage() {
       w.scrollTo = () => {};
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
-  for (let i = 0; i < 200 && !(dom.window.SPI_TEST_HOOK.S?.F?.length && !dom.window.SPI_TEST_HOOK.S.F.pending); i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 200 && !(dom.window.SPI_MODULES.S?.F?.length && !dom.window.SPI_MODULES.S.F.pending); i++) await new Promise((r) => setTimeout(r, 25));
   return dom;
 }
 
 test("問題卡證據小圖：內容與說明一致、軸文字不在拉伸的 SVG 內", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = await samplePage();
-  const w = dom.window, d = w.document, S = w.SPI_TEST_HOOK.S;
+  const w = dom.window, d = w.document, S = w.SPI_MODULES.S;
   const iso = S.F.filter((x) => x.sig && x.sig.t === "iso");
   assert.ok(iso.length >= 2, "範例資料應有孤立極端焊墊卡");
   for (const x of iso) {
@@ -67,7 +67,7 @@ test("問題卡證據小圖：內容與說明一致、軸文字不在拉伸的 S
     assert.match(xs[0].getAttribute("style"), /left:25\.00%;transform:translateX\(-50%\)/);
   }
   // 參考線拉大刻度、兩個極值很接近時，y 標籤不可重疊（Codex 審查 #167）
-  const html = w.SPI_TEST_HOOK.evSvg({ type: "bars", title: "t", labels: ["a", "b"], values: [10, 11], ref: [3], hi: [] }, "warn");
+  const html = w.SPI_MODULES.evSvg({ type: "bars", title: "t", labels: ["a", "b"], values: [10, 11], ref: [3], hi: [] }, "warn");
   const tops = [...html.matchAll(/<span style="top:([\d.]+)px">/g)].map((m) => +m[1]);
   assert.equal(tops.length, 2);
   assert.ok(tops[1] - tops[0] >= 15, `y 標籤間距 ${tops[1] - tops[0]}px 應 ≥ 一行高`);

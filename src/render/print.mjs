@@ -140,7 +140,6 @@ function setupExportCenter() {
 
 
 
-/* 測試用：只有測試在載入前設定 window.SPI_TEST_HOOK 時才公開內部函式 */
 
 function pdfFileName(){
   const src=runSrc(curRun());

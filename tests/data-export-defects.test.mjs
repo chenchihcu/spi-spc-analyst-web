@@ -144,7 +144,7 @@ test('reportMd 包含一至九完整標準章節，且與 renderReport 標題完
       w.scrollTo = () => {};
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
       withIdb(w);
     }
   });
@@ -156,7 +156,7 @@ test('reportMd 包含一至九完整標準章節，且與 renderReport 標題完
     await tick(20);
   }
 
-  const md = w.eval('SPI_TEST_HOOK.reportMd()');
+  const md = w.eval('SPI_MODULES.reportMd()');
   // Check that all 9 chapters are present in exact order
   const chapters = [
     '## 一、執行摘要',

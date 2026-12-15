@@ -61,11 +61,11 @@ test("記錄庫行為：預設是量測清單，新到舊，每列一顆主鈕�
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", e => errs.push(e.message));
   } });
   const w = dom.window, d = w.document, $ = s => d.querySelector(s);
-  await w.SPI_TEST_HOOK.RecDB.ready;
+  await w.SPI_MODULES.RecDB.ready;
 
   $("#btnOpenRecModal").click();
   assert.ok(await until(() => d.querySelectorAll("#tblPickSpi tr[data-row-id]").length === 2), "量測清單應渲染 2 筆");
@@ -84,7 +84,7 @@ test("記錄庫行為：預設是量測清單，新到舊，每列一顆主鈕�
   }
 
   // 例外筆數與 measurementLink 的判定一致
-  const list = w.SPI_TEST_HOOK.RecDB.cache;
+  const list = w.SPI_MODULES.RecDB.cache;
   const unlinked = list.filter(r => r.kind === "spi" && !r.placeId).length;
   assert.equal(unlinked, 1);
   assert.match($('#recQuickFilters [data-link="unlinked"]').textContent, new RegExp(`尚未搭配座標 ${unlinked}$`));
@@ -132,11 +132,11 @@ test("記錄庫升級契約：五大分頁、檔名重新命名、批次刪除�
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", e => errs.push(e.message));
   } });
   const w = dom.window, d = w.document, $ = s => d.querySelector(s);
-  await w.SPI_TEST_HOOK.RecDB.ready;
+  await w.SPI_MODULES.RecDB.ready;
 
   // 1. 驗證共用對話框頁尾按鈕順序為左確認、右取消
   for (const [okId, cancelId] of [

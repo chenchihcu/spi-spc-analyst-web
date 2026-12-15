@@ -51,7 +51,7 @@ function page(offline) {
     w.fetch = async () => { throw new Error("離線測試不應連網"); };
     withIdb(w);
     if (offline) w.SPI_OFFLINE = true;
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   return { dom, errs, creates };
@@ -72,7 +72,7 @@ async function importCsv(dom) {
 
 test("離線模式：匯入只在記憶體分析，規格套用到本回合後解鎖，不寫入資料庫", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, errs } = page(true);
-  const w = dom.window, d = w.document, $ = (s) => d.querySelector(s), H = w.SPI_TEST_HOOK;
+  const w = dom.window, d = w.document, $ = (s) => d.querySelector(s), H = w.SPI_MODULES;
   await tick(50);
   let created = 0;
   const orig = H.RecDB.create; H.RecDB.create = async (...a) => { created++; return orig.apply(H.RecDB, a); };
@@ -110,11 +110,11 @@ test("網站版（無離線旗標）未登入時仍拒絕正式新匯入", { ski
   assert.equal($("#offlineBanner").hidden, true);
   await importCsv(dom);
   $("#inRev").value = "A"; $("#inWorkOrder").value = "WO1"; $("#selSide").value = "TOP";
-  const before = w.SPI_TEST_HOOK.S.runs.length;
+  const before = w.SPI_MODULES.S.runs.length;
   $("#btnApply").click();
   assert.ok(await until(() => $("#recNote .err")), "網站版需顯示阻擋原因");
   assert.doesNotMatch($("#recNote").textContent, /離線/);
-  assert.equal(w.SPI_TEST_HOOK.S.runs.length, before, "網站版未登入不可建立新回合");
+  assert.equal(w.SPI_MODULES.S.runs.length, before, "網站版未登入不可建立新回合");
   assert.deepEqual(errs, []);
   w.close();
 });

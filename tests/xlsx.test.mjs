@@ -26,7 +26,7 @@ function page(limits, cloud) {
     w.addEventListener("error", (e) => errs.push(e.message));
     withIdb(w);
     if (cloud) installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
   } });
   return { dom, errs };
 }

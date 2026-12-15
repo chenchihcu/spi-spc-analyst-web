@@ -11,7 +11,7 @@
 - `src/ui/app.mjs`：原第二個 `<script>`（介面主程式）逐字搬出，所用核心名稱以明確 `import` 列出；`AI_PROVIDERS_META` 由建置時的虛擬模組 `virtual:ai-providers-meta` 產生（內容與原內嵌區塊逐字相同，不在執行期求值）。
 - `src/index.html`：標記與樣式；`tools/build-spa.mjs` 以 Vite（Rollup，`minify:false`、`target:esnext`，原始碼文字不重排）打包成單一 IIFE，嵌回 `spi-spc.html`。`spi-spc.html` 仍是提交的單一離線 HTML，由 `node tools/build-spa.mjs` 產生；`node tools/build-spa.mjs --check`（`npm run check:spa`）取代 `tools/check-sync.mjs`。
 - `npm run build:cloudflare` 先建置 `spi-spc.html` 再輸出 `dist/`；Cloudflare build command 不變（`npm ci && npm run build:cloudflare`）。
-- `src/legacy-globals.mjs`：**過渡層**，把核心名稱以 getter 掛回 `window`，讓既有 jsdom 測試的 `w.eval("名稱")` 繼續可用。階段 4 移除。
+- `src/legacy-globals.mjs`：過渡層（階段 4 已移到 `tests/_globals.mjs`，只供測試頁面使用）。
 - 移除：`tools/check-sync.mjs`、`tools/sync-*.mjs`（5 支）、`tools/patch-nav-js.mjs`、`tools/patch-nav-taxonomy.mjs`。
 - `tests/_load.js` 的 `loadCore()` 改為 `require("../src/core/core.mjs")`（取代 vm 沙箱）。
 - 修正：`lib/spi-stats-ext.mjs` 的 `_extStrokeNorm` 原為內嵌時才可見的私有函式，核心有使用；加上 `export`。
@@ -52,6 +52,20 @@
 - 離線 HTML 在 Chromium `offline: true` 下：無頁面錯誤，範例 2900 列、可切問題頁。
 - NOT VERIFIED：`verify:ui` 矩陣與視覺基準、14 個分頁逐頁實測、`test:slow`、iPhone、正式站。
 
+## 階段 4（完成）：正式程式移除測試掛鉤
+- 正式頁面（`src/`）不再含 `window.SPI_TEST_HOOK`、`module.exports`、`src/legacy-globals.mjs`；`spi-spc.html` 內已無任何 `SPI_TEST_HOOK`。唯一留下的是 `ui/dom.mjs` 的 `bootOptions.sample`（預設 `false`，取代原本讀取測試旗標的 `bootSample`）。
+- 測試入口 `tests/_entry.mjs`：改由模組匯入全部 `core/`、`domain/`、`ui/`、`render/` 的輸出，攤平成頁面的 `window.SPI_MODULES`（原 `SPI_TEST_HOOK` 的位置；非單純名稱的 4 項 `getSpiKbRules`、`getSpiKbRulesLoadError`、`getPlace`、`setPlace` 在入口定義）。`tests/_globals.mjs` 只在測試頁面把核心名稱掛回 `window`，供 `w.eval("名稱")` 使用。
+- 頁面測試用 `tests/_build-test-html.mjs` 建出 `.build/spi-spc.test.html`（同一份 `src/index.html`、同一份打包，只有入口不同）；`tests/_load.js` 在來源比輸出新時同步重建。`HTML` 常數指向它，6 個直接讀 `spi-spc.html` 的測試檔改用同一常數。
+- 43 個測試檔把 `SPI_TEST_HOOK` 機械式改名為 `SPI_MODULES`；沒有刪除任何測試。
+- `tools/mutation-check.mjs` 原本改 `spi-spc.html`，頁面測試不再讀它，故改為對 `src/`、`lib/` 套用破壞並自動還原；28 項皆被測試抓到。
+- 未做：約 200 處 `w.eval("名稱")` 仍靠測試頁面的全域名稱；要改成純 `import` 需讓測試直接在 Node 中載入各模組並提供 DOM 環境，且各頁面的狀態是每次重新載入頁面才會重置，改寫成本高，列為後續。
+- `AGENTS.md` 的「SPA 啟動路徑完整性」仍提到 `window.SPI_TEST_HOOK`，建議由您決定是否改寫；我沒有改專案規則。
+
+### 階段 4 驗證（實際執行）
+- 基準 `BASELINE IDENTICAL`；`node tools/build-spa.mjs --check` 一致。
+- `npm test`：773 項，767 通過、5 略過、1 失敗（`ui-gate-ci` 流程狀態）。
+- `node tools/mutation-check.mjs`：全部 28 項皆被測試抓到。
+- NOT VERIFIED：`verify:ui` 矩陣、視覺基準、`test:slow`、iPhone、正式站。
+
 ## 後續階段（未做）
-- 階段 4：測試改為直接匯入模組、移除 `window.SPI_TEST_HOOK` 與 `src/legacy-globals.mjs`；約 200 處 `w.eval` 改寫。
 - P1-3：three.js、jsPDF 在網站版已是依需要載入（`ensureThree()`、jsPDF 載入器）；首頁 HTML gzip 的減量須靠精簡／壓縮程式碼或延後載入 Chart.js，另案決定。

@@ -25,11 +25,11 @@ async function cloudPage() {
     Object.assign(w, { Response, DecompressionStream });
     withIdb(w);
     installBrowserCloud(w, cloud);
-    w.SPI_TEST_HOOK = { bootSample: true };
+    w.SPI_MODULES = { bootSample: true };
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
-  await dom.window.SPI_TEST_HOOK.RecDB.ready;
-  await dom.window.SPI_TEST_HOOK.RecDB.list();
+  await dom.window.SPI_MODULES.RecDB.ready;
+  await dom.window.SPI_MODULES.RecDB.list();
   return { dom, errs, cloud, w: dom.window, d: dom.window.document, $: s => dom.window.document.querySelector(s) };
 }
 const PLACE_CSV = "RefDes,X,Y,Layer\nC1,10,20,TOP\n";
@@ -56,7 +56,7 @@ test("驗證有效紀錄：對應證明對話框顯示已證明與位號 N/M；�
   const t = await cloudPage(), { d, $, cloud } = t;
   const place = await cloud.upload({ kind: 'place', part: 'PF-1', rev: 'V2', side: 'TOP', unit: 'mm', name: 'pf.csv' }, PLACE_CSV);
   const spi = await cloud.upload({ kind: 'spi', part: 'PF-1', rev: 'V2', side: 'TOP', placeId: place.id, workOrder: 'WO-1', lot: 'LOT-A', name: 'm.csv', vendor: 'lirong' }, WIDE);
-  await t.w.SPI_TEST_HOOK.RecDB.list();
+  await t.w.SPI_MODULES.RecDB.list();
   await openPicker(t);
   assert.ok(await until(() => rowOf(d, "#tblPickSpi", "LOT-A")));
   assert.match(rowOf(d, "#tblPickSpi", "LOT-A").textContent, /PF-1 V2/, "關聯座標欄顯示座標料號與版次，不再只寫已綁定");
@@ -84,7 +84,7 @@ test("座標檔驗證列出引用的量測；指向不存在座標時顯示座�
   const place = await cloud.upload({ kind: 'place', part: 'PR-1', rev: 'V1', side: 'TOP', unit: 'mm', name: 'pr.csv' }, PLACE_CSV);
   await cloud.upload({ kind: 'spi', part: 'PR-1', rev: 'V1', side: 'TOP', placeId: place.id, workOrder: 'WO-7', lot: 'LOT-R', name: 'm.csv' }, WIDE);
   await seedLegacy(cloud, { id: 'legacymissingplace0001', part: 'PR-1', lot: 'LOT-GONE', side: 'TOP', name: 'g.csv', placeId: 'missingplace0000000000' }, WIDE);
-  await t.w.SPI_TEST_HOOK.RecDB.list();
+  await t.w.SPI_MODULES.RecDB.list();
   await openPicker(t);
   assert.ok(await until(() => rowOf(d, "#tblPickSpi", "LOT-GONE")));
   assert.match(rowOf(d, "#tblPickSpi", "LOT-GONE").textContent, /✗ 座標檔不存在/);
@@ -110,7 +110,7 @@ test("舊紀錄：驗證顯示無座標引用，一鍵重新受控匯入後建�
   const t = await cloudPage(), { d, $, w, cloud } = t;
   const legacy = await seedLegacy(cloud, { id: 'legacyrecordforproof01', part: 'PL-9', lot: 'OLD-1', side: 'TOP', vendor: 'lirong', name: 'old_TOP.csv', stencil: 120 }, WIDE);
   const place = await cloud.upload({ kind: 'place', part: 'PL-9', rev: 'V3', side: 'TOP', unit: 'mm', name: 'pl.csv' }, PLACE_CSV);
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.list();
   await openPicker(t);
   assert.ok(await until(() => rowOf(d, "#tblPickSpi", "OLD-1")));
   assert.match(rowOf(d, "#tblPickSpi", "OLD-1").textContent, /未記錄/, "舊資料的板數與焊墊數標示未記錄");
@@ -127,7 +127,7 @@ test("舊紀錄：驗證顯示無座標引用，一鍵重新受控匯入後建�
   $('#btnSelectPlace').click();
   assert.ok(await until(() => rowOf(d, "#tblPickPlace", "PL-9")?.querySelector('[data-pact="use-place"]')));
   rowOf(d, "#tblPickPlace", "PL-9").querySelector('[data-pact="use-place"]').click();
-  assert.ok(await until(() => w.SPI_TEST_HOOK.getPlace()?.part === 'PL-9'));
+  assert.ok(await until(() => w.SPI_MODULES.getPlace()?.part === 'PL-9'));
   $('#recPickerClose').click();
   assert.match($("#impSourceSummary").textContent, /原紀錄未記錄座標引用；PL-9 V3 TOP（本次重新受控匯入使用）/);
   assert.doesNotMatch($("#impSourceSummary").textContent, /不套用目前選取座標/);
@@ -135,7 +135,7 @@ test("舊紀錄：驗證顯示無座標引用，一鍵重新受控匯入後建�
   const before = w.eval("S.runs.length");
   $("#btnApply").click();
   assert.ok(await until(() => w.eval("S.runs.length") === before + 1), `建立回合：${$("#recNote").textContent}`);
-  const list = await w.SPI_TEST_HOOK.RecDB.list();
+  const list = await w.SPI_MODULES.RecDB.list();
   const created = list.find(r => r.sourceLegacyId === legacy.id);
   assert.ok(created, "新紀錄指向舊紀錄");
   assert.equal(created.placeId, place.id);
@@ -154,7 +154,7 @@ test("舊紀錄：驗證顯示無座標引用，一鍵重新受控匯入後建�
 test("座標登錄：相近料號要再按一次才存入；存入後篩選切到新料號並標亮剛存入", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const t = await cloudPage(), { d, $, w, cloud } = t;
   await cloud.upload({ kind: 'place', part: '301-0011001123', rev: 'v5', side: 'TOP', unit: 'mm', name: 'a.csv' }, PLACE_CSV);
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.list();
   await openPicker(t, "place");
   $("#btnShowPlaceForm").click();
   assert.ok(await until(() => rowOf(d, "#tblPickPlace", "301-0011001123")));
@@ -170,9 +170,9 @@ test("座標登錄：相近料號要再按一次才存入；存入後篩選切�
   inp.dispatchEvent(new w.Event("change"));
   $("#btnSubmitRef").click();
   assert.ok(await until(() => $("#btnSubmitRef").textContent === "確認是新料號並存入"), "第一次只提醒");
-  assert.equal((await w.SPI_TEST_HOOK.RecDB.list()).filter(r => r.kind === "place").length, 1, "尚未存入");
+  assert.equal((await w.SPI_MODULES.RecDB.list()).filter(r => r.kind === "place").length, 1, "尚未存入");
   $("#btnSubmitRef").click();
-  assert.ok(await until(() => /已存入座標檔 301-001100123 v1（TOP，1 個元件）/.test($("#upPlaceState").textContent)), $("#upPlaceState").textContent, $("#recPickerModal").hidden, $("#recPickerNotice").textContent, (await w.SPI_TEST_HOOK.RecDB.list()).filter(r=>r.kind==="place").map(r=>r.part).join(","));
+  assert.ok(await until(() => /已存入座標檔 301-001100123 v1（TOP，1 個元件）/.test($("#upPlaceState").textContent)), $("#upPlaceState").textContent, $("#recPickerModal").hidden, $("#recPickerNotice").textContent, (await w.SPI_MODULES.RecDB.list()).filter(r=>r.kind==="place").map(r=>r.part).join(","));
   assert.ok(await until(() => $("#pickPartFilter").value === "301-001100123"), "篩選切到剛存入的料號");
   const row = rowOf(d, "#tblPickPlace", "301-001100123");
   assert.ok(row && row.classList.contains("rec-new") && /剛存入/.test(row.textContent), "新列標亮");
@@ -194,7 +194,7 @@ test("清單：對應狀態寫在列內，快速篩選帶筆數；從座標列�
   await cloud.upload({ kind: "spi", part: "PAIR-1", rev: "V4", side: "TOP", placeId: place.id, workOrder: "WO-P", lot: "LOT-PAIR", name: "m.csv", vendor: "lirong" }, WIDE);
   await seedLegacy(cloud, { id: "legacynopairrecord0001", part: "PAIR-1", lot: "LOT-NONE", side: "TOP", name: "none.csv", stencil: 120 }, WIDE);
   await seedLegacy(cloud, { id: "legacymissingpair00001", part: "PAIR-1", lot: "LOT-MISS", side: "TOP", name: "miss.csv", placeId: "missingplace0000000000" }, WIDE);
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.list();
   $("#btnOpenRecModal").click();
   assert.ok(await until(() => !$("#boxPickSpi").hidden && /LOT-NONE/.test($("#tblPickSpi").textContent)), "預設開啟量測清單");
   assert.match(rowOf(d, "#tblPickSpi", "LOT-NONE").textContent, /尚未搭配/);
@@ -216,8 +216,8 @@ test("清單：對應狀態寫在列內，快速篩選帶筆數；從座標列�
   const imp = [...d.querySelectorAll("#tblPickPlace .rec-menu [data-pair-import]")].find(b => b.dataset.pairPart === "PAIR-1" && b.dataset.pairRev === "V4" && b.dataset.placeId === place.id);
   assert.ok(imp, "座標列的選單可匯入量測");
   imp.click();
-  const filled = await until(() => $("#inPart").value === "PAIR-1" && $("#inRev").value === "V4" && $("#selSide").value === "TOP" && w.SPI_TEST_HOOK.getPlace()?.recId === place.id);
-  assert.ok(filled, JSON.stringify({ part: $("#inPart") && $("#inPart").value, rev: $("#inRev") && $("#inRev").value, side: $("#selSide") && $("#selSide").value, place: w.SPI_TEST_HOOK.getPlace(), toast: $("#toast") && $("#toast").textContent, errs: t.errs, tab: $("#p-data") && $("#p-data").hidden }));
+  const filled = await until(() => $("#inPart").value === "PAIR-1" && $("#inRev").value === "V4" && $("#selSide").value === "TOP" && w.SPI_MODULES.getPlace()?.recId === place.id);
+  assert.ok(filled, JSON.stringify({ part: $("#inPart") && $("#inPart").value, rev: $("#inRev") && $("#inRev").value, side: $("#selSide") && $("#selSide").value, place: w.SPI_MODULES.getPlace(), toast: $("#toast") && $("#toast").textContent, errs: t.errs, tab: $("#p-data") && $("#p-data").hidden }));
   $("#inRev").value = "V9";
   $("#inRev").dispatchEvent(new w.Event("input"));
   assert.match($("#inRevError").textContent, /版次/);
@@ -228,13 +228,13 @@ test("審查修正：捷徑選座標會重轉、身分警示不被冒泡清除�
   const t = await cloudPage(), { d, $, w, cloud } = t;
   const place = await cloud.upload({ kind: "place", part: "REV-1", rev: "V1", side: "TOP", unit: "mm", name: "rev.csv" }, PLACE_CSV);
   await cloud.upload({ kind: "spi", part: "REV-1", rev: "V1", side: "TOP", placeId: place.id, workOrder: "WO-R", lot: "LOT-ONLY-SPI", name: "m.csv", vendor: "lirong" }, WIDE);
-  await w.SPI_TEST_HOOK.RecDB.list();
+  await w.SPI_MODULES.RecDB.list();
 
   // 搜尋只命中量測（批號）時，該列仍依完整清單判定座標對應，不因座標被篩掉而寫成不存在
   $("#btnOpenRecModal").click();
   assert.ok(await until(() => !$("#boxPickSpi").hidden && /LOT-ONLY-SPI/.test($("#tblPickSpi").textContent)));
   $("#recPickerQ").value = "LOT-ONLY-SPI";
-  await w.SPI_TEST_HOOK.renderRecPicker();
+  await w.SPI_MODULES.renderRecPicker();
   const card = rowOf(d, "#tblPickSpi", "LOT-ONLY-SPI");
   assert.ok(card, $("#tblPickSpi").textContent);
   assert.match(card.textContent, /身分相符/, "引用的座標不應被搜尋篩成不存在");
@@ -244,7 +244,7 @@ test("審查修正：捷徑選座標會重轉、身分警示不被冒泡清除�
 
   // 按「先登錄座標檔」後關閉，返回匯入的意圖要清除
   $("#recPickerClose").click();
-  w.SPI_TEST_HOOK.setTab("data"); w.SPI_TEST_HOOK.setSub("import");
+  w.SPI_MODULES.setTab("data"); w.SPI_MODULES.setSub("import");
   $("#btnRegisterPlace").click();
   assert.ok(await until(() => !$("#recPickerModal").hidden));
   $("#recPickerClose").click();
@@ -259,11 +259,11 @@ test("審查修正：捷徑選座標會重轉、身分警示不被冒泡清除�
   if (await until(() => /確認是新料號並存入/.test($("#btnSubmitRef").textContent), 20)) $("#btnSubmitRef").click();
   assert.ok(await until(() => /已存入座標檔 OTHER-1/.test($("#upPlaceState").textContent)), $("#upPlaceState").textContent);
   assert.equal($("#recPickerModal").hidden, false, "一般登錄留在記錄庫");
-  assert.notEqual(w.SPI_TEST_HOOK.getPlace()?.part, "OTHER-1", "一般登錄不改目前選取的座標");
+  assert.notEqual(w.SPI_MODULES.getPlace()?.part, "OTHER-1", "一般登錄不改目前選取的座標");
   $("#recPickerClose").click();
 
   // 匯入卡：解析量測後用「符合的座標檔」捷徑選取，待匯入資料要依新座標重轉
-  w.SPI_TEST_HOOK.setTab("data"); w.SPI_TEST_HOOK.setSub("import");
+  w.SPI_MODULES.setTab("data"); w.SPI_MODULES.setSub("import");
   $("#inPart").value = "REV-1"; $("#inRev").value = "V1"; $("#selSide").value = "TOP";
   $("#selSide").dispatchEvent(new w.Event("change", { bubbles: true }));
   const fin = $("#fileIn");
@@ -276,7 +276,7 @@ test("審查修正：捷徑選座標會重轉、身分警示不被冒泡清除�
   const btn = await until(() => $(`#placeChoices [data-pick-place="${place.id}"]`)) && $(`#placeChoices [data-pick-place="${place.id}"]`);
   assert.ok(btn, $("#placeChoices").textContent);
   btn.click();
-  assert.ok(await until(() => w.SPI_TEST_HOOK.getPlace()?.recId === place.id));
+  assert.ok(await until(() => w.SPI_MODULES.getPlace()?.recId === place.id));
   assert.ok(await until(() => /座標檔對應 1\/1 個元件/.test($("#mapBox").textContent)), "選取座標後依新座標重新轉換待匯入資料：" + $("#mapBox").textContent.slice(0, 300));
 
   // 版次與座標不符的警示，經過匯入卡的冒泡清除後仍保留

@@ -248,11 +248,11 @@ test("reportMd 與 renderReport：第二章在原清單前輸出焦點問題摘�
       w.scrollTo = () => {};
       w.Chart = class { constructor() {} destroy() {} static register() {} };
       withIdb(w);
-      w.SPI_TEST_HOOK = { bootSample: true };
+      w.SPI_MODULES = { bootSample: true };
     },
   });
   try {
-    const w = dom.window, d = w.document, H = w.SPI_TEST_HOOK;
+    const w = dom.window, d = w.document, H = w.SPI_MODULES;
     for (let i = 0; i < 200 && !(H.S?.F?.length && !H.S.F.pending); i++) await new Promise((r) => setTimeout(r, 20));
     const S = H.S;
     assert.ok(S.F.length > 0);
