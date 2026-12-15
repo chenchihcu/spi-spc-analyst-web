@@ -67,5 +67,20 @@
 - `node tools/mutation-check.mjs`：全部 28 項皆被測試抓到。
 - NOT VERIFIED：`verify:ui` 矩陣、視覺基準、`test:slow`、iPhone、正式站。
 
+## P1-3（完成）：首頁傳輸大小
+- 現況事實：three.js、jsPDF 在網站版本來就由 `ensureThree()`／jsPDF 載入器依需要載入，首頁不含；Chart.js（gzip 約 69 KB）為同步載入。首頁大小主要來自 `index.html` 內的程式碼與註解。
+- 做法：部署產物（`dist/index.html`、離線版）改由 `src/` 重新打包並以 esbuild 壓縮空白、註解與語法（`minifyIdentifiers:false`，不改識別字名稱）；提交的 `spi-spc.html` 維持未壓縮（供原始碼文字測試與審閱）。入口：`npm run build:cloudflare`、`npm run build:offline`。
+- 量測（`gzip` 預設等級）：改前 3092870 的首頁 471,614 bytes（您給的基準 471,198）→ 現在 `dist/index.html` 407,472 bytes（−13.6%，gzip -9 為 406,738）。`tests/home-size.test.mjs` 以 471,198 為上限並確認 three.js／jsPDF 未內嵌。
+- 未採用：連識別字一併縮短（`minifyIdentifiers`）可到約 385,149 bytes，但行為風險較高，需要更完整的 UI 驗收後再評估。
+- 行為驗證：
+  - Chromium 斷網開啟壓縮版與未壓縮版離線頁，載入內建範例後逐一切換 10 個頁籤，各頁的 canvas／table／文字長度完全相同，錯誤只有檔案協定下無法呼叫 AI 的同一則。
+  - 以壓縮版打包跑完整 jsdom 測試（`SPI_TEST_MINIFY=1 npm test`）：773 項，756 通過；11 項失敗全是「用正則比對原始碼文字」的測試（`reportMd 需用 scopedFindings()`、`const pgK=…`、`S.duo 需定義標準初始狀態機` 等），1 項為 `ui-gate-ci` 流程狀態。
+- NOT VERIFIED：`verify:ui` 矩陣、`dist/` 部署後的正式站（未部署）、iPhone 實機。
+
 ## 後續階段（未做）
 - P1-3：three.js、jsPDF 在網站版已是依需要載入（`ensureThree()`、jsPDF 載入器）；首頁 HTML gzip 的減量須靠精簡／壓縮程式碼或延後載入 Chart.js，另案決定。
+
+## 交接：剩餘工作與建議的 session 切分
+- 剩餘：約 200 處 `w.eval("…")` 改成不靠字串求值。盤點結果：多數是讀寫 `S` 的欄位或呼叫核心函式（可用 AST 轉成 `w.SPI_MODULES.名稱` 的一般 JS）；少數會重新指派模組內的函式（例如 `saveRunsSoon=()=>{}`），無法用 import 取代，需保留 eval 或改為在原始碼提供注入點。
+- 建議新 session：目標只有「eval 轉換」，先讀本文件與 `tests/_entry.mjs`、`tests/_globals.mjs`。每轉換一個測試檔就跑該檔，最後跑全套與 `node tools/gen-baseline.mjs --check`、`node tools/mutation-check.mjs`。
+- 驗證指令集：`node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`、`node tools/build-spa.mjs --check`、`npm test`（預期只剩 `ui-gate-ci`）、`node tools/mutation-check.mjs`、`SPI_TEST_MINIFY=1 npm test`（預期只有讀原始碼文字的測試失敗）。

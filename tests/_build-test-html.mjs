@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHtml } from "../tools/build-spa.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = join(root, ".build", "spi-spc.test.html");
+// SPI_TEST_MINIFY=1：頁面測試改用壓縮後的打包（驗證部署產物的行為；讀原始碼文字的測試在這個模式不適用）
+const minify = process.env.SPI_TEST_MINIFY === "1";
+const out = join(root, ".build", minify ? "spi-spc.test.min.html" : "spi-spc.test.html");
 await mkdir(dirname(out), { recursive: true });
-await writeFile(out, await renderHtml(join(root, "tests", "_entry.mjs")));
+await writeFile(out, await renderHtml(join(root, "tests", "_entry.mjs"), { minify }));
 console.log(out);

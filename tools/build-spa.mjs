@@ -17,15 +17,17 @@ export const aiProvidersMetaPlugin = {
   load(id) { return id === "\0" + VIRTUAL ? `export default ${formatAiProvidersMetaObjectLiteral()};` : null; },
 };
 
-export async function bundleApp(entry = join(root, "src", "main.mjs")) {
+/** minify：只用於部署產物（dist／離線版）。只壓空白、註解與語法，不改識別字名稱（行為與除錯堆疊維持原樣）。 */
+export async function bundleApp(entry = join(root, "src", "main.mjs"), { minify = false } = {}) {
   const out = await build({
     root,
     configFile: false,
     logLevel: "warn",
     plugins: [aiProvidersMetaPlugin],
+    esbuild: minify ? { minifyIdentifiers: false, legalComments: "none" } : undefined,
     build: {
       write: false,
-      minify: false,
+      minify: minify ? "esbuild" : false,
       target: "esnext",
       lib: { entry, formats: ["iife"], name: "SPI", fileName: "app" },
       rollupOptions: { output: { indent: false } }, // 不縮排：既有測試以 "\nfunction ..." 定位原始碼
@@ -37,11 +39,11 @@ export async function bundleApp(entry = join(root, "src", "main.mjs")) {
   return chunk.code;
 }
 
-export async function renderHtml(entry) {
+export async function renderHtml(entry, opts = {}) {
   const tpl = await readFile(join(root, "src", "index.html"), "utf8");
   const marker = "/*@APP_SCRIPT@*/";
   if (tpl.split(marker).length !== 2) throw new Error("src/index.html 的 @APP_SCRIPT 標記應恰好 1 個");
-  const code = (await bundleApp(entry)).replace(/<\/script/gi, "<\\/script");
+  const code = (await bundleApp(entry, opts)).replace(/<\/script/gi, "<\\/script");
   return tpl.replace(marker, () => "\n" + code.trim() + "\n");
 }
 
