@@ -95,3 +95,12 @@
 - 剩餘 eval：只有 `sim3d-realism.test.mjs` 的 `w.eval(threeCode)`（在頁面內執行 three.js 原始碼，本質上就是求值）。
 - 修正 `tools/mutation-check.mjs`（2026-12-15）：被 `pkill`（SIGTERM）中斷時曾把破壞留在 `src/`。原因有二：只處理 SIGINT；且以 `spawnSync` 跑測試會卡住事件迴圈，信號處理器在 `src/` 被破壞的期間根本跑不到。改為非同步 spawn，並處理 SIGINT／SIGTERM／SIGHUP（先終止子行程再還原）。`tests/mutation-restore.test.mjs` 驗證三種信號後 `src/` 皆還原；舊版三項皆紅。
 - 補強 `tools/mutation-check.mjs`：SIGKILL 無法攔截，改為套用破壞前先把原檔另存到 `.build/mutation-backup.json`（已被 git 忽略），下次啟動時先還原遺留再開始，並印出「已還原上次被中斷遺留的破壞」。`tests/mutation-restore.test.mjs` 新增 SIGKILL 情境。
+
+### eval 轉換重驗與結案（2026-12-16，雲端排程，Linux、Node 22.23.5，受測 commit 9d5563d）
+- 狀態：eval 轉換已完成，「剩餘：約 200 處」一條已結案，後續 session 不需再做。`tests/` 內 `.eval(` 由 216 處（2385aec^）降為 1 處，即保留的 `sim3d-realism.test.mjs` `w.eval(threeCode)`。本次沒有改測試或產品程式碼，也沒有安裝 espree。
+- `node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json` → `BASELINE IDENTICAL`。
+- `node tools/build-spa.mjs --check` → 一致。
+- `npm test` → 779 項：774 通過、5 略過、0 失敗（含 `ui-gate-ci skips when check says not triggered` 通過）。
+- `node tools/mutation-check.mjs` → 28 項皆被測試抓到。
+- `SPI_TEST_MINIFY=1 npm test` → 779 項：763 通過、5 略過、11 失敗；11 項逐項核對皆為讀原始碼文字（regex／`includes`，其中 sim3d 5 項經 `loadCompModules()` 以 regex 從 HTML 擷取函式）。
+- NOT VERIFIED：`verify:ui` 矩陣與視覺基準、`test:slow`、iPhone 實機、正式站。
