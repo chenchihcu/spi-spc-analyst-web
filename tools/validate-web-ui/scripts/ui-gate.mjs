@@ -81,7 +81,9 @@ export function loadConfig(repo) {
   for (const key of ['allowConsole', 'allowRequests', 'layoutIgnore']) {
     for (const x of c[key] || []) need(typeof x.reason === 'string' && x.reason.trim(), `${key} entry without reason: ${JSON.stringify(x)}`);
   }
-  c.baselineDir = c.baselineDir || 'tests/ui-baseline';
+  c.baselineTemplate = c.baselineDir || 'tests/ui-baseline';
+  c.baselineDir = c.baselineTemplate.replaceAll('{platform}', process.platform);
+  need(!/[{}]/.test(c.baselineDir), `baselineDir: only {platform} may be used as a placeholder: ${c.baselineTemplate}`);
   c.viewports = [...DEFAULT_VIEWPORTS, ...(c.viewports || [])];
   c.visual = { maxDiffPixelRatio: 0.001, threshold: 0.2, ...(c.visual || {}) };
   c.mask = c.mask || [];
@@ -297,7 +299,7 @@ async function run(args) {
     if (!report) {
       for (const g of ['G2', 'G3', 'G4', 'G5']) if (want(g)) fail(g, { rule: 'runner', detail: `Playwright produced no report (exit ${pw.code}): ${pw.tail.slice(-500)}` });
     } else {
-      const { passedTitles } = collect(report, { fail, runDir, reportDir, intent, repo, want, env });
+      const { passedTitles } = collect(report, { fail, runDir, reportDir, intent, repo, want, env, cfg });
       // G5 acceptance coverage: every condition written at plan time needs a passing flow titled [AC-id].
       if (want('G5') && !args.initBaseline && !args.accept) {
         for (const ac of intent.acceptance) {
@@ -324,7 +326,16 @@ async function run(args) {
   const ok = GATES.every((g) => gates[g].status === 'pass') && !result.partial;
   const selectedOk = GATES.filter((g) => want(g) || g === 'G0' || g === 'G1').every((g) => gates[g].status === 'pass');
   printSummary(result, ok, result.partial && selectedOk);
+  const others = otherBaselineDirs(repo, cfg);
+  if (args.accept && others.length) console.log(`  Baselines updated for ${process.platform} only. Still to update from a run on that system: ${others.join(', ')}`);
   return ok || (result.partial && selectedOk) ? 0 : 1;
+}
+
+// Baseline folders of other operating systems ({platform} in baselineDir); fonts differ, so each keeps its own images.
+function otherBaselineDirs(repo, cfg) {
+  if (!cfg.baselineTemplate.includes('{platform}')) return [];
+  return ['darwin', 'linux', 'win32'].filter((p) => p !== process.platform)
+    .map((p) => cfg.baselineTemplate.replaceAll('{platform}', p)).filter((d) => fs.existsSync(path.join(repo, d)));
 }
 
 function readIntent(repo) {
@@ -340,7 +351,7 @@ function readIntent(repo) {
   return { pages, acceptance, locked: true, problem: null };
 }
 
-function collect(report, { fail, runDir, reportDir, intent, repo, want, env }) {
+function collect(report, { fail, runDir, reportDir, intent, repo, want, env, cfg }) {
   const tests = [];
   const passedTitles = new Set();
   const loadNote = env ? ` (machine load ${env.load1} on ${env.cpus} CPUs: rerun when idle; a product defect only if it repeats then)` : '';
@@ -366,7 +377,7 @@ function collect(report, { fail, runDir, reportDir, intent, repo, want, env }) {
           fs.mkdirSync(dest, { recursive: true });
           for (const a of att) fs.copyFileSync(a.path, path.join(dest, path.basename(a.path).replace(/^.*-(actual|expected|diff)\.png$/, '$1.png')));
           const where = path.relative(repo, dest);
-          if (missing) fail('G4', { page: name, viewport: project, rule: 'baseline-missing', detail: 'no baseline: ask the user, then --init-baseline' });
+          if (missing) fail('G4', { page: name, viewport: project, rule: 'baseline-missing', detail: `no baseline in ${cfg.baselineDir} (this machine is ${process.platform}): ask the user, then --init-baseline` });
           else if (intent.pages.has(name) && intent.locked) fail('G4', { page: name, viewport: project, rule: 'intended-change', detail: `review expected.png vs actual.png in ${where}; if correct run --accept ${name}` });
           else fail('G4', { page: name, viewport: project, rule: 'unintended-change', detail: `${shotErr.split('\n')[0].slice(0, 160)} — see ${where}${intent.problem && intent.pages.has(name) ? ' (' + intent.problem + ')' : ''}` });
         }
@@ -438,6 +449,7 @@ export default defineConfig({
   testMatch: [${testFiles.map((f) => `/${esc(f).replace(/\//g, '\\/')}$/`).join(', ')}],
   outputDir: ${JSON.stringify(path.join(runDir, 'test-results'))},
   snapshotPathTemplate: ${JSON.stringify(path.join(repo, cfg.baselineDir) + '/{arg}.{projectName}{ext}')},
+  updateSnapshots: 'none', // only --init-baseline / --accept may write a baseline
   retries: 0,
   workers: ${cfg.workers || 2},
   fullyParallel: true,
