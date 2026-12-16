@@ -2,7 +2,9 @@
   "watch": [
     "spi-spc.html",
     "vendor/**",
-    "lib/auth-handler.mjs"
+    "lib/auth-handler.mjs",
+    "tests/ui-baseline/**",
+    ".ui-gate.json"
   ],
   "build": {
     "command": "npm run build:cloudflare",
@@ -46,7 +48,7 @@
   "timeouts": { "testMs": 180000 },
   "workers": 1,
   "visual": { "maxDiffPixelRatio": 0.001, "threshold": 0.2 },
-  "baselineDir": "tests/ui-baseline",
+  "baselineDir": "tests/ui-baseline/{platform}",
   "features": [
     {
       "name": "app-shell",
@@ -60,7 +62,7 @@
     },
     {
       "name": "login-page",
-      "paths": ["lib/auth-handler.mjs"],
+      "paths": ["lib/auth-handler.mjs", "tests/ui-baseline/**", ".ui-gate.json"],
       "flows": ["tests/flows/login.flow.spec.mjs"],
       "persists": false
     }

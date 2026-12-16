@@ -6,3 +6,10 @@
 
 - `scripts/ui-gate.mjs`
 - `scripts/gate-browser.mjs`
+
+## 與正本的差異
+
+本副本為 1.0.0，含 Windows Git Bash 修正，不要整份覆蓋。2026-12-16 依 institution-governance 規格 2026-12-16-01 補上：
+
+- `baselineDir` 的 `{platform}`：基準圖分放 `tests/ui-baseline/win32/`（GitHub Actions）與 `tests/ui-baseline/darwin/`（本機 macOS）。Windows 圖取自 CI 的 `ui-gate-report`，Mac 圖在本機產生，兩者更換都要使用者看過並同意。
+- 一般執行缺基準圖時只回報失敗，不自動寫入。
