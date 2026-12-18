@@ -31,7 +31,7 @@ export interface Capability {
   stable?: boolean | null;
   reason?: string | null;
 }
-export interface BoardStat { board: string; n: number; mean: number; sd: number }
+export interface BoardStat { board: string; n: number; mean: number; sd: number; defects?: number; p?: number }
 
 /** 管制圖上的一點：界限可能每點不同（X̄ 依每板焊墊數） */
 export interface LimPoint { lab: string; v: number; ucl: number; lcl: number; z: number; raw?: number }
@@ -93,3 +93,5 @@ export interface Analysis {
 }
 
 export function analyze(st: AnalysisState): Analysis;
+/** 不良分類：回傳一列的不良代碼（例如 INS、EXC），沒有不良時為空陣列；與 analyze() 用同一套分類 */
+export function clsOf(st: AnalysisState): (r: Row) => string[];

@@ -1,5 +1,5 @@
 // 新版面預覽（src/next，React＋TypeScript）：建置後在 jsdom 操作一遍，確認
-// 分析順序、必填欄位擋住開始分析、第 1 層 6 項總表、第 2 層單一項目，以及主數字與分析結果層、統計核心一致。
+// 分析順序、必填欄位擋住開始分析、第 1 層 6 項總表、第 2 層單一項目、第 3 層細節，以及主數字與分析結果層、統計核心一致。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -8,6 +8,7 @@ import * as core from "../src/core/core.mjs";
 import { buildOverview } from "../src/app/overview.mts";
 import { checkTrace, EMPTY_TRACE } from "../src/app/trace.mts";
 import { buildItem, CHART_KINDS } from "../src/app/item.mts";
+import { buildDetail, RAW_LIMIT } from "../src/app/detail.mts";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 8000) {
@@ -85,7 +86,40 @@ test("item：第 2 層的管制圖、判異點、能力、分佈與群組直接�
   assert.deepEqual(it.second.pts.map((p) => p.v), A.imr.mr.map((p) => p.v));
 });
 
-test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目，範圍、項目、管制圖切換後數字跟著變", async () => {
+test("detail：第 3 層的逐板統計、位置圖、單一焊墊與原始資料直接取 analyze() 與量測列", () => {
+  const base = sampleState();
+  for (const scope of [{ group: "ALL" }, { group: "U2 BGA" }]) {
+    for (const metric of ["volume", "offy"]) {
+      const st = { ...base, ...scope, metric };
+      const A = core.analyze(st);
+      const tag = `${scope.group} ${metric}`;
+      const d = buildDetail(A, st, null, null);
+      assert.deepEqual(d.boards.map((b) => [b.board, b.n, b.mean, b.defects]), A.byBoard.map((b) => [b.board, b.n, b.mean, b.defects]), tag + " 逐板統計＝byBoard");
+      assert.equal(d.map.level, "pad");
+      assert.equal(d.map.points.length, new Set(A.rows.map((r) => r.pad)).size, tag + " 每個焊墊一個點");
+      assert.deepEqual(new Set(d.map.points.filter((p) => p.bad).map((p) => p.key)), new Set(A.defRows.map((r) => r.pad)), tag + " 不良外框＝defRows");
+      const p0 = d.map.points[0];
+      const vals = A.rows.filter((r) => r.pad === p0.key).map((r) => r[metric]);
+      assert.ok(Math.abs(p0.v - vals.reduce((s, v) => s + v, 0) / vals.length) < 1e-9, tag + " 全部板＝各板平均");
+      assert.equal(d.rawTotal, A.rows.length);
+      assert.equal(d.raw.length, Math.min(RAW_LIMIT, A.rows.length));
+
+      const b = A.boards[2];
+      const key = A.rows.find((r) => r.board === b).pad;
+      const d2 = buildDetail(A, st, b, key);
+      const row = A.rows.find((r) => r.board === b && r.pad === key);
+      assert.equal(d2.board, b);
+      assert.equal(d2.pad.key, key);
+      for (const v of d2.pad.values) assert.ok(Object.is(v.v, row[v.key]) || Math.abs(v.v - row[v.key]) < 1e-9, `${tag} ${key}@${b} ${v.key}`);
+      assert.deepEqual(d2.pad.defects, core.clsOf(st)(row).map((c) => core.DEFECTS[c]));
+      assert.equal(d2.pad.trend.length, A.rows.filter((r) => r.pad === key).length, tag + " 跨板走勢每片板一點");
+      assert.equal(d2.rawTotal, d2.pad.trend.length, tag + " 原始資料＝該焊墊各板");
+      assert.deepEqual(new Set(d2.map.points.filter((p) => p.bad).map((p) => p.key)), new Set(A.defRows.filter((r) => r.board === b).map((r) => r.pad)), tag + " 選板時只看該板不良");
+    }
+  }
+});
+
+test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 細節，範圍、項目、管制圖、板、焊墊切換後數字跟著變", async () => {
   const html = await renderNextHtml({ minify: false });
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
   const { document, window } = dom.window;
@@ -149,6 +183,28 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目，範�
     await until(() => /X 偏移/.test(document.querySelector(".l2 .card h2").textContent), "換成 X 偏移");
     const Ax = core.analyze({ ...st, metric: "offx" });
     assert.ok(document.querySelector("[data-testid=cap-cpk]").textContent.startsWith(fmt2(Ax.cap.cpk)));
+
+    // 管制圖點一個點：開到第 3 層並選那片板
+    const pt = document.querySelectorAll("[data-testid=ctl-main] circle")[3];
+    const ptBoard = pt.getAttribute("data-lab");
+    pt.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    await until(() => document.querySelector("#h-l3"), "第 3 層");
+    assert.equal(document.querySelector("select[aria-label=選擇板]").value, ptBoard, "點的板成為所選的板");
+    assert.equal(document.querySelector(".l3 .tab.on").textContent, "X 偏移", "項目沿用第 2 層");
+    assert.ok(document.querySelector("[data-testid=boards] tr.sel"), "逐板統計標出所選的板");
+    const map = document.querySelector("[data-testid=bmap]");
+    const Ab = core.analyze({ ...st, metric: "offx" });
+    assert.equal(Number(map.dataset.points), new Set(Ab.rows.map((r) => r.pad)).size);
+    assert.equal(Number(map.dataset.bad), new Set(Ab.defRows.filter((r) => r.board === ptBoard).map((r) => r.pad)).size, "位置圖不良數＝該板 defRows");
+    // 點位置圖上一個焊墊：右側顯示它在這片板的 6 項數值
+    const spot = map.querySelector(".spot");
+    const key = spot.getAttribute("data-key");
+    spot.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    await until(() => document.querySelector("[data-testid=pad] h2").textContent.includes(key), "單一焊墊");
+    const row = Ab.rows.find((r) => r.board === ptBoard && r.pad === key);
+    const shown = document.querySelector("[data-testid=pad] tr[data-metric=offx] td").textContent;
+    assert.ok(shown.startsWith(row.offx.toLocaleString("zh-Hant", { minimumFractionDigits: 1, maximumFractionDigits: 1 })), "焊墊數值＝量測列");
+    assert.match(document.querySelector("[data-testid=raw-count]").textContent, /^25 筆$/, "原始資料改成該焊墊在各板");
     btn("1 大方向").click();
     const narrowed = await until(() => { const h = document.querySelector("[data-testid=headline]"); return h && h.textContent !== full ? h.textContent : null; }, "範圍縮小後主數字改變");
     assert.match(document.querySelector(".scope .now").textContent, /目前範圍：(?!全部元件群組)/);

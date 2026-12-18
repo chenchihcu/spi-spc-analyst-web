@@ -6,6 +6,7 @@ import { DEF_SPECS, S, analyze, detectIssues, parseCSV, sampleData } from "../co
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
+import { buildDetail } from "../app/detail.mts";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];
@@ -70,6 +71,12 @@ export function computeView(run, scope) {
 export function computeItem(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
   return buildItem(analyze(S), S, pick.chart);
+}
+
+/** 第 3 層：板面位置圖、逐板統計、單一焊墊與原始資料。pick：{ metric, board, pad } */
+export function computeDetail(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  return buildDetail(analyze(S), S, pick.board || null, pick.pad || null);
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */

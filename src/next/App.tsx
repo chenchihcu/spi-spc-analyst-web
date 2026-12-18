@@ -1,5 +1,5 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」「1 大方向」「2 項目」三頁。
-   畫面只讀資料接口（engine）算好的結果，不自己算統計。3、4 層與比較報告在之後的 PR 搬進來。 */
+/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」「1 大方向」「2 項目」「3 細節」四頁。
+   畫面只讀資料接口（engine）算好的結果，不自己算統計。第 4 層與比較報告在之後的 PR 搬進來。 */
 import { useMemo, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceLine } from "../app/trace.mts";
@@ -8,7 +8,8 @@ import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
 import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
-import { compsOf, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import type { DetailView, MapPoint } from "../app/detail.mts";
+import { compsOf, computeDetail, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { Run, Scope, View } from "./engine.mjs";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
@@ -38,6 +39,8 @@ export function App() {
   const [metric, setMetric] = useState("volume");
   const [chart, setChart] = useState<ChartKind>("xbars");
   const [pad, setPad] = useState<string | null>(null);
+  const [board, setBoard] = useState<string | null>(null);
+  const [spot, setSpot] = useState<string | null>(null);
 
   const run = runs.find((r) => r.id === runId) ?? null;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
@@ -47,6 +50,10 @@ export function App() {
     () => (run && started && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
     [run, started, layer, scope, metric, chart, pad],
   );
+  const detail = useMemo<DetailView | null>(
+    () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
+    [run, started, layer, scope, metric, board, spot],
+  );
 
   function loadRuns(list: Run[], sample: boolean) {
     setRuns(list);
@@ -55,6 +62,8 @@ export function App() {
     setMetric("volume");
     setChart("xbars");
     setPad(null);
+    setBoard(null);
+    setSpot(null);
     setStarted(false);
     setLoadError("");
     setTrace(sample ? { ...EMPTY_TRACE, stencil: "120" } : EMPTY_TRACE);
@@ -135,6 +144,8 @@ export function App() {
                             onClick={() => {
                               setRunId(r.id);
                               setScope({ group: "ALL", comp: null, from: 1, to: 0 });
+                              setBoard(null);
+                              setSpot(null);
                             }}
                           >
                             {r.id === runId ? "▾ " : "▸ "}
@@ -205,9 +216,16 @@ export function App() {
                   setChart={setChart}
                   setPad={setPad}
                   onGroup={(g) => setScope({ ...scope, group: g, comp: null })}
+                  onBoard={(b) => {
+                    setBoard(b);
+                    go("l3");
+                  }}
                 />
               )}
-              {layer !== "l1" && layer !== "l2" && <LaterPage layer={layer} />}
+              {layer === "l3" && detail && (
+                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} />
+              )}
+              {layer !== "l1" && layer !== "l2" && layer !== "l3" && <LaterPage layer={layer} />}
             </>
           )}
         </main>
@@ -556,14 +574,13 @@ function Pareto(props: { overview: Overview }) {
   );
 }
 
-const LATER: Record<Exclude<Layer, "load" | "l1" | "l2">, { title: string; q: string; items: string[]; from: string }> = {
-  l3: { title: "3 細節", q: "哪片板、哪個位置？", items: ["板面位置圖", "單片板、單一焊墊 6 項數值", "3D 錫膏模擬", "原始資料表"], from: "現行的「製程跡象」「3D 錫膏模擬」" },
+const LATER: Record<Exclude<Layer, "load" | "l1" | "l2" | "l3">, { title: string; q: string; items: string[]; from: string }> = {
   l4: { title: "4 相互關係", q: "失效模式和哪些因素有關？", items: ["量測項目相關矩陣", "依工單、時間、群組、板面區域分層比較", "變異數分解、雙因子交互作用", "交叉驗證"], from: "現行的「製程跡象」「管制圖 › 多變量」「問題偵測 › 交叉驗證」" },
   report: { title: "比較與報告", q: "改善前後比較、報告與匯出", items: ["回合比較", "AI 診斷（標成推論）", "報告與匯出（帶追溯資訊與分析範圍）"], from: "現行的「比較與行動」「AI 診斷」「分析報告」" },
 };
 
 function LaterPage(props: { layer: Layer }) {
-  if (props.layer === "load" || props.layer === "l1" || props.layer === "l2") return null;
+  if (props.layer === "load" || props.layer === "l1" || props.layer === "l2" || props.layer === "l3") return null;
   const L = LATER[props.layer];
   return (
     <section className="page later" aria-labelledby="h-later">
@@ -593,6 +610,7 @@ function ItemPage(props: {
   setChart: (c: ChartKind) => void;
   setPad: (p: string | null) => void;
   onGroup: (g: string) => void;
+  onBoard: (b: string) => void;
 }) {
   const { item } = props;
   const flagged = item.main.pts.filter((p) => p.flagged).length;
@@ -639,7 +657,7 @@ function ItemPage(props: {
         </div>
         {item.rejected && <p className="note">無法判定：{item.reason}</p>}
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
-        <ChartSvg panel={item.main} testid="ctl-main" />
+        <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} />
         {item.second && (
           <>
             <h3 className="sub">{item.second.title}</h3>
@@ -690,7 +708,7 @@ function boardList(b: string[]) {
 }
 
 /** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），判異點標紅 */
-function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean }) {
+function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void }) {
   const { panel } = props;
   const W = 680, H = props.small ? 130 : 210, L = 56, R = 12, T = 10, B = 24;
   const pts = panel.pts;
@@ -728,7 +746,15 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean })
       <path className="val" d={path((p) => p.v)} />
       {pts.map((p, i) =>
         Number.isFinite(p.v) ? (
-          <circle key={i} className={p.flagged ? "flag" : undefined} cx={x(i)} cy={y(p.v)} r={p.flagged ? 4.5 : 2.6}>
+          <circle
+            key={i}
+            className={(p.flagged ? "flag" : "") + (props.onPoint ? " hit" : "")}
+            cx={x(i)}
+            cy={y(p.v)}
+            r={p.flagged ? 4.5 : 2.6}
+            data-lab={p.lab}
+            onClick={props.onPoint ? () => props.onPoint && props.onPoint(p.lab) : undefined}
+          >
             <title>{`${p.lab}：${fmt(p.v)} ${panel.unit}`}</title>
           </circle>
         ) : null,
@@ -954,6 +980,259 @@ function GroupPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
         ))}
       </ul>
       <p className="legend">點為平均，橫線為 ±1σ，單位 {item.unit}</p>
+    </div>
+  );
+}
+
+/* ── 第 3 層「細節」 ─────────────────────────────────────────── */
+
+function DetailPage(props: {
+  detail: DetailView;
+  metrics: MetricSummary[];
+  setMetric: (m: string) => void;
+  setBoard: (b: string | null) => void;
+  setSpot: (k: string | null) => void;
+}) {
+  const { detail: d } = props;
+  return (
+    <section className="page l3" aria-labelledby="h-l3">
+      <h1 id="h-l3" className="sr">
+        3 細節
+      </h1>
+      <div className="tabs" role="tablist" aria-label="量測項目">
+        {props.metrics.map((m) => (
+          <button key={m.key} type="button" role="tab" aria-selected={d.metric === m.key} className={"tab" + (d.metric === m.key ? " on" : "")} onClick={() => props.setMetric(m.key)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="charts">
+        <label>
+          板
+          <select value={d.board ?? ""} onChange={(e) => props.setBoard(e.target.value || null)} aria-label="選擇板">
+            <option value="">全部板（各板平均）</option>
+            {d.boards.map((b) => (
+              <option key={b.board} value={b.board}>
+                {b.board}
+              </option>
+            ))}
+          </select>
+        </label>
+        {d.pad && (
+          <button type="button" className="btn ghost" onClick={() => props.setSpot(null)}>
+            取消選取 {d.pad.key}
+          </button>
+        )}
+      </div>
+
+      <div className="two wide-first">
+        <BoardMap detail={d} onSpot={props.setSpot} />
+        <PadCard detail={d} />
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>逐板統計（{d.label}）</h2>
+        </div>
+        <div className="scroll">
+          <table aria-label="逐板統計" data-testid="boards">
+            <thead>
+              <tr>
+                <th>板</th>
+                <th className="num">筆數</th>
+                <th className="num">平均</th>
+                <th className="num">σ</th>
+                <th className="num">不良焊墊</th>
+                <th className="num">不良率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.boards.map((b) => (
+                <tr key={b.board} className={d.board === b.board ? "sel" : undefined}>
+                  <th scope="row">
+                    <button type="button" className="link" onClick={() => props.setBoard(d.board === b.board ? null : b.board)}>
+                      {b.board}
+                    </button>
+                  </th>
+                  <td className="num">{fmtInt(b.n)}</td>
+                  <td className="num">{fmt(b.mean, 1)}</td>
+                  <td className="num">{fmt(b.sd, 1)}</td>
+                  <td className="num">{fmtInt(b.defects)}</td>
+                  <td className="num">{Number.isFinite(b.p) ? `${fmt(b.p * 100, 1)} %` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <RawTable detail={d} onSpot={props.setSpot} />
+      <p className="mute small">3D 錫膏模擬在之後的 PR 搬進來。</p>
+    </section>
+  );
+}
+
+function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
+  const { detail: d } = props;
+  const { points, box, level } = d.map;
+  const title = d.board ? `板面位置圖（${d.board}）` : "板面位置圖（各板平均）";
+  if (level === "none" || !points.length) {
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>{title}</h2>
+        </div>
+        <p className="mute" data-testid="map-none">
+          不適用（缺座標）— 無法做空間分析
+        </p>
+      </div>
+    );
+  }
+  const W = 680, P = 14;
+  const bw = Math.max(box[2] - box[0], 1), bh = Math.max(box[3] - box[1], 1);
+  const H = Math.round(Math.min(460, Math.max(220, (W * bh) / bw)));
+  const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
+  const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
+  const X = (x: number) => ox + (x - box[0]) * k;
+  const Y = (y: number) => oy + (box[3] - y) * k;
+  const fill = (p: MapPoint) => (p.t < 0 ? `color-mix(in srgb, var(--lo) ${Math.round(-p.t * 100)}%, var(--panel))` : `color-mix(in srgb, var(--hi) ${Math.round(p.t * 100)}%, var(--panel))`);
+  const sel = d.pad ? d.pad.key : null;
+  const nBad = points.filter((p) => p.bad).length;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>{title}</h2>
+        <span className="mute small">
+          {points.length} 個{level === "comp" ? "元件（元件中心座標）" : "焊墊"}，{nBad} 個有不良
+        </span>
+      </div>
+      <svg className="bmap" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="bmap" data-points={points.length} data-bad={nBad} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`}>
+        <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
+        {points.map((p) => {
+          const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
+          const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "");
+          const tip = `${p.key}（${p.group}）：${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`;
+          return p.round ? (
+            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} onClick={() => props.onSpot(p.key)}>
+              <title>{tip}</title>
+            </circle>
+          ) : (
+            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} onClick={() => props.onSpot(p.key)}>
+              <title>{tip}</title>
+            </rect>
+          );
+        })}
+      </svg>
+      <p className="legend">
+        <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（高）{" "}
+        <span className="sw badline" /> 有不良 · 單位 {d.unit}
+      </p>
+    </div>
+  );
+}
+
+function PadCard(props: { detail: DetailView }) {
+  const p = props.detail.pad;
+  const d = props.detail;
+  return (
+    <div className="card" data-testid="pad">
+      <div className="card-head">
+        <h2>{p ? `${p.level === "comp" ? "元件" : "焊墊"} ${p.key}` : "單一焊墊"}</h2>
+        {p && (
+          <span className="mute small">
+            {p.group}
+            {p.comp && p.level === "pad" ? ` · ${p.comp}` : ""} · {d.board ? d.board : "各板平均"}
+          </span>
+        )}
+      </div>
+      {!p && <p className="mute">點位置圖上的焊墊，或原始資料表的焊墊名稱</p>}
+      {p && (
+        <>
+          <table className="kv" aria-label="6 項數值">
+            <tbody>
+              {p.values.map((v) => (
+                <tr key={v.key} data-metric={v.key} className={v.out ? "out" : undefined}>
+                  <th>{v.label}</th>
+                  <td className="num">
+                    {fmt(v.v, 1)} <span className="mute small">{v.unit}</span>
+                  </td>
+                  <td className="mute small">{specOf(v.spec)}</td>
+                  <td>{v.out ? <span className="badge">超規</span> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="small">不良：{p.defects.length ? p.defects.join("、") : "無"}</p>
+          <div className="trend">
+            <span className="mute small">
+              {d.label}在各板的值（{p.trend.length} 片）
+            </span>
+            <Spark values={p.trend.map((t) => t.v)} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function specOf(s: { lsl?: number | null; usl?: number | null } | null) {
+  if (!s) return "—";
+  const lo = typeof s.lsl === "number" ? s.lsl : null, hi = typeof s.usl === "number" ? s.usl : null;
+  if (lo != null && hi != null) return `${lo}–${hi}`;
+  if (lo != null) return `≥ ${lo}`;
+  if (hi != null) return `≤ ${hi}`;
+  return "—";
+}
+
+function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
+  const { detail: d } = props;
+  const what = d.pad ? `${d.pad.key} 在各板` : d.board ? d.board : "範圍內全部";
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>原始資料（{what}）</h2>
+        <span className="mute small" data-testid="raw-count">
+          {d.rawTotal > d.raw.length ? `顯示前 ${d.raw.length} 筆，共 ${d.rawTotal.toLocaleString("zh-Hant")} 筆` : `${d.rawTotal.toLocaleString("zh-Hant")} 筆`}
+        </span>
+      </div>
+      <div className="scroll">
+        <table className="raw" aria-label="原始資料">
+          <thead>
+            <tr>
+              <th>板</th>
+              <th>焊墊</th>
+              <th>元件</th>
+              <th>群組</th>
+              {d.rawCols.map((c) => (
+                <th key={c.key} className="num">
+                  {c.label}
+                </th>
+              ))}
+              <th>不良</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.raw.map((r, i) => (
+              <tr key={i}>
+                <td>{r.board}</td>
+                <td>
+                  <button type="button" className="link" onClick={() => props.onSpot(d.map.level === "comp" ? r.comp || r.pad : r.pad)}>
+                    {r.pad}
+                  </button>
+                </td>
+                <td>{r.comp}</td>
+                <td>{r.group}</td>
+                {r.vals.map((v, j) => (
+                  <td key={j} className="num">
+                    {fmt(v, 1)}
+                  </td>
+                ))}
+                <td className={r.defects.length ? "bad" : undefined}>{r.defects.join("、")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
