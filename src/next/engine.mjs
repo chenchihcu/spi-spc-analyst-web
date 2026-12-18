@@ -5,6 +5,7 @@
 import { DEF_SPECS, S, analyze, detectIssues, parseCSV, sampleData } from "../core/core.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { buildOverview } from "../app/overview.mts";
+import { buildItem } from "../app/item.mts";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];
@@ -37,8 +38,8 @@ export function runFacts(run) {
 
 const DETECT = new WeakMap();
 
-/** 依回合與範圍算出第 1 層要的全部數字。scope：{ group, comp, from, to }（板序為 1 起算、含頭尾） */
-export function computeView(run, scope) {
+/** 依回合與範圍設定現行版的共用狀態 S，回傳範圍內的量測列與板序 */
+function setScope(run, scope, extra) {
   const allBoards = runFacts(run).boards;
   const from = Math.max(1, scope.from || 1), to = Math.min(allBoards.length, scope.to || allBoards.length);
   const keep = new Set(allBoards.slice(from - 1, to));
@@ -49,14 +50,26 @@ export function computeView(run, scope) {
     rows = cache.get(key) || run.rows.filter((r) => keep.has(r.board));
     cache.set(key, rows);
   }
-  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", heightUnit: "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: "sample", partSpec: null, specsG: null, pendingVerify: false, source: run.name });
+  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: "sample", partSpec: null, specsG: null, pendingVerify: false, source: run.name }, extra);
+  return { rows, from, to, total: allBoards.length };
+}
+
+/** 依回合與範圍算出第 1 層要的全部數字。scope：{ group, comp, from, to }（板序為 1 起算、含頭尾） */
+export function computeView(run, scope) {
+  const { rows, from, to, total } = setScope(run, scope, {});
   S.A = analyze(S);
   let F = DETECT.get(rows);
   if (!F) { F = detectIssues(S); F.rowsRef = rows; DETECT.set(rows, F); }
   S.F = F;
   const result = currentAnalysisResult();
   const overview = buildOverview(S);
-  return { result, overview, boardRange: [from, to], boardsTotal: allBoards.length };
+  return { result, overview, boardRange: [from, to], boardsTotal: total };
+}
+
+/** 第 2 層：單一量測項目在範圍內的管制圖、判異、能力、分佈與群組比較。pick：{ metric, chart, pad } */
+export function computeItem(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
+  return buildItem(analyze(S), S, pick.chart);
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */

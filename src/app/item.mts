@@ -1,0 +1,221 @@
+/* 應用層：第 2 層「項目」用的資料。
+   一個量測項目在目前範圍內的管制圖（含判異點）、判異規則、製程能力、分佈與常態檢定、各元件群組比較。
+   統計數字全部取自統計核心 analyze() 的同一份輸出，這裡只挑欄位、換成畫面要的形狀；
+   唯一自己算的是直方圖分箱與常態曲線的畫圖座標，它們只用來畫圖，不進任何判定。 */
+import type { Analysis, Capability, GroupCap, GroupStat } from "../core/analyze.mjs";
+import { METRICS, metricUnit } from "../domain/state.mjs";
+import type { AnalysisState, Spec } from "../domain/state.mjs";
+
+/** 第 2 層提供的管制圖（與現行版同名同算法；X̄-R、U′、G 之後再搬） */
+export const CHART_KINDS = [
+  { key: "xbars", label: "X̄-S（每板平均）" },
+  { key: "imr", label: "I-MR（單一焊墊）" },
+  { key: "ewma", label: "EWMA" },
+  { key: "cusum", label: "CUSUM" },
+  { key: "p", label: "P′（每板不良率）" },
+] as const;
+export type ChartKind = (typeof CHART_KINDS)[number]["key"];
+export const isChartKind = (k: string): k is ChartKind => CHART_KINDS.some((c) => c.key === k);
+
+export interface ChartPoint {
+  lab: string;
+  v: number;
+  /** 第二條線（只有 CUSUM 的 C−） */
+  v2?: number;
+  ucl: number;
+  lcl: number;
+  /** 每點各自的中心線（只有 S 圖：依每板自由度調整） */
+  cl?: number;
+  /** 判異點（依所選管制圖適用的規則） */
+  flagged: boolean;
+}
+export interface ChartPanel { title: string; cl: number; unit: string; pts: ChartPoint[]; names?: [string, string] }
+
+export interface RuleHit { id: number; name: string; hint: string; boards: string[]; level: "ng" | "warn" }
+
+export interface CapView {
+  cp: number;
+  cpk: number;
+  ci: [number, number];
+  pp: number;
+  ppk: number;
+  ppmObs: number;
+  ppmExp: number;
+  n: number;
+  boards: number;
+  /** 混合多個元件群組時，上面的數字取自哪個群組（最差 Cpk） */
+  worst: string | null;
+  reason: string | null;
+  groups: GroupCap[];
+}
+
+export interface DistView {
+  n: number;
+  mean: number;
+  sd: number;
+  spec: Spec | null;
+  bins: { lo: number; hi: number; count: number }[];
+  /** 常態曲線，y 已換算成每箱預期個數 */
+  curve: { x: number; y: number }[];
+  adA: number;
+  adP: number;
+  swW: number;
+  swP: number;
+  skew: number;
+  kurt: number;
+}
+
+export interface ItemView {
+  metric: string;
+  label: string;
+  unit: string;
+  chart: ChartKind;
+  main: ChartPanel;
+  second: ChartPanel | null;
+  rejected: boolean;
+  reason: string;
+  warning: string;
+  rules: RuleHit[];
+  /** 這張圖適用幾條判異規則 */
+  rulesApplied: number;
+  /** 管制狀態一律依 X̄ 圖 8 條規則（與現行版相同）；null 表示無法判定 */
+  stable: boolean | null;
+  cap: CapView | null;
+  dist: DistView;
+  groups: GroupStat[];
+  eta2: number;
+  pads: string[];
+  pad: string | null;
+  unitMismatch: boolean;
+}
+
+const num = (v: unknown) => (typeof v === "number" ? v : NaN);
+
+function capView(cap: Capability | null): CapView | null {
+  if (!cap) return null;
+  const ci = cap.ci ?? [NaN, NaN];
+  return {
+    cp: num(cap.cp),
+    cpk: num(cap.cpk),
+    ci: [num(ci[0]), num(ci[1])],
+    pp: num(cap.pp),
+    ppk: num(cap.ppk),
+    ppmObs: num(cap.ppmObs),
+    ppmExp: num(cap.ppmExp),
+    n: num(cap.n),
+    boards: num(cap.nb),
+    worst: cap.mixed && cap.worst ? cap.worst : null,
+    reason: cap.reason ?? null,
+    groups: cap.groups ? [...cap.groups] : [],
+  };
+}
+
+function distView(A: Analysis): DistView {
+  const vals: number[] = [];
+  for (const r of A.rows) {
+    const v = r[A.m];
+    if (typeof v === "number" && Number.isFinite(v)) vals.push(v);
+  }
+  const n = vals.length;
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const k = n ? Math.min(30, Math.max(8, Math.ceil(Math.log2(n)) + 1)) : 0;
+  const w = n && hi > lo ? (hi - lo) / k : 1;
+  const bins = Array.from({ length: k }, (_, i) => ({ lo: lo + i * w, hi: lo + (i + 1) * w, count: 0 }));
+  for (const v of vals) {
+    const i = Math.min(k - 1, Math.floor((v - lo) / w));
+    const b = bins[i];
+    if (b) b.count++;
+  }
+  const mu = A.gMean, s = A.overallSd;
+  const curve: { x: number; y: number }[] = [];
+  if (n && s > 0) {
+    for (let i = 0; i <= 60; i++) {
+      const x = lo + ((hi - lo) * i) / 60;
+      curve.push({ x, y: ((n * w) / (s * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * ((x - mu) / s) ** 2) });
+    }
+  }
+  return {
+    n,
+    mean: mu,
+    sd: s,
+    spec: A.sp,
+    bins,
+    curve,
+    adA: num(A.ad?.A),
+    adP: num(A.ad?.p),
+    swW: num(A.sw?.W),
+    swP: num(A.sw?.p),
+    skew: num(A.sk?.skew),
+    kurt: num(A.sk?.kurt),
+  };
+}
+
+/** 依所選管制圖取出畫圖用的點位；flag 的序號對應 analyze() 的 series，與這裡的 pts 同序 */
+function panels(A: Analysis, chart: ChartKind, unit: string): { main: ChartPanel; second: ChartPanel | null; notes: { rejected?: boolean; reason?: string; subgroupWarning?: string } } {
+  const flag = A.nel ? A.nel.flag : new Set<number>();
+  const f = (i: number) => flag.has(i);
+  if (chart === "imr" && A.imr) {
+    const c = A.imr;
+    return {
+      main: { title: `I 圖（焊墊 ${c.pad} 個別值）`, cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: c.ucl, lcl: c.lcl, flagged: f(i) })) },
+      second: { title: "MR 圖（移動全距）", cl: c.mrbar, unit, pts: c.mr.map((p) => ({ lab: p.lab, v: p.v, ucl: c.mrucl, lcl: NaN, flagged: false })) },
+      notes: c,
+    };
+  }
+  if (chart === "ewma" && A.ewma) {
+    const c = A.ewma;
+    return { main: { title: "EWMA 圖（λ = 0.2，L = 3）", cl: A.gMean, unit, pts: c.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, flagged: f(i) })) }, second: null, notes: c };
+  }
+  if (chart === "cusum" && A.cusum) {
+    const c = A.cusum;
+    return {
+      main: { title: "CUSUM 圖（k = 0.5σ，h = 5σ）", cl: 0, unit: "σ", names: ["C+", "C−"], pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.cp, v2: p.cm, ucl: c.h, lcl: NaN, flagged: f(i) })) },
+      second: null,
+      notes: c,
+    };
+  }
+  if (chart === "p" && A.pc) {
+    const c = A.pc;
+    return { main: { title: "P′ 圖（每板不良率，Laney）", cl: c.cl * 100, unit: "%", pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v * 100, ucl: p.ucl * 100, lcl: p.lcl * 100, flagged: f(i) })) }, second: null, notes: {} };
+  }
+  const c = A.xs;
+  if (!c) return { main: { title: "X̄ 圖", cl: NaN, unit, pts: [] }, second: null, notes: {} };
+  return {
+    main: { title: "X̄ 圖（每板平均）", cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, flagged: f(i) })) },
+    second: { title: "S 圖（板內標準差）", cl: c.s.length && c.s[0] ? c.s[0].cl : NaN, unit, pts: c.s.map((p) => ({ lab: p.lab, v: p.v, cl: p.cl, ucl: p.ucl, lcl: p.lcl, flagged: false })) },
+    notes: c,
+  };
+}
+
+/** 把 analyze(st) 的輸出整理成第 2 層畫面。st 必須是產生 A 的同一份狀態（metric、chart、pad 相同）。 */
+export function buildItem(A: Analysis, st: AnalysisState, chart: ChartKind): ItemView {
+  const unit = metricUnit(A.m, st);
+  const info = METRICS[A.m];
+  const { main, second, notes } = panels(A, chart, unit);
+  const rules = A.nel ? A.nel.rules : [];
+  const labs = main.pts.map((p) => p.lab);
+  return {
+    metric: A.m,
+    label: info ? info.label : A.m,
+    unit,
+    chart,
+    main,
+    second,
+    rejected: Boolean(A.chartRejected),
+    reason: A.chartReason || "",
+    warning: notes.subgroupWarning || "",
+    rules: rules
+      .filter((r) => !r.na && r.idx.length > 0)
+      .map((r) => ({ id: r.id, name: r.name, hint: r.hint, boards: [...new Set(r.idx.map((i) => labs[i] ?? String(i)))], level: r.id === 7 ? "warn" : "ng" })),
+    rulesApplied: rules.filter((r) => !r.na).length,
+    stable: A.stable ?? null,
+    cap: capView(A.cap),
+    dist: distView(A),
+    groups: A.groups ? [...A.groups] : [],
+    eta2: num(A.eta2),
+    pads: A.pads ? [...A.pads] : [],
+    pad: A.imr ? A.imr.pad : null,
+    unitMismatch: Boolean(A.unitMismatch),
+  };
+}

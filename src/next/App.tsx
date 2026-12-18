@@ -1,12 +1,14 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」與「1 大方向」兩頁。
-   畫面只讀資料接口（engine）算好的結果，不自己算統計。2 到 4 層與比較報告在之後的 PR 搬進來。 */
+/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」「1 大方向」「2 項目」三頁。
+   畫面只讀資料接口（engine）算好的結果，不自己算統計。3、4 層與比較報告在之後的 PR 搬進來。 */
 import { useMemo, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceLine } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
-import { compsOf, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { CHART_KINDS, isChartKind } from "../app/item.mts";
+import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
+import { compsOf, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { Run, Scope, View } from "./engine.mjs";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
@@ -33,16 +35,26 @@ export function App() {
   const [layer, setLayer] = useState<Layer>("load");
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
   const [loadError, setLoadError] = useState("");
+  const [metric, setMetric] = useState("volume");
+  const [chart, setChart] = useState<ChartKind>("xbars");
+  const [pad, setPad] = useState<string | null>(null);
 
   const run = runs.find((r) => r.id === runId) ?? null;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
   const view = useMemo<View | null>(() => (run && started ? computeView(run, scope) : null), [run, started, scope]);
+  const item = useMemo<ItemView | null>(
+    () => (run && started && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
+    [run, started, layer, scope, metric, chart, pad],
+  );
 
   function loadRuns(list: Run[], sample: boolean) {
     setRuns(list);
     setRunId(list[0] ? list[0].id : null);
     setScope({ group: "ALL", comp: null, from: 1, to: 0 });
+    setMetric("volume");
+    setChart("xbars");
+    setPad(null);
     setStarted(false);
     setLoadError("");
     setTrace(sample ? { ...EMPTY_TRACE, stencil: "120" } : EMPTY_TRACE);
@@ -66,6 +78,11 @@ export function App() {
   function pickGroup(g: string, l: Layer = layer) {
     setScope((s) => ({ ...s, group: g, comp: null }));
     go(l);
+  }
+
+  function pickMetric(m: string) {
+    setMetric(m);
+    go("l2");
   }
 
   return (
@@ -169,8 +186,28 @@ export function App() {
           {layer !== "load" && run && view && (
             <>
               <ScopeBar run={run} scope={scope} setScope={setScope} view={view} />
-              {layer === "l1" && <OverviewPage view={view} onGroup={(g) => pickGroup(g, "l2")} onRelate={() => go("l4")} />}
-              {layer !== "l1" && <LaterPage layer={layer} />}
+              {layer === "l1" && (
+                <OverviewPage
+                  view={view}
+                  onGroup={(g, m) => {
+                    setMetric(m);
+                    pickGroup(g, "l2");
+                  }}
+                  onMetric={pickMetric}
+                  onRelate={() => go("l4")}
+                />
+              )}
+              {layer === "l2" && item && (
+                <ItemPage
+                  item={item}
+                  metrics={view.overview.metrics}
+                  setMetric={setMetric}
+                  setChart={setChart}
+                  setPad={setPad}
+                  onGroup={(g) => setScope({ ...scope, group: g, comp: null })}
+                />
+              )}
+              {layer !== "l1" && layer !== "l2" && <LaterPage layer={layer} />}
             </>
           )}
         </main>
@@ -314,7 +351,7 @@ function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void;
   );
 }
 
-function OverviewPage(props: { view: View; onGroup: (g: string) => void; onRelate: () => void }) {
+function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) => void; onMetric: (m: string) => void; onRelate: () => void }) {
   const { result, overview } = props.view;
   const verdict = result.verdict;
   return (
@@ -336,7 +373,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string) => void; onRelat
         </Tile>
       </div>
 
-      <MetricTable metrics={overview.metrics} />
+      <MetricTable metrics={overview.metrics} onMetric={props.onMetric} />
 
       <div className="two">
         <Heatmap overview={overview} onGroup={props.onGroup} />
@@ -363,7 +400,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string) => void; onRelat
           ))}
         </ul>
       </div>
-      <p className="mute small">熱圖每一格可以點：範圍換成該群組並開到「2 項目」。</p>
+      <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 項目」。</p>
     </section>
   );
 }
@@ -402,7 +439,7 @@ function specText(m: MetricSummary) {
   return "—";
 }
 
-function MetricTable(props: { metrics: MetricSummary[] }) {
+function MetricTable(props: { metrics: MetricSummary[]; onMetric: (m: string) => void }) {
   return (
     <div className="card">
       <div className="card-head">
@@ -426,7 +463,10 @@ function MetricTable(props: { metrics: MetricSummary[] }) {
             {props.metrics.map((m) => (
               <tr key={m.key} data-metric={m.key}>
                 <th scope="row">
-                  {m.label} <span className="mute small">{m.unit}</span>
+                  <button type="button" className="link" onClick={() => props.onMetric(m.key)}>
+                    {m.label}
+                  </button>{" "}
+                  <span className="mute small">{m.unit}</span>
                 </th>
                 <td>{specText(m)}</td>
                 <td className="num">{fmt(m.mean, 1)}</td>
@@ -448,7 +488,7 @@ function MetricTable(props: { metrics: MetricSummary[] }) {
   );
 }
 
-function Heatmap(props: { overview: Overview; onGroup: (g: string) => void }) {
+function Heatmap(props: { overview: Overview; onGroup: (g: string, metric: string) => void }) {
   const { overview } = props;
   return (
     <div className="card">
@@ -475,7 +515,7 @@ function Heatmap(props: { overview: Overview; onGroup: (g: string) => void }) {
                   <th scope="row">{m ? m.label : ""}</th>
                   {row.map((c) => (
                     <td key={c.group} className={"cell " + cpkBand(c.cpk)}>
-                      <button type="button" onClick={() => props.onGroup(c.group)} title={`${m ? m.label : ""} · ${c.group}：Cpk ${fmt(c.cpk)}，n=${c.n}`}>
+                      <button type="button" onClick={() => props.onGroup(c.group, c.metric)} title={`${m ? m.label : ""} · ${c.group}：Cpk ${fmt(c.cpk)}，n=${c.n}`}>
                         {fmt(c.cpk)}
                       </button>
                     </td>
@@ -516,15 +556,14 @@ function Pareto(props: { overview: Overview }) {
   );
 }
 
-const LATER: Record<Exclude<Layer, "load" | "l1">, { title: string; q: string; items: string[]; from: string }> = {
-  l2: { title: "2 項目", q: "哪個項目、哪個群組有問題？", items: ["管制圖（判異規則）", "製程能力 Cpk、Ppk", "分佈與常態檢定", "各元件群組比較"], from: "現行的「管制圖」「製程能力」" },
+const LATER: Record<Exclude<Layer, "load" | "l1" | "l2">, { title: string; q: string; items: string[]; from: string }> = {
   l3: { title: "3 細節", q: "哪片板、哪個位置？", items: ["板面位置圖", "單片板、單一焊墊 6 項數值", "3D 錫膏模擬", "原始資料表"], from: "現行的「製程跡象」「3D 錫膏模擬」" },
   l4: { title: "4 相互關係", q: "失效模式和哪些因素有關？", items: ["量測項目相關矩陣", "依工單、時間、群組、板面區域分層比較", "變異數分解、雙因子交互作用", "交叉驗證"], from: "現行的「製程跡象」「管制圖 › 多變量」「問題偵測 › 交叉驗證」" },
   report: { title: "比較與報告", q: "改善前後比較、報告與匯出", items: ["回合比較", "AI 診斷（標成推論）", "報告與匯出（帶追溯資訊與分析範圍）"], from: "現行的「比較與行動」「AI 診斷」「分析報告」" },
 };
 
 function LaterPage(props: { layer: Layer }) {
-  if (props.layer === "load" || props.layer === "l1") return null;
+  if (props.layer === "load" || props.layer === "l1" || props.layer === "l2") return null;
   const L = LATER[props.layer];
   return (
     <section className="page later" aria-labelledby="h-later">
@@ -542,5 +581,379 @@ function LaterPage(props: { layer: Layer }) {
         <p className="mute small">來自{L.from}</p>
       </div>
     </section>
+  );
+}
+
+/* ── 第 2 層「項目」 ─────────────────────────────────────────── */
+
+function ItemPage(props: {
+  item: ItemView;
+  metrics: MetricSummary[];
+  setMetric: (m: string) => void;
+  setChart: (c: ChartKind) => void;
+  setPad: (p: string | null) => void;
+  onGroup: (g: string) => void;
+}) {
+  const { item } = props;
+  const flagged = item.main.pts.filter((p) => p.flagged).length;
+  return (
+    <section className="page l2" aria-labelledby="h-l2">
+      <h1 id="h-l2" className="sr">
+        2 項目
+      </h1>
+      <div className="tabs" role="tablist" aria-label="量測項目">
+        {props.metrics.map((m) => (
+          <button key={m.key} type="button" role="tab" aria-selected={item.metric === m.key} className={"tab" + (item.metric === m.key ? " on" : "")} onClick={() => props.setMetric(m.key)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>
+            {item.chart === "p" ? item.main.title : `${item.main.title} · ${item.label}`}
+          </h2>
+          <span className="charts">
+            <label>
+              管制圖
+              <select value={item.chart} onChange={(e) => isChartKind(e.target.value) && props.setChart(e.target.value)}>
+                {CHART_KINDS.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {item.chart === "imr" && (
+              <label>
+                焊墊
+                <select value={item.pad ?? ""} onChange={(e) => props.setPad(e.target.value || null)}>
+                  {item.pads.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </span>
+        </div>
+        {item.rejected && <p className="note">無法判定：{item.reason}</p>}
+        {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
+        <ChartSvg panel={item.main} testid="ctl-main" />
+        {item.second && (
+          <>
+            <h3 className="sub">{item.second.title}</h3>
+            <ChartSvg panel={item.second} testid="ctl-second" small />
+          </>
+        )}
+        <p className="legend">
+          <span className="ln" /> 量測值 <span className="ln cl" /> 中心線 <span className="ln lim" /> 管制界限 <span className="pt" /> 判異點（{flagged} 點）
+        </p>
+      </div>
+
+      <div className="two">
+        <div className="card">
+          <div className="card-head">
+            <h2>判異規則</h2>
+            <span className="mute small">本圖適用 {item.rulesApplied} 條</span>
+          </div>
+          {item.rejected ? (
+            <p className="mute">無法判定：{item.reason}</p>
+          ) : item.rules.length === 0 ? (
+            <p data-testid="rules-none">{item.rulesApplied} 條判異規則都沒有觸發</p>
+          ) : (
+            <ul className="rules">
+              {item.rules.map((r) => (
+                <li key={r.id} data-rule={r.id}>
+                  <span className={"dot " + r.level} aria-label={r.level === "ng" ? "觸發" : "警示"} />
+                  <b>{r.name}</b>
+                  <span className="mute small">{boardList(r.boards)}</span>
+                  <span className="hint">{r.hint}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <CapPanel item={item} onGroup={props.onGroup} />
+      </div>
+
+      <div className="two">
+        <DistPanel item={item} />
+        <GroupPanel item={item} onGroup={props.onGroup} />
+      </div>
+    </section>
+  );
+}
+
+function boardList(b: string[]) {
+  return b.length > 10 ? `${b.slice(0, 10).join("、")} 等 ${b.length} 片` : b.join("、");
+}
+
+/** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），判異點標紅 */
+function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean }) {
+  const { panel } = props;
+  const W = 680, H = props.small ? 130 : 210, L = 56, R = 12, T = 10, B = 24;
+  const pts = panel.pts;
+  const ys: number[] = [panel.cl];
+  for (const p of pts) ys.push(p.v, p.ucl, p.lcl, p.v2 ?? NaN, p.cl ?? NaN);
+  const perCl = pts.some((p) => p.cl != null && Number.isFinite(p.cl));
+  const fin = ys.filter(Number.isFinite);
+  if (!pts.length || !fin.length) return <p className="mute">沒有可畫的點</p>;
+  let lo = Math.min(...fin), hi = Math.max(...fin);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.06;
+  lo -= pad; hi += pad;
+  const x = (i: number) => L + (pts.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (pts.length - 1));
+  const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const path = (get: (p: (typeof pts)[number]) => number | undefined) => {
+    let d = "", pen = false;
+    pts.forEach((p, i) => {
+      const v = get(p);
+      if (v == null || !Number.isFinite(v)) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  const last = pts[pts.length - 1];
+  const tick = (v: number | undefined, name: string) => (v != null && Number.isFinite(v) ? <text x={L - 6} y={y(v) + 4} textAnchor="end">{`${name} ${fmt(v)}`}</text> : null);
+  const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const nFlag = pts.filter((p) => p.flagged).length;
+  return (
+    <svg className="ctl" viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`}>
+      <path className="lim" d={path((p) => p.ucl)} />
+      <path className="lim" d={path((p) => p.lcl)} />
+      {perCl ? <path className="cl" d={path((p) => p.cl)} /> : Number.isFinite(panel.cl) && <line className="cl" x1={L} x2={W - R} y1={y(panel.cl)} y2={y(panel.cl)} />}
+      {panel.names && <path className="v2" d={path((p) => p.v2)} />}
+      <path className="val" d={path((p) => p.v)} />
+      {pts.map((p, i) =>
+        Number.isFinite(p.v) ? (
+          <circle key={i} className={p.flagged ? "flag" : undefined} cx={x(i)} cy={y(p.v)} r={p.flagged ? 4.5 : 2.6}>
+            <title>{`${p.lab}：${fmt(p.v)} ${panel.unit}`}</title>
+          </circle>
+        ) : null,
+      )}
+      <g className="ticks">
+        {tick(last ? last.ucl : NaN, "UCL")}
+        {tick(perCl && last ? last.cl : panel.cl, "CL")}
+        {tick(last ? last.lcl : NaN, "LCL")}
+      </g>
+      <g className="xl">
+        {xl.map((i) => {
+          const p = pts[i];
+          return p ? (
+            <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}>
+              {p.lab}
+            </text>
+          ) : null;
+        })}
+      </g>
+    </svg>
+  );
+}
+
+function CapPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
+  const c = props.item.cap;
+  const stable = props.item.stable;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>製程能力</h2>
+        {c && c.worst && <span className="mute small">取自最差群組 {c.worst}</span>}
+      </div>
+      {!c && <p className="mute">沒有規格，無法計算</p>}
+      {c && (
+        <>
+          <table className="kv" aria-label="製程能力">
+            <tbody>
+              <tr>
+                <th>Cpk</th>
+                <td className={"num cpk " + cpkBand(c.cpk)} data-testid="cap-cpk">
+                  {fmt(c.cpk)}
+                  {Number.isFinite(c.ci[0]) && <span className="mute small">（95% 信賴區間 {fmt(c.ci[0])}–{fmt(c.ci[1])}）</span>}
+                </td>
+              </tr>
+              <tr>
+                <th>Cp</th>
+                <td className="num">{fmt(c.cp)}</td>
+              </tr>
+              <tr>
+                <th>Ppk</th>
+                <td className="num" data-testid="cap-ppk">
+                  {fmt(c.ppk)}
+                </td>
+              </tr>
+              <tr>
+                <th>Pp</th>
+                <td className="num">{fmt(c.pp)}</td>
+              </tr>
+              <tr>
+                <th>實際超規 PPM</th>
+                <td className="num">{fmtInt(c.ppmObs)}</td>
+              </tr>
+              <tr>
+                <th>預估超規 PPM（常態）</th>
+                <td className="num">{fmtInt(c.ppmExp)}</td>
+              </tr>
+              <tr>
+                <th>樣本</th>
+                <td className="num">
+                  {fmtInt(c.n)} 筆焊墊{Number.isFinite(c.boards) ? `、${fmtInt(c.boards)} 片板` : ""}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          {c.reason && <p className="note">{c.reason}</p>}
+          <p className="small" data-testid="stable">
+            管制狀態：{stable == null ? "無法判定" : stable ? "穩定（X̄ 圖判異規則未觸發）" : "不穩定（X̄ 圖有判異點），能力數字僅供參考"}
+          </p>
+          {c.groups.length > 1 && (
+            <div className="scroll">
+              <table aria-label="各元件群組能力">
+                <thead>
+                  <tr>
+                    <th>元件群組</th>
+                    <th className="num">n</th>
+                    <th className="num">Cpk</th>
+                    <th className="num">Ppk</th>
+                    <th className="num">超規 PPM</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.groups.map((g) => (
+                    <tr key={g.g}>
+                      <th scope="row">
+                        <button type="button" className="link" onClick={() => props.onGroup(g.g)}>
+                          {g.g}
+                        </button>
+                      </th>
+                      <td className="num">{fmtInt(g.n)}</td>
+                      <td className={"num cpk " + cpkBand(g.cpk)}>{fmt(g.cpk)}</td>
+                      <td className="num">{fmt(g.ppk ?? NaN)}</td>
+                      <td className="num">{fmtInt(g.ppmObs ?? NaN)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      {props.item.unitMismatch && <p className="note">規格與量測值相差過大，可能單位不一致</p>}
+    </div>
+  );
+}
+
+function DistPanel(props: { item: ItemView }) {
+  const d = props.item.dist;
+  const W = 420, H = 180, L = 8, R = 8, T = 8, B = 22;
+  const bins = d.bins;
+  const first = bins[0], lastBin = bins[bins.length - 1];
+  const sp = d.spec;
+  const lsl = sp && typeof sp.lsl === "number" ? sp.lsl : NaN, usl = sp && typeof sp.usl === "number" ? sp.usl : NaN, tgt = sp && typeof sp.tgt === "number" ? sp.tgt : NaN;
+  let x0 = first ? first.lo : 0, x1 = lastBin ? lastBin.hi : 1;
+  const span = x1 - x0 || 1;
+  for (const v of [lsl, usl]) if (Number.isFinite(v) && v > x0 - span && v < x1 + span) { x0 = Math.min(x0, v); x1 = Math.max(x1, v); }
+  const ymax = Math.max(1, ...bins.map((b) => b.count), ...d.curve.map((c) => c.y));
+  const x = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - v / ymax) * (H - T - B);
+  const vline = (v: number, cls: string, name: string) =>
+    Number.isFinite(v) && v >= x0 && v <= x1 ? (
+      <g className={cls}>
+        <line x1={x(v)} x2={x(v)} y1={T} y2={H - B} />
+        <text x={x(v)} y={H - 6} textAnchor="middle">
+          {name}
+        </text>
+      </g>
+    ) : null;
+  const normalNote = Number.isFinite(d.adP) ? (d.adP < 0.05 ? "偏離常態（AD p < 0.05）" : "未偏離常態（AD p ≥ 0.05）") : "樣本不足，無法檢定";
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>分佈與常態檢定</h2>
+        <span className="mute small">{fmtInt(d.n)} 筆</span>
+      </div>
+      {bins.length === 0 ? (
+        <p className="mute">沒有資料</p>
+      ) : (
+        <svg className="hist" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+          {bins.map((b, i) => (
+            <rect key={i} x={x(b.lo) + 0.5} width={Math.max(0, x(b.hi) - x(b.lo) - 1)} y={y(b.count)} height={H - B - y(b.count)} />
+          ))}
+          {d.curve.length > 1 && <polyline className="curve" points={d.curve.map((c) => `${x(c.x).toFixed(1)},${y(c.y).toFixed(1)}`).join(" ")} />}
+          {vline(lsl, "spec", "LSL")}
+          {vline(usl, "spec", "USL")}
+          {vline(tgt, "tgt", "目標")}
+        </svg>
+      )}
+      <p className="small" data-testid="normal">
+        常態檢定：{normalNote}
+      </p>
+      <dl className="stats">
+        <dt>平均</dt>
+        <dd>{fmt(d.mean)}</dd>
+        <dt>σ</dt>
+        <dd>{fmt(d.sd)}</dd>
+        <dt>偏態</dt>
+        <dd>{fmt(d.skew)}</dd>
+        <dt>峰態</dt>
+        <dd>{fmt(d.kurt)}</dd>
+        <dt>AD A²</dt>
+        <dd>
+          {fmt(d.adA, 3)}（p {fmt(d.adP, 3)}）
+        </dd>
+        <dt>Shapiro-Wilk W</dt>
+        <dd>
+          {fmt(d.swW, 3)}（p {fmt(d.swP, 3)}）
+        </dd>
+      </dl>
+    </div>
+  );
+}
+
+function GroupPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
+  const { item } = props;
+  const g = item.groups;
+  if (g.length < 2) {
+    return (
+      <div className="card">
+        <div className="card-head">
+          <h2>各元件群組比較</h2>
+        </div>
+        <p className="mute">範圍內只有一個元件群組{g[0] ? `（${g[0].g}）` : ""}</p>
+      </div>
+    );
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (const r of g) { lo = Math.min(lo, r.mean - r.sd); hi = Math.max(hi, r.mean + r.sd); }
+  if (!(hi > lo)) { hi = lo + 1; }
+  const pos = (v: number) => `${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>各元件群組比較</h2>
+        <span className="mute small" data-testid="eta2">
+          群組間差異占總變異 {Number.isFinite(item.eta2) ? `${fmt(item.eta2 * 100, 1)} %` : "—"}（η²）
+        </span>
+      </div>
+      <ul className="gbars" aria-label="各元件群組平均與標準差">
+        {g.map((r) => (
+          <li key={r.g}>
+            <button type="button" className="link" onClick={() => props.onGroup(r.g)}>
+              {r.g}
+            </button>
+            <span className="track">
+              <span className="whisk" style={{ left: pos(r.mean - r.sd), width: `calc(${pos(r.mean + r.sd)} - ${pos(r.mean - r.sd)})` }} />
+              <span className="mdot" style={{ left: pos(r.mean) }} />
+            </span>
+            <span className="num small">
+              {fmt(r.mean, 1)} ± {fmt(r.sd, 1)}
+              <span className="mute">（n={fmtInt(r.n)}）</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="legend">點為平均，橫線為 ±1σ，單位 {item.unit}</p>
+    </div>
   );
 }
