@@ -1,6 +1,7 @@
 /* src/next/engine.mjs 的型別說明 */
 import type { AnalysisResult } from "../app/analysis-result.mts";
 import type { Overview } from "../app/overview.mts";
+import type { ChartKind, ItemView } from "../app/item.mts";
 import type { Row, Spec } from "../domain/state.mjs";
 
 export interface Run {
@@ -19,4 +20,6 @@ export function sampleRuns(): Run[];
 export function runFromCsv(name: string, text: string): Run;
 export function runFacts(run: Run): RunFacts;
 export function computeView(run: Run, scope: Scope): View;
+export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
+export function computeItem(run: Run, scope: Scope, pick: ItemPick): ItemView;
 export function compsOf(run: Run, group: string): string[];
