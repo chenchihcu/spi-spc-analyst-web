@@ -1,5 +1,6 @@
 /* render/issues.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { FACT, METRICS, S, anKey, analyzeBase, analyzeView, buildDiagnosticModel, buildFocusedProblems, buildStatsData, clsSig, compKeyOf, crossEvidenceKind, diagNumber, diagnosticMatch, diagnosticSource, f, fmKbDetailsHtml, fmKbHeadHtml, isAllGrp, issueCollapsedSummary, issueFactsEvidenceKind, issueInferenceEvidenceKind, layoutStatusText, passFailMatrix, realXY, scopeIsNarrow, scopeLabel, specReady } from "../core/core.mjs";
+import { FACT, METRICS, S, anKey, analyzeBase, analyzeView, buildDiagnosticModel, buildFocusedProblems, buildStatsData, clsSig, compKeyOf, crossEvidenceKind, diagNumber, diagnosticMatch, diagnosticSource, f, fmKbDetailsHtml, fmKbHeadHtml, isAllGrp, issueCollapsedSummary, issueFactsEvidenceKind, issueInferenceEvidenceKind, layoutStatusText, passFailMatrix, realXY, scopeIsNarrow, inScopeS, overallVerdict, scopeLabel, specReady } from "../core/core.mjs";
+import { buildAnalysisResult } from "../app/analysis-result.mts";
 import { renderAdv, renderBoardProfileXYUI, renderHotellingT2UI, renderOffsetBullseyeUI, renderOrientationUI, renderVarianceUI } from "./advanced.mjs";
 import { renderCap } from "./capability.mjs";
 import { renderCompare, renderDfm, renderLab } from "./compare-lab.mjs";
@@ -94,6 +95,14 @@ function scopedFindings(F=S.F){const sc=issueScope();if(!sc||!F)return F||[];
   const cases=(M.cases||[]).filter(c=>c.card_ids.some(id=>keep.has(id))).map(c=>({...c,card_ids:c.card_ids.filter(id=>keep.has(id)),evidence_card_ids:(c.evidence_card_ids||[]).filter(id=>keep.has(id))}));
   out.meta={...M,cases,verdict:scopeVerdict(out)};
   sc.sfF=F;sc.sfA=S.A;sc.sf=out;return out}
+/* 分析結果（各頁共用的主數字）：問題數、統計證據數、整體判定與不良 PPM 都從同一份結果取，
+   總覽、問題頁、報告、列印與 AI 不再各自計數。範圍內發現沿用 scopedFindings（範圍內元件＋全板層級）。 */
+let RESULT_CACHE={F:null,A:null,pv:null,v:null};
+function currentAnalysisResult(){const F=scopedFindings(),A=S.A,pv=Boolean(S.pendingVerify);
+  if(RESULT_CACHE.v&&RESULT_CACHE.F===F&&RESULT_CACHE.A===A&&RESULT_CACHE.pv===pv)return RESULT_CACHE.v;
+  const ready=Boolean(S.rows&&S.rows.length&&F&&!F.pending);
+  const v=buildAnalysisResult({findings:ready?F:[],verdict:ready&&A?overallVerdict(S,F):null,defectPads:A&&A.defRows?A.defRows.length:0,scopedPads:S.rows?S.rows.filter(r=>inScopeS(r)).length:0});
+  RESULT_CACHE={F,A,pv,v};return v}
 function issueBoardList(lv=S.issLv){const sc=issueScope();if(!sc)return[];return S.F.filter(x=>sc.board.has(x.id)&&(lv==="all"||x.lv===lv))}
 function issueList(lv=S.issLv){
   if (!S.rows.length || S.F.pending) return [];
@@ -490,13 +499,11 @@ function renderIssues(){const F0=S.F||[],sc=issueScope(),F=sc?F0.filter(x=>sc.ow
   }
   if($("#pmapDetails"))$("#pmapDetails").hidden=false;
   if(F.pending){$("#issHead").textContent=`正在偵測問題（${S.rows.length.toLocaleString()} 筆）…`;$("#issSub").textContent="資料量大，於背景計算中，完成後會自動顯示結果。";if($("#pmapSub"))$("#pmapSub").textContent="計算中…";filterEl.hidden=true;$("#pmap").innerHTML="";$("#issList").innerHTML='<p class="note">計算中…</p>';return}
-  $("#issHead").textContent=focusedAll.length
-    ?`${focusedAll.length} 個焦點問題：嚴重 ${c.ng}、警示 ${c.warn}、資訊 ${c.info}`
-    :"未偵測到統計上顯著的問題";
-  if(sc)$("#issHead").textContent=`${sc.label}：`+(focusedAll.length?$("#issHead").textContent:"未偵測到歸屬此範圍的問題");
+  const res=currentAnalysisResult();
+  $("#issHead").textContent=(sc?`${sc.label}：`:"")+res.headline;
   const hasMsa=F0.some(x=>x&&x.sig&&x.sig.t==="msa");
   const msaTxt=hasMsa?"量測系統變異偏大，以下判讀可信度降低。":"";
-  const baseSub=focusedAll.length?"":(sc?(sc.board.size?`全板問題 ${sc.board.size} 項列在清單下方。`:""):"十個面向皆在正常範圍。");
+  const baseSub=sc?(sc.board.size?`主數字含全板層級的統計證據 ${sc.board.size} 項，列在清單下方。`:""):(res.problemCount?"":"十個面向皆在正常範圍。");
   $("#issSub").textContent=[msaTxt,baseSub].filter(Boolean).join(" ");
   fmLine();
   renderPmap();
@@ -758,4 +765,4 @@ function renderIssuesPanel(){if(S.issuesSub==="cross"){renderCross();renderFM()}
 function renderControlPanel(){if(S.controlSub==="multi")renderHotellingT2UI();else if(S.controlSub==="acf")renderAcfUI();else renderControl()}
 function renderTabByName(k){const fn=({issues:renderIssuesPanel,overview:renderOverview,control:renderControlPanel,capability:renderCap,sim3d:render3D,deep:renderDeepPanel,improve:renderImprovePanel,ai:()=>{},report:renderReport,data:()=>{renderSpecTbl();renderZones();renderAperture();renderRuns()}})[k];if(fn)fn()} function renderTabInner(){if(S.duo&&S.duo.active){if(S.tab==="report"||S.duo.leftTab==="report"||S.duo.rightTab==="report"){renderTabByName("report");return}renderTabByName(S.duo.leftTab||S.tab);if(S.duo.rightTab&&S.duo.rightTab!==S.duo.leftTab)renderTabByName(S.duo.rightTab)}else renderTabByName(S.tab)}
 function __set_pmapCache(v){pmapCache=v;return v}
-export { DIAG, GATE_OPEN, GOLAB, IB_B, IB_C, IB_ROWS, ISS_OPEN, ISS_PAGE, ISS_PG, ISS_SCOPE, LVL, PM_RANK, SCROLL, __set_pmapCache, backDiagnostic, buildPartProblemIndex, diagPosition, diagTable, diagnosticAnalysis, diagnosticModel, diagnosticPage, drawDiagnosticBoxes, drawDiagnosticPosition, enterDiagnostic, evSvg, flashIssue, fmLine, gateOn, goto, isAgg, issToolsState, issueBoardList, issueBoards, issueList, issueScope, lvOn, nextFrame, openDiagnostic, partFindingIds, partMapKey, partMapLevel, partMapPut, partMapRecord, pmapCache, pmapEvidence, pmapSelect, pmapState, renderControlPanel, renderDeepPanel, renderDiagnostic, renderDiagnosticContent, renderFM, renderGate, renderImprovePanel, renderIssues, renderIssuesPanel, renderPmap, renderStats, renderTab, renderTabByName, renderTabInner, scopeVerdict, scopedFindings, selectDiagnostic, showCtx, showPanels, syncDiagnostic };
+export { DIAG, currentAnalysisResult, GATE_OPEN, GOLAB, IB_B, IB_C, IB_ROWS, ISS_OPEN, ISS_PAGE, ISS_PG, ISS_SCOPE, LVL, PM_RANK, SCROLL, __set_pmapCache, backDiagnostic, buildPartProblemIndex, diagPosition, diagTable, diagnosticAnalysis, diagnosticModel, diagnosticPage, drawDiagnosticBoxes, drawDiagnosticPosition, enterDiagnostic, evSvg, flashIssue, fmLine, gateOn, goto, isAgg, issToolsState, issueBoardList, issueBoards, issueList, issueScope, lvOn, nextFrame, openDiagnostic, partFindingIds, partMapKey, partMapLevel, partMapPut, partMapRecord, pmapCache, pmapEvidence, pmapSelect, pmapState, renderControlPanel, renderDeepPanel, renderDiagnostic, renderDiagnosticContent, renderFM, renderGate, renderImprovePanel, renderIssues, renderIssuesPanel, renderPmap, renderStats, renderTab, renderTabByName, renderTabInner, scopeVerdict, scopedFindings, selectDiagnostic, showCtx, showPanels, syncDiagnostic };

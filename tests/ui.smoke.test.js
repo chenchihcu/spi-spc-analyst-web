@@ -77,9 +77,12 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
       assert.equal(d.querySelectorAll(sel).length, n, `${chip.textContent} 點下去應顯示 ${n} 項（${sel}）`);
     }
   };
-  assert.match($("#issHead").textContent, /^\d+ 個焦點問題：嚴重 \d+、警示 \d+、資訊 \d+$/);
+  assert.match($("#issHead").textContent, /^\d+ 個焦點問題：嚴重 \d+、警示 \d+、資訊 \d+，依據 \d+ 項統計證據（其中嚴重 \d+）$/);
   const headN = $("#issHead").textContent.match(/\d+/g).map(Number);
   assert.equal(headN[1] + headN[2] + headN[3], headN[0], "嚴重度加總等於焦點問題總數");
+  const allF = w.SPI_MODULES.S.F;
+  assert.equal(headN[4], allF.length, "統計證據數等於全部發現卡數（未縮小範圍）");
+  assert.equal(headN[5], allF.filter((x) => x.lv === "ng").length, "其中嚴重等於嚴重發現卡數");
   chipCheck("#issList > .iss-focus");
   // flashIssue 跨嚴重度篩選跳轉時，應切回全部並同時展開證據折疊區與目標卡片
   const firstNg = w.SPI_MODULES.S.F.find((x) => x.lv === "ng");

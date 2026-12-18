@@ -1,6 +1,6 @@
 {
   "name": "spi-spc-analyst",
-  "version": "10.42.1",
+  "version": "10.43.0",
   "private": true,
   "description": "SPI·SPC 分析台：錫膏印刷檢測數據的問題偵測與試產分析",
   "imports": {
@@ -12,6 +12,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 tests/*.test.js tests/*.test.mjs",
     "test:slow": "node -e \"process.env.RUN_SLOW='1'; const { spawnSync } = require('child_process'); process.exit(spawnSync(process.execPath, ['--test', 'tests/verdict-sim.test.mjs'], { stdio: 'inherit', env: process.env }).status);\"",
+    "typecheck": "tsc -p tsconfig.json",
     "release-check": "node tools/release-check.js",
     "release-check:scans": "node tools/release-check.js --scans-only",
     "build:spa": "node tools/build-spa.mjs",
@@ -29,6 +30,7 @@
     "@playwright/test": "1.56.1",
     "fake-indexeddb": "6.2.4",
     "jsdom": "24.1.3",
+    "typescript": "5.9.3",
     "vite": "6.3.5",
     "wrangler": "4.151.0"
   },
@@ -37,6 +39,6 @@
     "saxes": "6.0.0"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   }
 }

@@ -2,7 +2,7 @@
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { DEFECTS, FACT, METRICS, S, advAnalyze, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, scopeLabel, specSrcText, stabilityText } from "../core/core.mjs";
 import { caCpScopeSpec } from "../render/capability.mjs";
-import { LVL, scopedFindings } from "../render/issues.mjs";
+import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { curRun, esc, toast } from "./data-import.mjs";
 import { $, $$ } from "./dom.mjs";
@@ -16,9 +16,7 @@ function mdLite(t){const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;","
 /* 報告與 AI 共用：能力細節、X̄ 管制狀態、失效模式交叉比對、多重比較揭露（巢狀層數與字串長度配合 /api/analyze 的限制） */
 function capInfo(A){const c=A.cap;if(!c)return null;const ci=x=>`${f(x.ci[0])}–${f(x.ci[1])}`;
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
-  const defTot=A.defRows?A.defRows.length:0;
-  const padTot=A.padTot||A.N||0;
-  const defPpm=padTot?Math.round((defTot/padTot)*1e6):0;
+  const defPpm=currentAnalysisResult().defectPpm??0;
   return{Cp:+f(c.cp),Cpk:+f(c.cpk),Cpk95信賴區間:ci(c),信賴區間有效板數:c.nb,Pp:+f(c.pp),Ppk:+f(c.ppk),...( !isFinite(c.cpk)&&c.reason?{Cpk無法估計原因:c.reason}:{}),預估PPM:+fmtPpm(c.ppmExp).replace(/,/g,""),...(c.mixed?{全部群組預估PPM:+fmtPpm(c.ppmExpAll).replace(/,/g,""),全部群組超規PPM:+fmtPpm(c.ppmObsAll).replace(/,/g,"")}:{}),不良PPM_全部判定項目:defPpm,[`超規PPM_${mShort}`]:+fmtPpm(c.ppmObs).replace(/,/g,""),
     製程穩定:A.stable,製程穩定狀態:stabilityText(A),能力計算方式:(c.mixed?`逐元件群組（組內 σ），以${isFinite(c.cpk)?"最差群組":"Ppk 最差可估群組"} ${c.worst} 代表`:"組內 σ"),規格窗:fmtSpecSpan({lsl:c.lsl!=null?c.lsl:A.sp.lsl,usl:c.usl!=null?c.usl:A.sp.usl},1),
     逐群組:c.mixed?c.groups.slice(0,15).map(g=>({群組:g.g,n:g.n,規格:fmtSpecSpan(g,0),Cpk:+f(g.cpk),Cpk95信賴區間:ci(g),Ppk:+f(g.ppk)})):undefined}}

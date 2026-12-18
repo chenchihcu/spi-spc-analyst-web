@@ -1,6 +1,6 @@
 /* ui/report-export.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specReady, specSrcText, stabilityText, toCSV, withScopeCsv, xbarSigTxt } from "../core/core.mjs";
-import { nextFrame, scopedFindings } from "../render/issues.mjs";
+import { currentAnalysisResult, nextFrame, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
 import { initAiPage } from "./ai.mjs";
@@ -12,14 +12,10 @@ import { APP, zoneCounts } from "./shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
 function reportMd(){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
-  const defTot=A.defRows?A.defRows.length:0;
-  const padTot=A.padTot||A.N||0;
-  const defPpm=padTot?Math.round((defTot/padTot)*1e6):0;
-  const vd=overallVerdict(S,scopedFindings());
+  const res=currentAnalysisResult();
+  const vd=res.verdict||overallVerdict(S,scopedFindings());
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
-  const cStat={ng:0,warn:0,info:0};
-  scopedFindings().forEach(x=>{if(cStat[x.lv]!=null)cStat[x.lv]++;else if(x.level==="嚴重")cStat.ng++;else if(x.level==="警示")cStat.warn++;else cStat.info++});
   const capT=repCapRows(A),worstGrp=capT.rows[0];
   const act5=scopedFindings().slice(0,5);
   const dfmData=scopedDfmTable(S);
@@ -40,7 +36,7 @@ ${runSrc(curRun())?`- 資料來源追溯：${srcLine(runSrc(curRun()))}\n- 原�
 ## 一、執行摘要
 
 - 整體判定：${vd.label}（${vd.level}）${vd.reasons&&vd.reasons.length?" · 原因："+vd.reasons.join("；"):""}
-- 嚴重異常：${cStat.ng} 項｜警示訊號：${cStat.warn} 項｜資訊項目：${cStat.info} 項｜${capSummaryMetric(A)}：${capSummaryValue(A,worstGrp)}
+- 問題：${res.headline}｜不良 PPM：${res.defectPpm==null?"—":fmtPpm(res.defectPpm)}｜${capSummaryMetric(A)}：${capSummaryValue(A,worstGrp)}
 
 ### 優先處理問題摘要（前 5 項）
 
@@ -73,7 +69,7 @@ ${A.stable===null?`- 製程穩定性：無法判定（${A.xs.reason||"X̄ 圖界
 | 板數 | ${A.boards.length} |
 | 平均 | ${f(A.gMean,2)} ${u} |
 | σ 組內 / 整體 | ${f(A.sigmaW,3)} / ${f(A.overallSd,3)} |
-${A.cap?`| 能力計算方式 | ${A.cap.mixed?`逐元件群組（組內 σ），以${isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"} ${A.cap.worst} 代表`:"組內 σ"}；製程穩定性${stabilityText(A)} |\n| Cp / Cpk | ${f(A.cap.cp)} / ${f(A.cap.cpk)}${!isFinite(A.cap.cpk)&&A.cap.reason?`（${A.cap.reason}）`:""} |\n| Cpk 95% 信賴區間（以 ${A.cap.nb} 片板計） | ${f(A.cap.ci[0])} – ${f(A.cap.ci[1])} |\n| Pp / Ppk | ${f(A.cap.pp)} / ${f(A.cap.ppk)} |\n| 預估 PPM / 超規 PPM（${mShort}${A.cap.mixed?`，${isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"} ${A.cap.worst}`:""}） | ${fmtPpm(A.cap.ppmExp)} / ${fmtPpm(A.cap.ppmObs)} |\n${A.cap.mixed?`| 預估 PPM / 超規 PPM（全部群組） | ${fmtPpm(A.cap.ppmExpAll)} / ${fmtPpm(A.cap.ppmObsAll)} |\n`:""}| 不良 PPM（全部判定項目） | ${fmtPpm(defPpm)} |\n`:""}| Anderson-Darling p | ${A.ad.p<.001?"<0.001":f(A.ad.p,3)} |
+${A.cap?`| 能力計算方式 | ${A.cap.mixed?`逐元件群組（組內 σ），以${isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"} ${A.cap.worst} 代表`:"組內 σ"}；製程穩定性${stabilityText(A)} |\n| Cp / Cpk | ${f(A.cap.cp)} / ${f(A.cap.cpk)}${!isFinite(A.cap.cpk)&&A.cap.reason?`（${A.cap.reason}）`:""} |\n| Cpk 95% 信賴區間（以 ${A.cap.nb} 片板計） | ${f(A.cap.ci[0])} – ${f(A.cap.ci[1])} |\n| Pp / Ppk | ${f(A.cap.pp)} / ${f(A.cap.ppk)} |\n| 預估 PPM / 超規 PPM（${mShort}${A.cap.mixed?`，${isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"} ${A.cap.worst}`:""}） | ${fmtPpm(A.cap.ppmExp)} / ${fmtPpm(A.cap.ppmObs)} |\n${A.cap.mixed?`| 預估 PPM / 超規 PPM（全部群組） | ${fmtPpm(A.cap.ppmExpAll)} / ${fmtPpm(A.cap.ppmObsAll)} |\n`:""}| 不良 PPM（全部判定項目） | ${res.defectPpm==null?"—":fmtPpm(res.defectPpm)} |\n`:""}| Anderson-Darling p | ${A.ad.p<.001?"<0.001":f(A.ad.p,3)} |
 ${A.sw&&A.sw.valid?`| Shapiro-Wilk W / p | ${f(A.sw.w,4)} / ${A.sw.p<.001?"<0.001":f(A.sw.p,3)} |\n`:""}| 不良焊墊（全部項目） | ${A.defRows.length} |
 
 ${A.cap&&A.cap.mixed?`

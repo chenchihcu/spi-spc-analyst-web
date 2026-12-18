@@ -140,6 +140,11 @@
       "name": "製程跡象進階圖表沒篩元件範圍",
       "from": "function deepScopeRows(){return S.A&&Array.isArray(S.A.rows)?S.A.rows:[]}",
       "to": "function deepScopeRows(){return S.rows||[]}"
+    },
+    {
+      "name": "主數字沒篩元件範圍",
+      "from": "function currentAnalysisResult(){const F=scopedFindings()",
+      "to": "function currentAnalysisResult(){const F=S.F"
     }
   ]
 }

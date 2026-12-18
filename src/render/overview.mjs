@@ -1,7 +1,7 @@
 /* render/overview.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { METRICS, PENDING_VERIFY_LABEL, S, f, fmtPpm, fmtSpecSpan, formatOverviewCpkKpi, inScopeS, issueMetricLabel, overallVerdict, overviewCpkSnapshotKey, stabilityCaveat, stabilityText } from "../core/core.mjs";
+import { METRICS, PENDING_VERIFY_LABEL, S, f, fmtPpm, fmtSpecSpan, formatOverviewCpkKpi, issueMetricLabel, overallVerdict, overviewCpkSnapshotKey, stabilityCaveat, stabilityText } from "../core/core.mjs";
 import { drawCtrl } from "./control-charts.mjs";
-import { GOLAB, goto, isAgg, scopedFindings } from "./issues.mjs";
+import { GOLAB, currentAnalysisResult, goto, isAgg, scopedFindings } from "./issues.mjs";
 import { drawPareto } from "./pareto-cross.mjs";
 import { setTab } from "../ui/comp-scope.mjs";
 import { esc } from "../ui/data-import.mjs";
@@ -20,11 +20,11 @@ function renderOverview(){
     $("#acts").innerHTML='<li style="grid-column:1/-1"><div class="note">匯入資料後將自動產生處置建議。</div><div class="row" style="justify-content:center;margin-top:12px"><button type="button" class="primary" data-goto-import>前往匯入</button><button type="button" data-load-sample>載入範例資料</button></div></li>';
     return;
   }
-  const A=S.A,u=METRICS[A.m].unit,xv=A.xv,ov=overallVerdict(S,scopedFindings());
+  const A=S.A,u=METRICS[A.m].unit,xv=A.xv,res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,scopedFindings());
   const msg={ok:["製程穩定且能力足夠","各項圖表與檢定結論一致，未見需立即處置的訊號。"],warn:["存在需要追蹤的訊號","部分圖表出現判異或能力不足，建議至「交叉驗證」查看哪些證據互相佐證。"],ng:["偵測到需要立即處置的異常","偵測到嚴重異常或製程能力不足，建議鎖定問題板號並啟動原因調查。"]}[ov.level]||["製程穩定且能力足夠","未見需立即處置的訊號。"];
   $("#verdict").className="verdict "+ov.level;$("#vTitle").textContent=msg[0]+"（整體判定："+ov.label+"）";
-  $("#vText").textContent=(ov.reasons&&ov.reasons.length?ov.reasons.join("；"):"未見需立即處置的訊號。")+(A.worst&&A.worst.defects?` 最差板 ${A.worst.board}，不良焊墊 ${A.worst.defects} 個。`:"");
-  const defTot=A.defRows.length,padTot=S.rows.filter(r=>inScopeS(r)).length;
+  $("#vText").textContent=res.headline+"。"+(ov.reasons&&ov.reasons.length?ov.reasons.join("；"):"未見需立即處置的訊號。")+(A.worst&&A.worst.defects?` 最差板 ${A.worst.board}，不良焊墊 ${A.worst.defects} 個。`:"");
+  const defTot=res.defectPads;
   const snapKey=overviewCpkSnapshotKey(S);
   const cpkLive=formatOverviewCpkKpi(A.cap,S.pendingVerify);
   if(!S.ovCapSnap||S.ovCapSnapKey!==snapKey){S.ovCapSnap=cpkLive;S.ovCapSnapKey=snapKey}
@@ -32,7 +32,7 @@ function renderOverview(){
   const cpkVal=S.pendingVerify?PENDING_VERIFY_LABEL:(A.cap&&isFinite(A.cap.cpk)?f(A.cap.cpk):cpkShow.value);
   const cpkSub=S.pendingVerify?(cpkShow.sub||"開孔覆蓋率未滿"):A.cap?((A.cap.reason?A.cap.reason+" · ":"")+stabilityCaveat(A)+(A.cap.mixed?`${isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"} ${A.cap.worst} · 規格 ${fmtSpecSpan(A.cap,0)} ${u}`:`規格 ${fmtSpecSpan(A.sp)} ${u}`)):"未設定規格";
   const capGroupLabel=A.cap&&A.cap.mixed?(isFinite(A.cap.cpk)?"最差群組":"Ppk 最差可估群組"):"最差群組";
-  const defPpm=S.pendingVerify?PENDING_VERIFY_LABEL:fmtPpm(Math.round(defTot/padTot*1e6));
+  const defPpm=S.pendingVerify?PENDING_VERIFY_LABEL:res.defectPpm==null?"—":fmtPpm(res.defectPpm);
   $("#kpis").innerHTML=kpi("平均 "+METRICS[A.m].short,f(A.gMean,1)+`<small style="font-size:var(--fs-heading)"> ${u}</small>`,`σ 整體 ${f(A.overallSd,2)} · 組內 ${f(A.sigmaW,2)}`)
     +kpi("Cpk"+(A.cap&&A.cap.mixed&&isFinite(A.cap.cpk)?"（最差群組）":""),cpkVal,cpkSub,S.pendingVerify?"warn":(A.cap?capCls(A.cap.cpk):""))
     +kpi("Ppk"+(A.cap&&A.cap.mixed?`（${capGroupLabel}）`:""),A.cap&&isFinite(A.cap.ppk)?f(A.cap.ppk):"—",A.cap?(stabilityCaveat(A)+"長期 σ") :"",A.cap?capCls(A.cap.ppk):"")

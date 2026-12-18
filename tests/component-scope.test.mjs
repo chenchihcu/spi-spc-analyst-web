@@ -220,12 +220,16 @@ test("選元件 → 提示列、分析、問題清單、報告、AI、匯出與�
   assert.ok(other.length > 0, "樣本資料中應有其他元件的發現（否則本測試無鑑別力）");
   const shown = new Set([...d.querySelectorAll("#issList .iss-card")].map((e) => +e.dataset.id));
   for (const x of other) assert.ok(!shown.has(x.id), `其他元件的發現 #${x.id} 不應出現`);
-  const own = S.F.filter((x) => sc.own.has(x.id));
-  const fg = H.buildFocusedProblems(own);
-  const sev = { ng: 0, warn: 0, info: 0 }; fg.forEach((g) => sev[g.lv]++);
-  assert.match($("#issHead").textContent, new RegExp(`^元件 U2（群組 U2 BGA）：${fg.length} 個焦點問題：嚴重 ${sev.ng}、警示 ${sev.warn}、資訊 ${sev.info}$`));
+  // 主數字：與報告、總覽同一份範圍內發現（範圍內元件＋全板層級）收斂成焦點問題
   const SF = H.scopedFindings();
   assert.ok(SF.every((x) => sc.own.has(x.id) || sc.board.has(x.id)));
+  const fg = H.buildFocusedProblems(SF);
+  const sev = { ng: 0, warn: 0, info: 0 }; fg.forEach((g) => sev[g.lv]++);
+  const evNg = SF.filter((x) => x.lv === "ng").length;
+  assert.match($("#issHead").textContent, new RegExp(`^元件 U2（群組 U2 BGA）：${fg.length} 個焦點問題：嚴重 ${sev.ng}、警示 ${sev.warn}、資訊 ${sev.info}，依據 ${SF.length} 項統計證據（其中嚴重 ${evNg}）$`));
+  // 清單上方的篩選鈕只數範圍內元件自己的焦點問題（全板層級另列在下方）
+  const ownFg = H.buildFocusedProblems(S.F.filter((x) => sc.own.has(x.id)));
+  assert.equal($('#issFilter [data-lv="all"]').textContent, `全部 ${ownFg.length}`, "篩選鈕的全部數＝範圍內元件的焦點問題數");
 
   // 報告、列印頁首、AI、匯出
   const repMdU2 = H.reportMd();
