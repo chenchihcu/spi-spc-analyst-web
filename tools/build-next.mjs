@@ -1,0 +1,45 @@
+// 新版面預覽：把 src/next/main.tsx（React＋TypeScript）打包成單一離線 HTML。
+// 用法：node tools/build-next.mjs                 → 寫入 .build/spi-spc-next.html
+//       node tools/build-next.mjs --out <path>    → 寫到指定位置
+// 預覽頁和正式首頁（spi-spc.html、dist/）分開，不影響正式站。
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import { aiProvidersMetaPlugin } from "./build-spa.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export async function renderNextHtml({ minify = true } = {}) {
+  const out = await build({
+    root,
+    configFile: false,
+    logLevel: "warn",
+    plugins: [aiProvidersMetaPlugin],
+    define: { "process.env.NODE_ENV": JSON.stringify(minify ? "production" : "development") },
+    esbuild: { jsx: "automatic", ...(minify ? { minifyIdentifiers: false, legalComments: "none" } : {}) },
+    build: {
+      write: false,
+      minify: minify ? "esbuild" : false,
+      target: "es2022",
+      lib: { entry: join(root, "src", "next", "main.tsx"), formats: ["iife"], name: "SPI_NEXT", fileName: "next" },
+    },
+  });
+  const res = Array.isArray(out) ? out[0] : out;
+  const chunk = res.output.find((o) => o.type === "chunk");
+  if (!chunk) throw new Error("Vite 沒有輸出腳本");
+  const tpl = await readFile(join(root, "src", "next", "index.html"), "utf8");
+  const marker = "/*@APP_SCRIPT@*/";
+  if (tpl.split(marker).length !== 2) throw new Error("src/next/index.html 的 @APP_SCRIPT 標記應恰好 1 個");
+  const code = chunk.code.replace(/<\/script/gi, "<\\/script");
+  return tpl.replace(marker, () => "\n" + code.trim() + "\n");
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const i = process.argv.indexOf("--out");
+  const target = i > 0 && process.argv[i + 1] ? resolve(process.argv[i + 1]) : join(root, ".build", "spi-spc-next.html");
+  const html = await renderNextHtml();
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, html);
+  console.log(`新版面預覽已建置：${target}（${Buffer.byteLength(html)} bytes）`);
+}
