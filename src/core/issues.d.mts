@@ -39,3 +39,6 @@ export interface FocusedProblem {
 }
 
 export function buildFocusedProblems(F: readonly Finding[] | null | undefined): FocusedProblem[];
+
+export interface Verdict { level: string; label: string; reasons?: string[]; [k: string]: unknown }
+export function detectIssues(st: import("../domain/state.mjs").AnalysisState): Finding[];
