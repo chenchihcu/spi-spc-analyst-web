@@ -4,7 +4,7 @@ import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg, ex
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins, renderCap } from "./capability.mjs";
 import { buildDoeInteractionChartCfg, exportCompareMd, exportDfmCsv, exportDfmMd } from "./compare-lab.mjs";
 import { renderControl } from "./control-charts.mjs";
-import { ISS_OPEN, ISS_PG, LVL, issToolsState, issueScope, renderIssues, renderTab, scopedFindings, showPanels } from "./issues.mjs";
+import { ISS_OPEN, ISS_PG, LVL, currentAnalysisResult, issToolsState, issueScope, renderIssues, renderTab, scopedFindings, showPanels } from "./issues.mjs";
 import { capCls, hasData, kpi } from "./overview.mjs";
 import { pdfFileName } from "./print.mjs";
 import { T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, selectPadForProfile, statusCol, stopPlay } from "./view3d.mjs";
@@ -444,13 +444,12 @@ function renderReport(){
     prev.innerHTML='<div style="text-align:center;padding:40px 20px;color:var(--muted)"><h3 style="margin-bottom:8px">尚未載入分析資料</h3><p>請從「記錄庫」匯入 SPI 量測檔，或開啟量測紀錄。</p>'+(S.rows&&S.rows.length?"":'<div class="row" style="justify-content:center;margin-top:12px"><button type="button" class="primary" data-goto-import>前往匯入</button><button type="button" data-load-sample>載入範例資料</button></div>')+'</div>';
     return;
   }
-  const A=S.A,ov=overallVerdict(S,scopedFindings()),F=scopedFindings();
+  const A=S.A,res=currentAnalysisResult(),F=scopedFindings(),ov=res.verdict||overallVerdict(S,F);
   const src=runSrc(curRun());
   const lot=(src&&src.lot)||S.source||"—",part=(src&&src.part)||"—",side=(src&&src.side)||"—";
   const sha=(curRun()&&curRun().info&&curRun().info.sha256)||(src&&src.sha256)||"—";
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
-  const cStat={ng:0,warn:0,info:0};
-  F.forEach(x=>cStat[x.lv]++);
+  const pL=res.problemLevels;
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
   const stepHtml=S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?' · <span style="color:var(--ng)">⚠️ 階梯區域未涵蓋任何焊墊</span>':""}）`:"";
@@ -484,9 +483,9 @@ function renderReport(){
       <ul style="margin:0;padding-left:20px;font-size:var(--fs-ui)">${(ov.reasons||["製程穩定且能力足夠"]).map(r=>`<li>${esc(r)}</li>`).join("")}</ul>
     </div>
     <div class="kpis" style="margin-bottom:16px">
-      ${kpi("嚴重異常",cStat.ng+" 項","需立即處置",cStat.ng?"ng":"ok")}
-      ${kpi("警示訊號",cStat.warn+" 項","需追蹤觀察",cStat.warn?"warn":"ok")}
-      ${kpi("資訊項目",cStat.info+" 項","統計參考","na")}
+      ${kpi("焦點問題",res.problemCount+" 個",`嚴重 ${pL.ng}、警示 ${pL.warn}、資訊 ${pL.info}`,pL.ng?"ng":pL.warn?"warn":"ok")}
+      ${kpi("統計證據",res.evidenceCount+" 項",`其中嚴重 ${res.evidenceLevels.ng} 項`,"na")}
+      ${kpi("不良 PPM",res.defectPpm==null?"—":fmtPpm(res.defectPpm),`不良焊墊 ${res.defectPads} 處`,res.defectPads?"warn":"ok")}
       ${kpi(capSummaryMetric(A),capSummaryValue(A,worstGrp),worstGrp?worstGrp.g:"—",worstGrp&&capCls(isFinite(A.cap.cpk)?worstGrp.cpk:worstGrp.ppk))}
     </div>
     <h3 style="font-size:var(--fs-ui);margin:12px 0 6px">五大判定項目 X̄ 管制狀態表</h3>
@@ -669,7 +668,7 @@ async function generateReportPdfBlob(opts={}){
   await ensurePdfFonts(doc);
 
   const missingGlyphs=new Set();
-  const A=S.A,F=scopedFindings(),ov=overallVerdict(S,F),src=runSrc(curRun());
+  const A=S.A,F=scopedFindings(),res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,F),src=runSrc(curRun());
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
   const scRows=S.rows.filter(inScopeS),spGrp=scopeSpecGroup(S);
@@ -775,12 +774,11 @@ async function generateReportPdfBlob(opts={}){
     curY+=5;
     for(const r of (ov.reasons||["製程穩定且能力足夠"])){checkBreak(5);printText(`• ${r}`,16,curY,{size:8.5});curY+=4.5}
     curY+=2;
-    const cStat={ng:0,warn:0,info:0};
-    F.forEach(x=>cStat[x.lv]++);
+    const pL=res.problemLevels;
     const worstGrp=repCapRows(A).rows[0];
-    drawTable(["嚴重異常","警示訊號","資訊項目",capSummaryMetric(A)],[
-      [`${cStat.ng} 項`,`${cStat.warn} 項`,`${cStat.info} 項`,capSummaryValue(A,worstGrp)]
-    ],[45,45,45,47]);
+    drawTable(["焦點問題","其中嚴重","統計證據","不良 PPM",capSummaryMetric(A)],[
+      [`${res.problemCount} 個`,`${pL.ng} 個`,`${res.evidenceCount} 項`,res.defectPpm==null?"—":fmtPpm(res.defectPpm),capSummaryValue(A,worstGrp)]
+    ],[34,34,34,34,46]);
 
     printText("五大判定項目 X̄ 管制狀態",14,curY,{bold:true,size:9});
     curY+=4;
