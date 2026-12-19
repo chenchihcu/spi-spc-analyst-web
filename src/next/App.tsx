@@ -25,6 +25,9 @@ const LAYERS: readonly { key: Layer; label: string }[] = [
 
 const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", stencil: "120", workOrder: "W-0001", lot: "L-0001", date: "2026-12-18", time: "14:30", qty: "25" };
 
+/** 部署在正式站（有登入後端）時才顯示舊版入口與登出；claude.ai 預覽頁與本機檔案不顯示 */
+const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
+
 const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const fmtInt = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
 
@@ -97,7 +100,7 @@ export function App() {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">SPI·SPC 分析台 <span className="preview">新版面預覽</span></div>
+        <div className="brand">SPI·SPC 分析台 <span className="preview">新版面</span></div>
         <nav className="order" aria-label="分析順序">
           {LAYERS.map((l) => (
             <button
@@ -112,6 +115,14 @@ export function App() {
             </button>
           ))}
         </nav>
+        {ON_SITE && (
+          <nav className="site" aria-label="網站">
+            <a href="/classic" data-testid="classic-link">
+              舊版畫面
+            </a>
+            <a href="/__logout">登出</a>
+          </nav>
+        )}
       </header>
 
       {run && (

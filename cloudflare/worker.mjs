@@ -494,7 +494,12 @@ async function route(req, env) {
   if (path === '/api/share') return handleShare(req, repo, user, env);
   if (path === '/api/analyze') return handleAnalyze(req, env, user);
   if (path.startsWith('/api/')) return Response.json({ error: '找不到 API' }, { status: 404 });
-  if (path === '/' || path === '/spi-spc.html' || path === '/index.html') {
+  // 首頁是新版面。舊版主畫面在 /classic（不帶結尾斜線，頁內 vendor/ 相對路徑才會落在 /vendor/）；
+  // 舊的 /spi-spc.html 書籤與分享連結（/?share=…）仍開舊版，新版面還不能開分享。
+  if (path === '/classic/') return Response.redirect(new URL('/classic' + url.search, url), 301);
+  const classic = path === '/classic' || path === '/spi-spc.html' || (path === '/' && url.searchParams.has('share'));
+  if (classic) return env.ASSETS.fetch(new Request(new URL('/classic/', url), req));
+  if (path === '/' || path === '/index.html') {
     const assetUrl = new URL('/', url);
     return env.ASSETS.fetch(new Request(assetUrl, req));
   }

@@ -32,7 +32,10 @@ export async function renderNextHtml({ minify = true } = {}) {
   const marker = "/*@APP_SCRIPT@*/";
   if (tpl.split(marker).length !== 2) throw new Error("src/next/index.html 的 @APP_SCRIPT 標記應恰好 1 個");
   const code = chunk.code.replace(/<\/script/gi, "<\\/script");
-  return tpl.replace(marker, () => "\n" + code.trim() + "\n");
+  // 版本號取自 lib/version.mjs（與舊版主畫面同一個來源）；更新時間由 tools/build-cloudflare.mjs 部署時注入
+  const { APP_VERSION } = await import("../lib/version.mjs");
+  if (tpl.split("@APP_VERSION@").length !== 2) throw new Error("src/next/index.html 的 @APP_VERSION@ 標記應恰好 1 個");
+  return tpl.replace("@APP_VERSION@", APP_VERSION).replace(marker, () => "\n" + code.trim() + "\n");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

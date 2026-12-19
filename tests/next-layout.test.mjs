@@ -130,6 +130,10 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
     assert.deepEqual(steps, ["載入", "1 大方向", "2 項目", "3 細節", "4 相互關係", "比較與報告"]);
     assert.ok(btn("1 大方向").disabled, "還沒載入時不能進第 1 層");
 
+    const { APP_VERSION } = await import("../lib/version.mjs");
+    assert.equal(document.querySelector("#appVer").textContent, APP_VERSION, "新版面顯示版本號");
+    assert.equal(document.querySelector("[data-testid=classic-link]").getAttribute("href"), "/classic", "正式站有舊版畫面入口");
+
     btn("載入範例資料").click();
     await until(() => document.querySelector(".readout"), "讀取結果");
     assert.match(document.querySelector(".readout").textContent, /25 片板/);
