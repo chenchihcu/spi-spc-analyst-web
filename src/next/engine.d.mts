@@ -13,6 +13,7 @@ export interface Run {
   metrics: string[];
   cfg: { specs: Record<string, Spec>; stencil: number; [k: string]: unknown };
   sample: boolean;
+  heightUnit?: string;
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
@@ -21,6 +22,14 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 export function sampleRuns(): Run[];
 export function runFromCsv(name: string, text: string): Run;
 export function runFacts(run: Run): RunFacts;
+/** parsePlacement 的結果（只在新版面內轉交，不讀內容） */
+export type PlaceRes = { items: unknown[]; [k: string]: unknown };
+export interface SpecPick { rec: { id: string; part: string; ver: number; sha256: string; isDefault: boolean; user: string; created: number }; spec: { stencilRef?: number; note?: string; [k: string]: unknown } }
+export interface RecordInput { name: string; part: string; rev: string; side: string; lot: string; workOrder: string; vendor: string; stencil: number | null }
+export function tableOf(name: string, bytes: Uint8Array): Promise<{ head: string[]; data: string[][] }>;
+export function placeFromRecord(rec: { name: string; unit: string; side: string }, bytes: Uint8Array): Promise<PlaceRes>;
+export function specFromRecord(rec: { part: string }, bytes: Uint8Array): SpecPick["spec"];
+export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null; heightUnit?: "um" | "mm" }): Promise<Run>;
 export function computeView(run: Run, scope: Scope): View;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
 export function computeItem(run: Run, scope: Scope, pick: ItemPick): ItemView;

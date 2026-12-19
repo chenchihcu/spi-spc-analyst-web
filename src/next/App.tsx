@@ -1,8 +1,8 @@
 /* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 相互關係」五頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
-import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceLine } from "../app/trace.mts";
+import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
@@ -12,6 +12,8 @@ import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
 import { compsOf, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { Run, Scope, View } from "./engine.mjs";
+import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
+import type { CloudRecord, Opened } from "./cloud.mts";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -36,6 +38,8 @@ export function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);
   const [trace, setTrace] = useState<TraceInfo>(EMPTY_TRACE);
+  const [locked, setLocked] = useState<(keyof TraceInfo)[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
   const [started, setStarted] = useState(false);
   const [layer, setLayer] = useState<Layer>("load");
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
@@ -75,6 +79,17 @@ export function App() {
     setStarted(false);
     setLoadError("");
     setTrace(sample ? { ...EMPTY_TRACE, stencil: "120" } : EMPTY_TRACE);
+    setLocked([]);
+    setNotes([]);
+  }
+
+  function onOpened(o: Opened) {
+    loadRuns([o.run], false);
+    const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
+    const pre = traceFromRecord(o.rec, stencil);
+    setTrace(pre.trace);
+    setLocked(pre.locked);
+    setNotes(o.notes);
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -202,6 +217,9 @@ export function App() {
               setTrace={setTrace}
               check={check}
               loadError={loadError}
+              locked={locked}
+              notes={notes}
+              onOpened={onOpened}
               onSample={() => loadRuns(sampleRuns(), true)}
               onFile={onFile}
               onStart={() => {
@@ -258,11 +276,15 @@ function LoadPage(props: {
   setTrace: (t: TraceInfo) => void;
   check: ReturnType<typeof checkTrace>;
   loadError: string;
+  locked: (keyof TraceInfo)[];
+  notes: string[];
+  onOpened: (o: Opened) => void;
   onSample: () => void;
   onFile: (e: ChangeEvent<HTMLInputElement>) => void;
   onStart: () => void;
 }) {
   const { run, facts, trace, setTrace, check } = props;
+  const noSpec = !!run && run.cfg.specSrc === "none";
   return (
     <section className="page load" aria-labelledby="h-load">
       <h1 id="h-load">載入資料</h1>
@@ -280,16 +302,24 @@ function LoadPage(props: {
               載入範例資料（2 個回合）
             </button>
           </div>
-          <div className="drop dim">
-            <b>受控座標檔</b>
-            <span className="mute">記錄庫與座標檔在下一階段接上；預覽版先用量測檔內的座標。</span>
-          </div>
+          {ON_SITE ? (
+            <CloudPanel onOpened={props.onOpened} />
+          ) : (
+            <div className="drop dim">
+              <b>雲端紀錄與受控座標檔</b>
+              <span className="mute">登入正式站後才能從雲端開啟；預覽頁先用量測檔內的座標。</span>
+            </div>
+          )}
           {props.loadError && <p className="err">{props.loadError}</p>}
           {run && facts && (
             <ul className="readout" aria-label="讀取結果">
               <li>✓ 讀到 {facts.boards.length} 片板、{facts.pads.toLocaleString("zh-Hant")} 筆焊墊量測</li>
               <li>✓ {facts.groups.length} 個元件群組、{facts.comps} 個元件</li>
-              <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：預覽版先用示範規格，料號規格在下一階段接上"}</li>
+              {props.notes.length > 0 ? (
+                props.notes.map((n) => <li key={n}>{(/無法|沒有|不套用|要等/.test(n) ? "△ " : "✓ ") + n}</li>)
+              ) : (
+                <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
+              )}
             </ul>
           )}
         </div>
@@ -299,7 +329,7 @@ function LoadPage(props: {
           </h2>
           <div className="form">
             {TRACE_FIELDS.map((f) => (
-              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "")}>
+              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) ? " lock" : "")}>
                 <span>
                   {f.label}
                   {f.required ? "＊" : ""}
@@ -309,6 +339,7 @@ function LoadPage(props: {
                   value={trace[f.key]}
                   onChange={(e) => setTrace({ ...trace, [f.key]: e.target.value })}
                   aria-required={f.required}
+                  readOnly={props.locked.includes(f.key)}
                 />
               </label>
             ))}
@@ -318,18 +349,139 @@ function LoadPage(props: {
               填入範例值
             </button>
           )}
+          {props.locked.length > 0 && <p className="mute small">灰色欄位由雲端紀錄帶入，不能改</p>}
           {check.qtyNote && <p className="note">{check.qtyNote}</p>}
           <p className="complete">
             追溯性完整度：必填 {check.filled}／{check.required} 已填
           </p>
           {check.missing.length > 0 && <p className="mute small">還沒填：{check.missing.join("、")}</p>}
-          <button type="button" className="btn primary" disabled={!check.ready} onClick={props.onStart}>
+          <button type="button" className="btn primary" disabled={!check.ready || noSpec} onClick={props.onStart}>
             ③ 開始分析 →
           </button>
-          {!check.ready && <p className="mute small">{run ? "必填沒填完時，開始分析的按鈕不能按" : "先載入量測檔"}</p>}
+          {noSpec ? (
+            <p className="err" data-testid="no-spec">
+              這個料號還沒有預設規格，不能分析；請在舊版畫面定義料號規格後重新開啟
+            </p>
+          ) : (
+            !check.ready && <p className="mute small">{run ? "必填沒填完時，開始分析的按鈕不能按" : "先載入量測檔"}</p>
+          )}
         </div>
       </div>
     </section>
+  );
+}
+
+const LIFE: Record<string, { text: string; tone: "ok" | "warn" | "ng" }> = {
+  active: { text: "受控", tone: "ok" },
+  legacy: { text: "舊資料", tone: "warn" },
+  superseded: { text: "修正前版本", tone: "warn" },
+  pending_review: { text: "待判定", tone: "ng" },
+};
+const SHOW_MAX = 50;
+const fmtWhen = (t: number) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—");
+
+/** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與料號預設規格。 */
+function CloudPanel(props: { onOpened: (o: Opened) => void }) {
+  const [recs, setRecs] = useState<CloudRecord[] | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [gen, setGen] = useState(0);
+  const [askUnit, setAskUnit] = useState<CloudRecord | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setRecs(null);
+    setErr("");
+    const f = typeof fetch === "function" ? fetch.bind(globalThis) : null;
+    if (!f) {
+      setErr("此瀏覽器無法連線");
+      return;
+    }
+    listMeasurements(f)
+      .then((l) => live && setRecs(l))
+      .catch((e) => live && setErr(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [gen]);
+
+  async function open(r: CloudRecord, unit?: "um" | "mm") {
+    setBusy(r.id);
+    setErr("");
+    setAskUnit(null);
+    try {
+      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit));
+    } catch (e) {
+      if (e && typeof e === "object" && (e as { code?: string }).code === "height_unit") setAskUnit(r);
+      else setErr(`無法開啟 ${r.part} ${r.rev}：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const hits = recs ? recs.filter((r) => matchRecord(r, q)) : [];
+  return (
+    <div className="drop cloud" data-testid="cloud-panel">
+      <b>雲端量測紀錄</b>
+      <div className="cloud-bar">
+        <input type="search" placeholder="搜尋料號、版次、批號、工單、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋雲端紀錄" />
+        <button type="button" className="btn" onClick={() => setGen((g) => g + 1)} disabled={recs === null && !err}>
+          重新整理
+        </button>
+      </div>
+      {err && <p className="err">{err}</p>}
+      {askUnit && (
+        <div className="ask" role="group" aria-label="高度單位">
+          <p>
+            {[askUnit.part, askUnit.rev, askUnit.side].filter(Boolean).join(" ")} 的高度欄沒有標單位，請選：
+          </p>
+          <button type="button" className="btn" onClick={() => open(askUnit, "um")}>
+            µm
+          </button>
+          <button type="button" className="btn" onClick={() => open(askUnit, "mm")}>
+            mm
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setAskUnit(null)}>
+            取消
+          </button>
+        </div>
+      )}
+      {recs === null && !err && <p className="mute small">讀取中…</p>}
+      {recs && recs.length === 0 && <p className="mute small">雲端還沒有量測紀錄；請在舊版畫面匯入並存檔</p>}
+      {recs && recs.length > 0 && (
+        <>
+          <p className="mute small">
+            {q.trim() ? `符合 ${hits.length}／${recs.length} 筆` : `共 ${recs.length} 筆`}
+            {hits.length > SHOW_MAX ? `，只列最新 ${SHOW_MAX} 筆` : ""}
+          </p>
+          <ul className="recs" aria-label="雲端量測紀錄">
+            {hits.slice(0, SHOW_MAX).map((r) => {
+              const life = LIFE[r.lifecycle] || LIFE.legacy;
+              return (
+                <li key={r.id}>
+                  <div className="rec-main">
+                    <b>
+                      {[r.part, r.rev, r.side].filter(Boolean).join(" ") || r.name}
+                    </b>{" "}
+                    <span className={"pill " + life.tone}>{life.text}</span>
+                    <div className="mute small">
+                      {[r.lot && `批號 ${r.lot}`, r.workOrder && `工單 ${r.workOrder}`, r.measuredDate && `量測 ${r.measuredDate}`, r.boards ? `${r.boards} 片` : ""].filter(Boolean).join(" · ") || r.name}
+                    </div>
+                    <div className="mute small">
+                      {r.user} · {fmtWhen(r.created)}
+                    </div>
+                  </div>
+                  <button type="button" className="btn" disabled={busy !== null || r.lifecycle === "pending_review"} onClick={() => open(r)} data-testid="cloud-open">
+                    {busy === r.id ? "開啟中…" : "開啟"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
