@@ -1,5 +1,5 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」「1 大方向」「2 項目」「3 細節」四頁。
-   畫面只讀資料接口（engine）算好的結果，不自己算統計。第 4 層與比較報告在之後的 PR 搬進來。 */
+/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 相互關係」五頁。
+   畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
 import { useMemo, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceLine } from "../app/trace.mts";
@@ -9,7 +9,8 @@ import type { MetricSummary, Overview } from "../app/overview.mts";
 import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
-import { compsOf, computeDetail, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import type { RelationsView } from "../app/relations.mts";
+import { compsOf, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { Run, Scope, View } from "./engine.mjs";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
@@ -56,6 +57,10 @@ export function App() {
   const detail = useMemo<DetailView | null>(
     () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
     [run, started, layer, scope, metric, board, spot],
+  );
+  const relations = useMemo<RelationsView | null>(
+    () => (run && started && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric],
   );
 
   function loadRuns(list: Run[], sample: boolean) {
@@ -236,7 +241,8 @@ export function App() {
               {layer === "l3" && detail && (
                 <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} />
               )}
-              {layer !== "l1" && layer !== "l2" && layer !== "l3" && <LaterPage layer={layer} />}
+              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} />}
+              {layer === "report" && <LaterPage layer={layer} />}
             </>
           )}
         </main>
@@ -585,13 +591,12 @@ function Pareto(props: { overview: Overview }) {
   );
 }
 
-const LATER: Record<Exclude<Layer, "load" | "l1" | "l2" | "l3">, { title: string; q: string; items: string[]; from: string }> = {
-  l4: { title: "4 相互關係", q: "失效模式和哪些因素有關？", items: ["量測項目相關矩陣", "依工單、時間、群組、板面區域分層比較", "變異數分解、雙因子交互作用", "交叉驗證"], from: "現行的「製程跡象」「管制圖 › 多變量」「問題偵測 › 交叉驗證」" },
+const LATER: Record<"report", { title: string; q: string; items: string[]; from: string }> = {
   report: { title: "比較與報告", q: "改善前後比較、報告與匯出", items: ["回合比較", "AI 診斷（標成推論）", "報告與匯出（帶追溯資訊與分析範圍）"], from: "現行的「比較與行動」「AI 診斷」「分析報告」" },
 };
 
 function LaterPage(props: { layer: Layer }) {
-  if (props.layer === "load" || props.layer === "l1" || props.layer === "l2" || props.layer === "l3") return null;
+  if (props.layer !== "report") return null;
   const L = LATER[props.layer];
   return (
     <section className="page later" aria-labelledby="h-later">
@@ -1244,6 +1249,217 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/* ── 第 4 層「相互關係」 ─────────────────────────────────────── */
+
+const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
+const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
+
+function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void }) {
+  const { rel } = props;
+  return (
+    <section className="page l4" aria-labelledby="h-l4">
+      <h1 id="h-l4" className="sr">
+        4 相互關係
+      </h1>
+      <div className="tabs" role="tablist" aria-label="量測項目">
+        {props.metrics.map((m) => (
+          <button key={m.key} type="button" role="tab" aria-selected={rel.metric === m.key} className={"tab" + (rel.metric === m.key ? " on" : "")} onClick={() => props.setMetric(m.key)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="two">
+        <CorrCard rel={rel} />
+        <VarianceCard rel={rel} />
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>分層比較（{rel.label}）</h2>
+        </div>
+        <div className="scroll">
+          <table aria-label="分層比較" data-testid="factors">
+            <thead>
+              <tr>
+                <th>因素</th>
+                <th>比較</th>
+                <th className="num">p 值</th>
+                <th>結果</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rel.factors.map((f) => (
+                <tr key={f.key} data-factor={f.key}>
+                  <th scope="row">{f.name}</th>
+                  <td className="wrap">{f.reason ?? f.detail}</td>
+                  <td className="num">{fmtP(f.p)}</td>
+                  <td>{f.reason ? <span className="mute">無法比較</span> : f.p < 0.05 ? <span className="badge">差異顯著（p &lt; 0.05）</span> : <span className="mute">未達顯著</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <MultiVariCard rel={rel} />
+
+      <div className="card">
+        <div className="card-head">
+          <h2>交叉驗證</h2>
+          <span className="mute small">{rel.label}</span>
+        </div>
+        {rel.checks.length === 0 && <p className="mute">沒有資料</p>}
+        <ul className="xv" data-testid="checks">
+          {rel.checks.map((c, i) => (
+            <li key={i} data-st={c.st}>
+              <span className={"pill " + c.st}>{XV_LABEL[c.st]}</span>
+              <b>{c.k}</b>
+              <span className="mute small">{c.src}</span>
+              <span className="ev">{c.ev}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function CorrCard(props: { rel: RelationsView }) {
+  const { corr, metric } = props.rel;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>量測項目相關矩陣</h2>
+        <span className="mute small">{corr.n.toLocaleString("zh-Hant")} 筆焊墊（各項目都有值）</span>
+      </div>
+      {corr.keys.length < 2 ? (
+        <p className="mute">量測項目不足</p>
+      ) : (
+        <div className="scroll">
+          <table className="corr" aria-label="量測項目相關矩陣" data-testid="corr">
+            <thead>
+              <tr>
+                <th />
+                {corr.labels.map((l) => (
+                  <th key={l} scope="col" className="num">
+                    {l}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {corr.m.map((row, i) => (
+                <tr key={corr.keys[i]} className={corr.keys[i] === metric ? "sel" : undefined}>
+                  <th scope="row">{corr.labels[i]}</th>
+                  {row.map((r, j) => (
+                    <td key={j} className="num" style={i === j || !Number.isFinite(r) ? undefined : { background: `color-mix(in srgb, ${r < 0 ? "var(--lo)" : "var(--hi)"} ${Math.round(Math.min(1, Math.abs(r)) * 55)}%, transparent)` }}>
+                      {fmt(r)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="legend">皮爾森相關係數 r，−1 到 1</p>
+    </div>
+  );
+}
+
+function VarianceCard(props: { rel: RelationsView }) {
+  const v = props.rel.variance;
+  const layers = v.layers ?? [];
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2>變異來源分解（{props.rel.label}）</h2>
+      </div>
+      {v.insufficient || !layers.length ? (
+        <p className="mute">{v.reason || "資料不足"}</p>
+      ) : (
+        <>
+          <div className="stack" aria-hidden="true">
+            {layers.map((l, i) => (
+              <span key={l.key} className={"seg s" + (i % 8)} style={{ width: `${Math.max(0, l.pct)}%` }} />
+            ))}
+          </div>
+          <ul className="layers" data-testid="variance">
+            {layers.map((l, i) => (
+              <li key={l.key} className={v.dominant && v.dominant.key === l.key ? "dom" : undefined}>
+                <span className={"key s" + (i % 8)} />
+                <span>{l.label}</span>
+                <span className="num">{fmt(l.pct, 1)} %</span>
+              </li>
+            ))}
+          </ul>
+          {v.dominant && <p className="small">最大來源：{v.dominant.label}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function MultiVariCard(props: { rel: RelationsView }) {
+  const mv = props.rel.multiVari;
+  const strata = (mv.strata ?? []).slice(0, 8);
+  const boards = mv.boards ?? [];
+  const head = (
+    <div className="card-head">
+      <h2>多變異圖（各板平均，依元件群組）</h2>
+      {!mv.insufficient && <span className="mute small">{mv.subsampled ? `取 ${boards.length} 片，共 ${mv.totalBoards} 片` : `${boards.length} 片板`}</span>}
+    </div>
+  );
+  if (mv.insufficient || !boards.length || !strata.length) {
+    return (
+      <div className="card">
+        {head}
+        <p className="mute">{mv.reason || "資料不足"}</p>
+      </div>
+    );
+  }
+  const vals: number[] = [];
+  for (const s of strata) for (const p of s.pts) if (Number.isFinite(p.mean)) vals.push(p.mean);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const W = 680, H = 220, L = 48, R = 12, T = 10, B = 24;
+  const bi = new Map(boards.map((b, i) => [b, i]));
+  const x = (b: string) => L + ((bi.get(b) ?? 0) * (W - L - R)) / Math.max(1, boards.length - 1);
+  const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  return (
+    <div className="card">
+      {head}
+      <svg className="ctl mv" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="multivari" data-strata={strata.length} aria-label={`多變異圖：${strata.length} 個群組、${boards.length} 片板`}>
+        <text x={L - 6} y={y(hi) + 4} textAnchor="end">
+          {fmt(hi, 1)}
+        </text>
+        <text x={L - 6} y={y(lo) + 4} textAnchor="end">
+          {fmt(lo, 1)}
+        </text>
+        {strata.map((s, i) => (
+          <polyline key={s.key} className={"mvl s" + (i % 8)} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")} />
+        ))}
+        <text x={L} y={H - 6}>
+          {boards[0]}
+        </text>
+        <text x={W - R} y={H - 6} textAnchor="end">
+          {boards[boards.length - 1]}
+        </text>
+      </svg>
+      <p className="legend">
+        {strata.map((s, i) => (
+          <span key={s.key} className="lg">
+            <span className={"key s" + (i % 8)} /> {s.key}
+          </span>
+        ))}
+        {(mv.strata ?? []).length > strata.length && <span className="mute">另 {(mv.strata ?? []).length - strata.length} 個群組未畫出</span>}
+        <span className="mute">· 單位 {props.rel.unit}</span>
+      </p>
     </div>
   );
 }

@@ -147,6 +147,22 @@ tr.out td,tr.out th{color:var(--bad)}
 .raw td.bad{color:var(--bad)}
 .site{display:flex;gap:14px;font-size:14px;white-space:nowrap}.site a{color:var(--acc)}
 .ver{margin:0;padding:10px 20px 18px;font-size:12px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+.corr td{text-align:right}
+td.wrap{white-space:normal;min-width:16em}
+.stack{display:flex;height:16px;border-radius:3px;overflow:hidden;background:var(--panel);margin:4px 0 8px}
+.stack .seg{display:block;height:100%}
+.layers{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
+.layers li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center}
+.layers li.dom{font-weight:700}
+.key{display:inline-block;width:12px;height:12px;border-radius:2px}
+.s0{background:#4e79a7;stroke:#4e79a7}.s1{background:#f28e2b;stroke:#f28e2b}.s2{background:#59a14f;stroke:#59a14f}.s3{background:#e15759;stroke:#e15759}.s4{background:#76b7b2;stroke:#76b7b2}.s5{background:#b07aa1;stroke:#b07aa1}.s6{background:#edc948;stroke:#edc948}.s7{background:#9c755f;stroke:#9c755f}
+.mv .mvl{fill:none;stroke-width:1.6;background:none}
+.lg{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
+.xv{list-style:none;margin:0;padding:0}
+.xv li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
+.xv .ev{grid-column:1/-1;font-size:14px}
+.pill{font-size:12px;border-radius:4px;padding:1px 6px;border:1px solid var(--line);color:var(--mute)}
+.pill.ok{border-color:var(--ok);color:var(--ok)}.pill.warn{border-color:var(--warn);color:var(--warn)}.pill.ng{border-color:var(--bad);color:var(--bad)}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
 @media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input{min-height:44px}.step,.tab,.btn,.link,.site a{min-width:44px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>

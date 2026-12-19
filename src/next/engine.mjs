@@ -7,6 +7,7 @@ import { currentAnalysisResult } from "../render/issues.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
+import { buildRelations } from "../app/relations.mts";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];
@@ -77,6 +78,12 @@ export function computeItem(run, scope, pick) {
 export function computeDetail(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildDetail(analyze(S), S, pick.board || null, pick.pad || null);
+}
+
+/** 第 4 層：相關矩陣、變異來源分解、分層比較、多變異圖與交叉驗證。pick：{ metric } */
+export function computeRelations(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  return buildRelations(analyze(S), S);
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */
