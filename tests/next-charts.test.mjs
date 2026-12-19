@@ -154,3 +154,62 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     classic.window.close();
   }
 });
+
+test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對、多視角診斷與現行版相同", async () => {
+  const classic = classicPage();
+  const dom = await nextAtLevel1();
+  const w = dom.window, d = w.document;
+  const pick = async (label, value) => {
+    const sel = d.querySelector(`select[aria-label='${label}']`);
+    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, "value").set.call(sel, String(value));
+    sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await until(() => d.querySelector(`select[aria-label='${label}']`).value === String(value), label);
+  };
+  const chips = (id) => [...d.querySelectorAll(`[data-testid=${id}] button`)].map((b) => b.textContent);
+  try {
+    const hook = classic.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
+    const A = hook.analyze(st);
+
+    // 2 項目：X̄ 與 P′ 越界板
+    btn(d, "2 項目").click();
+    await until(() => d.querySelector("[data-testid=overlap]"), "越界板對照");
+    const xo = [...A.xOut];
+    assert.deepEqual(chips("ov-both"), xo.filter((b) => A.pOut.has(b)));
+    assert.deepEqual(chips("ov-x"), xo.filter((b) => !A.pOut.has(b)));
+    assert.deepEqual(chips("ov-p"), [...A.pOut].filter((b) => !A.xOut.has(b)));
+
+    // 4 相互關係：散佈圖與失效模式
+    btn(d, "4 相互關係").click();
+    const sc = await until(() => d.querySelector("[data-testid=scatter-ha-chart]"), "散佈圖");
+    const hv = hook.S.rows.filter((r) => r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500)), cl = hook.clsOf(st);
+    let shown = 0;
+    hv.forEach((r, i) => { if (i % step && !cl(r).length) return; shown++; });
+    assert.equal(Number(sc.dataset.points), shown, "散佈圖點數");
+    const modes = hook.S.F.meta.modes;
+    const act = modes.filter((m) => ["可能", "證據矛盾", "待確認"].includes(m.verdict));
+    assert.deepEqual([...d.querySelectorAll("[data-testid=fm] details.fm")].map((e) => e.dataset.verdict), Array.from(act, (m) => m.verdict), "失效模式判定（現行版的陣列來自另一個 realm，先轉成本地陣列）");
+    const none = modes.filter((m) => m.verdict === "未見跡象").map((m) => m.name.split("（")[0]);
+    if (none.length) assert.ok(txt(d.querySelector("[data-testid=fm-rest]")).startsWith("未見跡象：" + none.join("、")));
+
+    // 3 細節：多視角診斷（三種矩陣分組、刮刀方向分層）
+    btn(d, "3 細節").click();
+    await until(() => d.querySelector("[data-testid=diag-matrix]"), "多視角診斷");
+    for (const by of ["comp", "group", "figure"]) {
+      if (by !== "comp") await pick("矩陣分組", by);
+      const M = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: by, boxBy: "group", factor: "pressure" });
+      const sub = await until(() => { const e = d.querySelector("[data-testid=diag-matrix-sub]"); return e && e.textContent.startsWith(`${M.boards.length} 板 × ${M.entities.length} 個`) && e; }, "矩陣 " + by);
+      assert.ok(sub);
+      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(25, M.entities.length));
+    }
+    await pick("分層", "stroke");
+    const Ms = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: "figure", boxBy: "stroke", factor: "pressure" });
+    await until(() => Number(d.querySelector("[data-testid=diag-box-chart]").dataset.boxes) === Math.min(25, Ms.box.length), "刮刀方向分層");
+    assert.match(txt(d.querySelector("[data-testid=diag-box]")), new RegExp(`排除 ${Ms.missingBox} 筆`));
+    assert.match(txt(d.querySelector("[data-testid=diag-factor-sub]")), new RegExp(`排除缺值 ${Ms.missingFactor} 筆`));
+  } finally {
+    dom.window.close();
+    classic.window.close();
+  }
+});
