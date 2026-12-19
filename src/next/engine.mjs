@@ -2,9 +2,10 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, S, analyze, autoMap, buildRows, compareRuns, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, S, analyze, autoMap, buildRows, calcAcfPacf, compareRuns, hotellingT2, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
+import { getT2BoardsData } from "../render/advanced.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
@@ -170,6 +171,17 @@ export function computeCompare(runA, runB, metric) {
   const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
   const R = compareRuns(sa, sb, m);
   return buildCompare(R, FA, FB, { nameA: runA.name, nameB: runB.name, metric: m, tgt: specTgtFallback(sa.specs.volume, 100) });
+}
+
+/** 第 2 層的多變量與自相關：板序 X̄ 點的 ACF／PACF（隨範圍與項目）、各板平均的 Hotelling T²（dims 為維度，用範圍內全部焊墊）。
+ *  與現行版「管制圖 → 多變量／自相關」同一組函式。 */
+export function computeControlExt(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  const A = analyze(S);
+  const acf = A.xs && A.xs.pts ? calcAcfPacf(A.xs.pts.map((p) => p.v)) : { insufficient: true, reason: "沒有板序資料", n: 0, acf: [], pacf: [], sigLags: [] };
+  const dims = pick.dims && pick.dims.length ? pick.dims : ["area", "height"];
+  const t2 = hotellingT2(getT2BoardsData(S.rows, dims), { dims });
+  return { acf, t2, dims };
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */

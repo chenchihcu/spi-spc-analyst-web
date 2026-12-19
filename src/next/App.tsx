@@ -10,10 +10,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCompare, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { Run, Scope, View } from "./engine.mjs";
+import type { ControlExt, Run, Scope, View } from "./engine.mjs";
+import { Bars, Legend, LineLimit } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 
@@ -67,6 +68,11 @@ export function App() {
   const item = useMemo<ItemView | null>(
     () => (run && started && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
     [run, started, layer, scope, metric, chart, pad],
+  );
+  const [dims, setDims] = useState("area,height");
+  const ext = useMemo<ControlExt | null>(
+    () => (run && started && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
+    [run, started, layer, scope, metric, dims],
   );
   const detail = useMemo<DetailView | null>(
     () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
@@ -297,6 +303,9 @@ export function App() {
               {layer === "l2" && item && (
                 <ItemPage
                   item={item}
+                  ext={ext}
+                  dims={dims}
+                  setDims={setDims}
                   metrics={view.overview.metrics}
                   setMetric={setMetric}
                   setChart={setChart}
@@ -1215,6 +1224,9 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
 
 function ItemPage(props: {
   item: ItemView;
+  ext: ControlExt | null;
+  dims: string;
+  setDims: (d: string) => void;
   metrics: MetricSummary[];
   setMetric: (m: string) => void;
   setChart: (c: ChartKind) => void;
@@ -1309,7 +1321,87 @@ function ItemPage(props: {
         <DistPanel item={item} />
         <GroupPanel item={item} onGroup={props.onGroup} />
       </div>
+
+      {props.ext && (
+        <div className="two">
+          <AcfCard ext={props.ext} label={item.label} />
+          <T2Card ext={props.ext} dims={props.dims} setDims={props.setDims} onBoard={props.onBoard} />
+        </div>
+      )}
     </section>
+  );
+}
+
+const T2_DIMS: readonly [string, string][] = [
+  ["area,height", "面積 + 高度"],
+  ["volume,height", "體積 + 高度"],
+  ["volume,area,height", "體積 + 面積 + 高度"],
+];
+
+/** 板序自相關（ACF）與偏自相關（PACF）：各板平均的序列，超出 95% 信賴帶的落後期標紅 */
+function AcfCard(props: { ext: ControlExt; label: string }) {
+  const a = props.ext.acf;
+  const labs = a.acf.map((_, i) => `Lag ${i + 1}`);
+  return (
+    <div className="card" data-testid="acf">
+      <div className="card-head">
+        <h2>板序自相關與偏自相關</h2>
+        <span className="mute small">{props.label}</span>
+      </div>
+      {a.insufficient ? (
+        <p className="mute">{a.reason || "板數不足，無法計算自相關"}</p>
+      ) : (
+        <>
+          <p className="small" data-testid="acf-summary">
+            {a.n} 片板，Ljung-Box Q＝{fmt(a.lbQ ?? NaN, 2)}（p {a.lbP != null && a.lbP < 0.001 ? "< 0.001" : `＝${fmt(a.lbP ?? NaN, 3)}`}）。
+            {a.lbP != null && a.lbP < 0.01 ? "板序有顯著自相關，管制圖的獨立性假設可能不成立；" : "板序沒有顯著自相關；"}
+            {a.sigLags.length ? `顯著落後期：Lag ${a.sigLags.slice(0, 5).join("、")}` : "各落後期都在 95% 信賴帶內"}
+          </p>
+          <h3 className="sub">ACF</h3>
+          <Bars labels={labs} values={a.acf} band={a.ci95} lo={-1} hi={1} label={`${props.label} 板序自相關`} testid="acf-bars" />
+          <h3 className="sub">PACF</h3>
+          <Bars labels={labs} values={a.pacf} band={a.ci95} lo={-1} hi={1} label={`${props.label} 板序偏自相關`} testid="pacf-bars" />
+          <Legend>虛線是 ±95% 信賴帶（±{fmt(a.ci95 ?? NaN, 3)}），紅色長條超出信賴帶</Legend>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 多變量 Hotelling T² 管制圖：各板平均的多個量測項目一起看，超過 UCL 的板標紅；全板計算，不隨元件範圍變動 */
+function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: string) => void; onBoard: (b: string) => void }) {
+  const t = props.ext.t2;
+  const n = t.pts.filter((p) => p.ooc).length;
+  return (
+    <div className="card" data-testid="t2">
+      <div className="card-head">
+        <h2>多變量 Hotelling T² 管制圖</h2>
+        <span className="charts">
+          <label>
+            維度
+            <select value={props.dims} onChange={(e) => props.setDims(e.target.value)} aria-label="T² 維度">
+              {T2_DIMS.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        </span>
+      </div>
+      <p className="mute small">全板分析，不隨元件範圍變動</p>
+      {t.rejected ? (
+        <p className="note" data-testid="t2-reason">未啟用：{t.reason}</p>
+      ) : (
+        <>
+          <p className="small" data-testid="t2-summary">
+            <span className={"pill " + (n ? "ng" : "ok")}>{n ? `異常 ${n} 片板` : "全數受控"}</span> 維度 {t.p} 個，{t.m} 片板，UCL＝{fmt(t.uclPhase1, 3)}
+          </p>
+          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} flag={t.pts.map((p) => p.ooc)} label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} />
+          <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 細節」</Legend>
+        </>
+      )}
+    </div>
   );
 }
 
