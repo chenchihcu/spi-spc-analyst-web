@@ -2,13 +2,15 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, S, analyze, autoMap, buildRows, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, S, analyze, autoMap, buildRows, compareRuns, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
+import { buildCompare } from "../app/compare.mts";
+import { specTgtFallback } from "../domain/scope.mjs";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];
@@ -127,9 +129,7 @@ function setScope(run, scope, extra) {
 export function computeView(run, scope) {
   const { rows, from, to, total } = setScope(run, scope, {});
   S.A = analyze(S);
-  let F = DETECT.get(rows);
-  if (!F) { F = detectIssues(S); F.rowsRef = rows; DETECT.set(rows, F); }
-  S.F = F;
+  S.F = issuesOf(rows);
   const result = currentAnalysisResult();
   const overview = buildOverview(S);
   return { result, overview, boardRange: [from, to], boardsTotal: total };
@@ -151,6 +151,25 @@ export function computeDetail(run, scope, pick) {
 export function computeRelations(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildRelations(analyze(S), S);
+}
+
+/** 回合全板的問題清單（同一份量測列只算一次） */
+function issuesOf(rows) {
+  let F = DETECT.get(rows);
+  if (!F) { F = detectIssues(S); F.rowsRef = rows; DETECT.set(rows, F); }
+  return F;
+}
+
+/** 比較與報告：B 相對 A 的全板比較（compareRuns＋各自的問題清單），與現行版「試產比較」同一組函式 */
+export function computeCompare(runA, runB, metric) {
+  const full = { group: "ALL", comp: null, from: 1, to: 0 };
+  setScope(runA, full, {});
+  const sa = { ...S }, FA = issuesOf(sa.rows);
+  setScope(runB, full, {});
+  const sb = { ...S }, FB = issuesOf(sb.rows);
+  const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
+  const R = compareRuns(sa, sb, m);
+  return buildCompare(R, FA, FB, { nameA: runA.name, nameB: runB.name, metric: m, tgt: specTgtFallback(sa.specs.volume, 100) });
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */

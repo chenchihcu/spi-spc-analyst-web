@@ -4,6 +4,7 @@ import type { Overview } from "../app/overview.mts";
 import type { ChartKind, ItemView } from "../app/item.mts";
 import type { DetailView } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
+import type { CompareView } from "../app/compare.mts";
 import type { Row, Spec } from "../domain/state.mjs";
 
 export interface Run {
@@ -37,3 +38,4 @@ export interface DetailPick { metric: string; board: string | null; pad: string 
 export function computeDetail(run: Run, scope: Scope, pick: DetailPick): DetailView;
 export function computeRelations(run: Run, scope: Scope, pick: { metric: string }): RelationsView;
 export function compsOf(run: Run, group: string): string[];
+export function computeCompare(runA: Run, runB: Run, metric: string): CompareView;
