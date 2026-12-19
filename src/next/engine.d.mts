@@ -39,3 +39,8 @@ export function computeDetail(run: Run, scope: Scope, pick: DetailPick): DetailV
 export function computeRelations(run: Run, scope: Scope, pick: { metric: string }): RelationsView;
 export function compsOf(run: Run, group: string): string[];
 export function computeCompare(runA: Run, runB: Run, metric: string): CompareView;
+export interface AcfResult { insufficient: boolean; reason?: string; n: number; maxLag?: number; ci95?: number; acf: number[]; pacf: number[]; lbQ?: number; lbP?: number; sigLags: number[] }
+export interface T2Point { board: string; T2: number; ucl: number; isNew: boolean; ooc: boolean }
+export interface T2Result { rejected: boolean; reason: string; p: number; m: number; uclPhase1: number; uclPhase2: number; pts: T2Point[] }
+export interface ControlExt { acf: AcfResult; t2: T2Result; dims: string[] }
+export function computeControlExt(run: Run, scope: Scope, pick: { metric: string; dims: string[] }): ControlExt;

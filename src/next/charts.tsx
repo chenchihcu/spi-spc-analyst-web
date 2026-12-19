@@ -1,0 +1,144 @@
+/* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
+   顏色用 CSS 變數（.svgc 下的 class），深淺色主題自動跟著換。 */
+import type { ReactNode } from "react";
+
+const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
+const W = 560, H = 220, L = 50, R = 10, T = 12, B = 40;
+const short = (s: string, n = 8) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+function scale(lo: number, hi: number, a: number, b: number) {
+  const span = hi - lo || 1;
+  return (v: number) => b - ((v - lo) / span) * (b - a);
+}
+function every(n: number, max = 12) {
+  return Math.max(1, Math.ceil(n / max));
+}
+
+/** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅 */
+export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; label: string; testid?: string; digits?: number }) {
+  const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
+  const lo = props.lo ?? Math.min(0, ...vals), hi = props.hi ?? Math.max(0, ...vals, props.band ?? 0);
+  const y = scale(lo, hi, T, H - B);
+  const n = vals.length, bw = (W - L - R) / Math.max(1, n), step = every(n);
+  const red = vals.map((v, i) => (props.flag ? props.flag[i] : props.band != null && Math.abs(v) > props.band));
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length}>
+      <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="axis" />
+      <text x={L - 4} y={y(hi) + 4} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 2)}</text>
+      <text x={L - 4} y={y(lo) + 4} className="tick" textAnchor="end">{fmt(lo, props.digits ?? 2)}</text>
+      {props.band != null && (
+        <>
+          <line x1={L} x2={W - R} y1={y(props.band)} y2={y(props.band)} className="lim" />
+          <line x1={L} x2={W - R} y1={y(-props.band)} y2={y(-props.band)} className="lim" />
+        </>
+      )}
+      {vals.map((v, i) => {
+        const x = L + i * bw + bw * 0.15, y0 = y(0), y1 = y(v);
+        return (
+          <g key={i}>
+            <rect x={x} y={Math.min(y0, y1)} width={bw * 0.7} height={Math.max(1, Math.abs(y1 - y0))} className={red[i] ? "bad" : "bar"}>
+              <title>{`${props.labels[i]}：${fmt(props.values[i], props.digits ?? 3)}`}</title>
+            </rect>
+            {i % step === 0 && (
+              <text x={x + bw * 0.35} y={H - B + 14} className="tick" textAnchor="middle">{short(props.labels[i])}</text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 折線圖：每點一個值與一條界限（界限可每點不同），超出界限或 flag 為真的點標紅 */
+export function LineLimit(props: { labels: string[]; values: number[]; limit?: number[]; center?: number; flag?: boolean[]; label: string; testid?: string; digits?: number; onPoint?: (lab: string) => void }) {
+  const fin = (a: number[]) => a.filter(Number.isFinite);
+  const all = [...fin(props.values), ...fin(props.limit || []), ...(props.center != null && Number.isFinite(props.center) ? [props.center] : [])];
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (!all.length) { lo = 0; hi = 1; }
+  const pad = (hi - lo) * 0.08 || 1;
+  lo -= pad; hi += pad;
+  const y = scale(lo, hi, T, H - B), n = props.values.length;
+  const x = (i: number) => L + ((W - L - R) * (n > 1 ? i / (n - 1) : 0.5));
+  const red = props.values.map((v, i) => (props.flag ? props.flag[i] : props.limit ? v > props.limit[i] : false));
+  const path = (vs: number[]) => vs.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
+  const step = every(n);
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-red={red.filter(Boolean).length}>
+      <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 1)}</text>
+      <text x={L - 4} y={H - B} className="tick" textAnchor="end">{fmt(lo, props.digits ?? 1)}</text>
+      {props.center != null && Number.isFinite(props.center) && <line x1={L} x2={W - R} y1={y(props.center)} y2={y(props.center)} className="cl" />}
+      {props.limit && <path d={path(props.limit)} className="lim" fill="none" />}
+      <path d={path(props.values)} className="ln" fill="none" />
+      {props.values.map((v, i) =>
+        Number.isFinite(v) ? (
+          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 4.5 : 3} className={red[i] ? "bad" : "pt"} onClick={props.onPoint ? () => props.onPoint!(props.labels[i]) : undefined}>
+            <title>{`${props.labels[i]}：${fmt(v, props.digits ?? 3)}${props.limit ? `（界限 ${fmt(props.limit[i], props.digits ?? 3)}）` : ""}`}</title>
+          </circle>
+        ) : null,
+      )}
+      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{short(l, 6)}</text> : null))}
+    </svg>
+  );
+}
+
+/** 散佈圖：x、y 兩組值；hl 為真的點標紅；可加參考線（x＝refX、y＝refY） */
+export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; testid?: string; square?: boolean }) {
+  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  const xsv = pts.map((p) => p[0]), ysv = pts.map((p) => p[1]);
+  let x0 = Math.min(...xsv, props.refX ?? Infinity), x1 = Math.max(...xsv, props.refX ?? -Infinity), y0 = Math.min(...ysv, props.refY ?? Infinity), y1 = Math.max(...ysv, props.refY ?? -Infinity);
+  if (!pts.length) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
+  if (props.square) { const m = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)); x0 = y0 = -m; x1 = y1 = m; }
+  const px = (x1 - x0) * 0.05 || 1, py = (y1 - y0) * 0.05 || 1;
+  const sx = (v: number) => L + ((v - (x0 - px)) / (x1 - x0 + 2 * px)) * (W - L - R);
+  const sy = scale(y0 - py, y1 + py, T, H - B);
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={pts.length}>
+      <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(y1, 1)}</text>
+      <text x={L - 4} y={H - B} className="tick" textAnchor="end">{fmt(y0, 1)}</text>
+      <text x={L} y={H - B + 14} className="tick">{fmt(x0, 1)}</text>
+      <text x={W - R} y={H - B + 14} className="tick" textAnchor="end">{fmt(x1, 1)}</text>
+      <text x={(L + W) / 2} y={H - 6} className="tick" textAnchor="middle">{props.xLabel}</text>
+      <text x={12} y={(T + H - B) / 2} className="tick" textAnchor="middle" transform={`rotate(-90 12 ${(T + H - B) / 2})`}>{props.yLabel}</text>
+      {props.refX != null && <line x1={sx(props.refX)} x2={sx(props.refX)} y1={T} y2={H - B} className="cl" />}
+      {props.refY != null && <line x1={L} x2={W - R} y1={sy(props.refY)} y2={sy(props.refY)} className="cl" />}
+      {pts.map(([a, b, h], i) => (
+        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 3.5 : 2.2} className={h ? "bad" : "dot"} />
+      ))}
+    </svg>
+  );
+}
+
+/** 盒鬚圖：每組五數（最小、Q1、中位、Q3、最大）；可加上下規格線 */
+export function Boxes(props: { labels: string[]; q: [number, number, number, number, number][]; lsl?: number | null; usl?: number | null; label: string; testid?: string }) {
+  const all = props.q.flat().filter(Number.isFinite).concat([props.lsl, props.usl].filter((v): v is number => v != null && Number.isFinite(v)));
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (!all.length) { lo = 0; hi = 1; }
+  const pad = (hi - lo) * 0.06 || 1;
+  const y = scale(lo - pad, hi + pad, T, H - B), n = props.q.length, bw = (W - L - R) / Math.max(1, n), step = every(n);
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-boxes={n}>
+      <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, 1)}</text>
+      <text x={L - 4} y={H - B} className="tick" textAnchor="end">{fmt(lo, 1)}</text>
+      {props.lsl != null && Number.isFinite(props.lsl) && <line x1={L} x2={W - R} y1={y(props.lsl)} y2={y(props.lsl)} className="lim" />}
+      {props.usl != null && Number.isFinite(props.usl) && <line x1={L} x2={W - R} y1={y(props.usl)} y2={y(props.usl)} className="lim" />}
+      {props.q.map(([mn, q1, md, q3, mx], i) => {
+        const cx = L + i * bw + bw / 2, w = Math.max(2, bw * 0.55);
+        return (
+          <g key={i}>
+            <line x1={cx} x2={cx} y1={y(mx)} y2={y(mn)} className="whisk" />
+            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className="box">
+              <title>{`${props.labels[i]}：中位 ${fmt(md, 1)}，Q1 ${fmt(q1, 1)}，Q3 ${fmt(q3, 1)}，範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`}</title>
+            </rect>
+            <line x1={cx - w / 2} x2={cx + w / 2} y1={y(md)} y2={y(md)} className="med" />
+            {i % step === 0 && <text x={cx} y={H - B + 14} className="tick" textAnchor="middle">{short(props.labels[i], 6)}</text>}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 圖下方的圖例列 */
+export function Legend(props: { children: ReactNode }) {
+  return <p className="legend small">{props.children}</p>;
+}
