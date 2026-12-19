@@ -170,8 +170,26 @@ td.wrap{white-space:normal;min-width:16em}
 .recs li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
 .rec-main{min-width:0;flex:1;overflow-wrap:anywhere}
 .field.lock input{background:var(--panel,transparent);color:var(--mute)}
+.runs{width:100%;display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.runs ul{list-style:none;margin:0;padding:0}.runs li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);min-width:0}
+.runs li.on .link{font-weight:600;color:var(--acc)}.runs .link{text-align:left;overflow-wrap:anywhere;min-width:0}
+.rp{display:flex;flex-direction:column;gap:14px}
+.cmp-pick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px}
+.cmp-pick label{display:flex;gap:6px;align-items:center;min-width:0}.cmp-pick select{max-width:100%;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--bg);color:inherit}
+.verdict.ok{border-left:4px solid var(--ok)}.verdict.warn{border-left:4px solid var(--warn)}.verdict.ng{border-left:4px solid var(--bad)}
+.verdict h2{margin:0 0 6px}.verdict p{margin:0}
+table.cmp tr.all{font-weight:600}.up{color:var(--ok)}.down{color:var(--bad)}
+svg.bars{width:100%;height:auto}svg.bars .axis{stroke:var(--line)}svg.bars .tick{fill:var(--mute);font-size:11px}
+svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
+.legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px}
+.report-doc{border:1px solid var(--line);border-radius:8px;padding:16px 20px;line-height:1.6;overflow-wrap:anywhere}
+.report-doc h1{font-size:20px;margin:0 0 10px}.report-doc h2{font-size:16px;margin:18px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.report-doc table{border-collapse:collapse;width:100%;font-size:13px}.report-doc th,.report-doc td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+.report-doc td.num,.report-doc th.num{text-align:right}.report-doc table.kv th{width:7em;white-space:nowrap}
+@media print{.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
+  .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
-@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input{min-height:44px}.step,.tab,.btn,.link,.site a{min-width:44px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input,.cmp-pick select{min-height:44px}.step,.tab,.btn,.link,.site a{min-width:44px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>
 </head>
 <body>

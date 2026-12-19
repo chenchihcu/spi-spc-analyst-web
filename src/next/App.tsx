@@ -10,7 +10,9 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCompare, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import type { CompareView, Trend } from "../app/compare.mts";
+import { METRICS } from "../domain/state.mjs";
 import type { Run, Scope, View } from "./engine.mjs";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
@@ -26,6 +28,14 @@ const LAYERS: readonly { key: Layer; label: string }[] = [
   { key: "report", label: "比較與報告" },
 ];
 
+interface RunMeta {
+  trace: TraceInfo;
+  locked: (keyof TraceInfo)[];
+  notes: string[];
+}
+const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
+const MAX_RUNS = 6;
+
 const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", stencil: "120", workOrder: "W-0001", lot: "L-0001", date: "2026-12-18", time: "14:30", qty: "25" };
 
 /** 部署在正式站（有登入後端）時才顯示舊版入口與登出；claude.ai 預覽頁與本機檔案不顯示 */
@@ -37,9 +47,7 @@ const fmtInt = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString
 export function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);
-  const [trace, setTrace] = useState<TraceInfo>(EMPTY_TRACE);
-  const [locked, setLocked] = useState<(keyof TraceInfo)[]>([]);
-  const [notes, setNotes] = useState<string[]>([]);
+  const [meta, setMeta] = useState<Record<number, RunMeta>>({});
   const [started, setStarted] = useState(false);
   const [layer, setLayer] = useState<Layer>("load");
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
@@ -51,6 +59,8 @@ export function App() {
   const [spot, setSpot] = useState<string | null>(null);
 
   const run = runs.find((r) => r.id === runId) ?? null;
+  const cur = (run && meta[run.id]) || NO_META;
+  const { trace, locked, notes } = cur;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
   const view = useMemo<View | null>(() => (run && started ? computeView(run, scope) : null), [run, started, scope]);
@@ -67,9 +77,17 @@ export function App() {
     [run, started, layer, scope, metric],
   );
 
-  function loadRuns(list: Run[], sample: boolean) {
-    setRuns(list);
-    setRunId(list[0] ? list[0].id : null);
+  /** 製程資料寫在目前回合；範例的兩個回合是同一批試產，一起更新 */
+  function setTrace(t: TraceInfo) {
+    if (!run) return;
+    setMeta((m) => {
+      const out = { ...m };
+      for (const r of runs) if (r.id === run.id || (run.sample && r.sample)) out[r.id] = { ...(m[r.id] || NO_META), trace: t };
+      return out;
+    });
+  }
+
+  function resetView() {
     setScope({ group: "ALL", comp: null, from: 1, to: 0 });
     setMetric("volume");
     setChart("xbars");
@@ -77,19 +95,55 @@ export function App() {
     setBoard(null);
     setSpot(null);
     setStarted(false);
+    setLayer("load");
     setLoadError("");
-    setTrace(sample ? { ...EMPTY_TRACE, stencil: "120" } : EMPTY_TRACE);
-    setLocked([]);
-    setNotes([]);
+  }
+
+  /** 範例資料取代目前全部回合；本機檔案與雲端紀錄加成新回合（範例回合先移除），最多 MAX_RUNS 個 */
+  function loadRuns(list: Run[], sample: boolean, m?: RunMeta) {
+    const keep = sample ? [] : runs.filter((r) => !r.sample);
+    const next = [...keep, ...list].slice(-MAX_RUNS);
+    setRuns(next);
+    setRunId(list[0] ? list[0].id : null);
+    setMeta((old) => {
+      const out: Record<number, RunMeta> = {};
+      for (const r of next) out[r.id] = old[r.id] || m || (sample ? { ...NO_META, trace: { ...EMPTY_TRACE, stencil: "120" } } : NO_META);
+      return out;
+    });
+    resetView();
   }
 
   function onOpened(o: Opened) {
-    loadRuns([o.run], false);
     const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
     const pre = traceFromRecord(o.rec, stencil);
-    setTrace(pre.trace);
-    setLocked(pre.locked);
-    setNotes(o.notes);
+    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes });
+  }
+
+  function readyRun(r: Run) {
+    const t = (meta[r.id] || NO_META).trace;
+    return r.cfg.specSrc !== "none" && checkTrace(t, runFacts(r).boards.length).ready;
+  }
+
+  function switchRun(id: number) {
+    const r = runs.find((x) => x.id === id);
+    if (!r) return;
+    setRunId(id);
+    setScope({ group: "ALL", comp: null, from: 1, to: 0 });
+    setBoard(null);
+    setSpot(null);
+    if (!readyRun(r)) {
+      setStarted(false);
+      setLayer("load");
+    }
+  }
+
+  function removeRun(id: number) {
+    const next = runs.filter((r) => r.id !== id);
+    setRuns(next);
+    if (id === runId) {
+      setRunId(next.length ? next[next.length - 1].id : null);
+      resetView();
+    }
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -172,12 +226,7 @@ export function App() {
                           <button
                             type="button"
                             className={"node" + (r.id === runId ? " on" : "")}
-                            onClick={() => {
-                              setRunId(r.id);
-                              setScope({ group: "ALL", comp: null, from: 1, to: 0 });
-                              setBoard(null);
-                              setSpot(null);
-                            }}
+                            onClick={() => switchRun(r.id)}
                           >
                             {r.id === runId ? "▾ " : "▸ "}
                             {r.name}
@@ -219,6 +268,9 @@ export function App() {
               loadError={loadError}
               locked={locked}
               notes={notes}
+              runs={runs}
+              onPick={switchRun}
+              onRemove={removeRun}
               onOpened={onOpened}
               onSample={() => loadRuns(sampleRuns(), true)}
               onFile={onFile}
@@ -260,7 +312,9 @@ export function App() {
                 <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} />
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} />}
-              {layer === "report" && <LaterPage layer={layer} />}
+              {layer === "report" && (
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} />
+              )}
             </>
           )}
         </main>
@@ -278,6 +332,9 @@ function LoadPage(props: {
   loadError: string;
   locked: (keyof TraceInfo)[];
   notes: string[];
+  runs: Run[];
+  onPick: (id: number) => void;
+  onRemove: (id: number) => void;
   onOpened: (o: Opened) => void;
   onSample: () => void;
   onFile: (e: ChangeEvent<HTMLInputElement>) => void;
@@ -311,6 +368,25 @@ function LoadPage(props: {
             </div>
           )}
           {props.loadError && <p className="err">{props.loadError}</p>}
+          {props.runs.length > 1 && (
+            <div className="runs" data-testid="runs">
+              <b>已載入 {props.runs.length} 個回合</b>
+              <span className="mute small">最多 {MAX_RUNS} 個；「比較與報告」可以挑兩個比較</span>
+              <ul>
+                {props.runs.map((r) => (
+                  <li key={r.id} className={r.id === props.run?.id ? "on" : ""}>
+                    <button type="button" className="link" onClick={() => props.onPick(r.id)} aria-current={r.id === props.run?.id ? "true" : undefined}>
+                      {r.name}
+                    </button>
+                    {r.cfg.specSrc === "none" && <span className="pill ng">沒有規格</span>}
+                    <button type="button" className="btn ghost" onClick={() => props.onRemove(r.id)} aria-label={"移除 " + r.name}>
+                      移除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {run && facts && (
             <ul className="readout" aria-label="讀取結果">
               <li>✓ 讀到 {facts.boards.length} 片板、{facts.pads.toLocaleString("zh-Hant")} 筆焊墊量測</li>
@@ -743,29 +819,395 @@ function Pareto(props: { overview: Overview }) {
   );
 }
 
-const LATER: Record<"report", { title: string; q: string; items: string[]; from: string }> = {
-  report: { title: "比較與報告", q: "改善前後比較、報告與匯出", items: ["回合比較", "AI 診斷（標成推論）", "報告與匯出（帶追溯資訊與分析範圍）"], from: "現行的「比較與行動」「AI 診斷」「分析報告」" },
-};
+const LVL_TEXT: Record<string, string> = { ng: "嚴重", warn: "警示", info: "資訊" };
+const fmtPv = (p: number | null) => (p == null || !Number.isFinite(p) ? "" : p < 0.001 ? "p < 0.001" : `p = ${fmt(p, 3)}`);
+const fmtPpm = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
+const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFinite(b) ? `${fmt(a, d)} → ${fmt(b, d)}` : "—");
 
-function LaterPage(props: { layer: Layer }) {
-  if (props.layer !== "report") return null;
-  const L = LATER[props.layer];
+/** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
+function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void }) {
+  const [tab, setTab] = useState<"compare" | "report">("compare");
   return (
-    <section className="page later" aria-labelledby="h-later">
-      <h1 id="h-later">{L.title}</h1>
-      <p className="lede">{L.q}</p>
-      <div className="card">
-        <p>
-          <b>這一層的畫面在下一個 PR 搬進來。</b>上方的分析範圍已經會帶過來。
-        </p>
-        <ul>
-          {L.items.map((t) => (
-            <li key={t}>{t}</li>
-          ))}
-        </ul>
-        <p className="mute small">來自{L.from}</p>
+    <section className="page rp" aria-labelledby="h-rp">
+      <h1 id="h-rp" className="sr">比較與報告</h1>
+      <div className="tabs no-print" role="tablist" aria-label="比較與報告">
+        {(
+          [
+            ["compare", "回合比較"],
+            ["report", "分析報告"],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
       </div>
+      {tab === "compare" ? <ComparePanel runs={props.runs} current={props.run} /> : <ReportDoc {...props} />}
     </section>
+  );
+}
+
+function ComparePanel(props: { runs: Run[]; current: Run }) {
+  const cands = props.runs.filter((r) => r.cfg.specSrc !== "none");
+  const [aId, setA] = useState<number | null>(null);
+  const [bId, setB] = useState<number | null>(null);
+  const [m, setM] = useState("volume");
+  const a = cands.find((r) => r.id === aId) || cands[0] || null;
+  const b = cands.find((r) => r.id === bId && r.id !== a?.id) || cands.find((r) => r.id !== a?.id) || null;
+  const common = a && b ? a.metrics.filter((k) => b.metrics.includes(k)) : [];
+  const metric = common.includes(m) ? m : common.includes("volume") ? "volume" : common[0] || "volume";
+  const cmp = useMemo<CompareView | null>(() => (a && b ? computeCompare(a, b, metric) : null), [a, b, metric]);
+  if (!a || !b || !cmp) {
+    return (
+      <div className="card" data-testid="cmp-none">
+        <h2>需要至少兩個有規格的回合</h2>
+        <p className="mute">到「載入」再加入一個回合（雲端紀錄或本機檔案），或載入範例資料（2 個回合）。</p>
+      </div>
+    );
+  }
+  const opts = (exclude: number) => cands.filter((r) => r.id !== exclude).map((r) => <option key={r.id} value={r.id}>{r.name}</option>);
+  const gs = cmp.lines.filter((l) => !l.overall);
+  const arrow = (t: Trend) => (t === "up" ? <span className="up"> ▲</span> : t === "down" ? <span className="down"> ▼</span> : null);
+  return (
+    <>
+      <div className="cmp-pick">
+        <label>
+          A（基準）
+          <select value={a.id} onChange={(e) => setA(Number(e.target.value))} aria-label="比較基準 A">
+            {opts(b.id)}
+          </select>
+        </label>
+        <label>
+          B（比較）
+          <select value={b.id} onChange={(e) => setB(Number(e.target.value))} aria-label="比較對象 B">
+            {opts(a.id)}
+          </select>
+        </label>
+        <label>
+          Ppk 項目
+          <select value={metric} onChange={(e) => setM(e.target.value)} aria-label="Ppk 項目">
+            {common.map((k) => (
+              <option key={k} value={k}>
+                {METRICS[k] ? METRICS[k].label : k}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="mute small">全板比較，不隨分析範圍變動</span>
+      </div>
+      <div className={"card verdict " + cmp.level} data-testid="cmp-verdict">
+        <h2>
+          {cmp.nameB} 相對 {cmp.nameA}：{cmp.verdict}
+        </h2>
+        <p>
+          改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtPpm(cmp.ppm[0])} → {fmtPpm(cmp.ppm[1])} PPM（{fmtPv(cmp.ppmP)}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
+        </p>
+      </div>
+      <div className="card">
+        <div className="scroll">
+          <table className="cmp" aria-label="回合比較" data-testid="cmp-table">
+            <thead>
+              <tr>
+                <th>元件群組</th>
+                <th className="num">面積比</th>
+                <th className="num">轉移效率 %</th>
+                <th className="num">錫量 CV %</th>
+                <th className="num">{METRICS[metric] ? METRICS[metric].short : metric} Ppk</th>
+                <th className="num">不良 PPM（全部判定項目）</th>
+                <th>判定</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cmp.lines.map((l) => (
+                <tr key={l.group} className={l.overall ? "all" : ""}>
+                  <th scope="row">{l.group}</th>
+                  <td className="num">{pair(l.ar[0], l.ar[1])}</td>
+                  <td className="num">
+                    {pair(l.te[0], l.te[1], 1)}
+                    {arrow(l.teTrend)}
+                    {l.teP != null && <span className="mute small"> {fmtPv(l.teP)}</span>}
+                  </td>
+                  <td className="num">{pair(l.cv[0], l.cv[1], 1)}</td>
+                  <td className="num">
+                    {pair(l.ppk[0], l.ppk[1])}
+                    {arrow(l.ppkTrend)}
+                  </td>
+                  <td className="num">
+                    {fmtPpm(l.ppm[0])} → {fmtPpm(l.ppm[1])}
+                    {arrow(l.ppmTrend)}
+                    <span className="mute small"> {fmtPv(l.ppmP)}</span>
+                  </td>
+                  <td>
+                    <span className={"pill " + ({ 改善: "ok", 惡化: "ng", 有好有壞: "warn" } as Record<string, string>)[l.verdict]}>{l.verdict}</span>
+                    {(l.better.length > 0 || l.worse.length > 0) && (
+                      <div className="mute small">
+                        {[l.better.length ? "改善：" + l.better.join("、") : "", l.worse.length ? "惡化：" + l.worse.join("、") : ""].filter(Boolean).join("；")}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {gs.length > 0 && (
+        <div className="two">
+          <PairBars title="轉移效率 %（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.te[0])} b={gs.map((l) => l.te[1])} names={[cmp.nameA, cmp.nameB]} d={1} />
+          <PairBars title="不良 PPM（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.ppm[0])} b={gs.map((l) => l.ppm[1])} names={[cmp.nameA, cmp.nameB]} d={0} />
+        </div>
+      )}
+      <div className="card">
+        <h2>問題比較</h2>
+        <div className="scroll">
+          <table aria-label="問題比較" data-testid="cmp-issues">
+            <thead>
+              <tr>
+                <th>面向</th>
+                <th className="num">A 嚴重／警示</th>
+                <th className="num">B 嚴重／警示</th>
+                <th>變化</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cmp.cats.map((c) => (
+                <tr key={c.cat}>
+                  <th scope="row">{c.cat || "其他"}</th>
+                  <td className="num">
+                    {c.a[0]}／{c.a[1]}
+                  </td>
+                  <td className="num">
+                    {c.b[0]}／{c.b[1]}
+                  </td>
+                  <td>
+                    <span className={"pill " + (c.change === "減少" ? "ok" : c.change === "增加" ? "ng" : "")}>{c.change}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="two">
+          <div>
+            <h3>A 有、B 已消失</h3>
+            <ul data-testid="cmp-gone">{cmp.gone.length ? cmp.gone.map((t, i) => <li key={i}>{t}</li>) : <li className="mute">無</li>}</ul>
+          </div>
+          <div>
+            <h3>B 新出現或仍存在</h3>
+            <ul data-testid="cmp-inb">
+              {cmp.inB.length ? (
+                cmp.inB.map((x, i) => (
+                  <li key={i}>
+                    {x.isNew && <span className="pill warn">新</span>} {x.title}
+                  </li>
+                ))
+              ) : (
+                <li className="mute">無</li>
+              )}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PairBars(props: { title: string; labels: string[]; a: number[]; b: number[]; names: [string, string]; d: number }) {
+  const W = 520, H = 220, L = 46, B = 54, T = 12;
+  const max = Math.max(1e-9, ...props.a.filter(Number.isFinite), ...props.b.filter(Number.isFinite));
+  const n = props.labels.length, bw = (W - L - 8) / n;
+  const y = (v: number) => T + (H - T - B) * (1 - (Number.isFinite(v) ? v : 0) / max);
+  return (
+    <div className="card">
+      <h2>{props.title}</h2>
+      <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${props.title}：A ${props.names[0]}，B ${props.names[1]}`}>
+        <line x1={L} x2={W - 4} y1={H - B} y2={H - B} className="axis" />
+        <text x={L - 4} y={T + 4} className="tick" textAnchor="end">
+          {fmt(max, props.d)}
+        </text>
+        <text x={L - 4} y={H - B} className="tick" textAnchor="end">
+          0
+        </text>
+        {props.labels.map((g, i) => {
+          const x = L + i * bw + bw * 0.15, w = bw * 0.35;
+          return (
+            <g key={g}>
+              <rect x={x} y={y(props.a[i])} width={w} height={H - B - y(props.a[i])} className="ba">
+                <title>{`A ${g} ${fmt(props.a[i], props.d)}`}</title>
+              </rect>
+              <rect x={x + w} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} className="bb">
+                <title>{`B ${g} ${fmt(props.b[i], props.d)}`}</title>
+              </rect>
+              <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
+                {g.length > 10 ? g.slice(0, 9) + "…" : g}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="legend small">
+        <span className="sw ba" />A {props.names[0]} <span className="sw bb" />B {props.names[1]}
+      </p>
+    </div>
+  );
+}
+
+function specSource(run: Run) {
+  const ps = run.cfg.partSpec as { part?: string; ver?: number } | null | undefined;
+  if (run.cfg.specSrc === "part" && ps) return `料號 ${ps.part} 預設規格 v${ps.ver}`;
+  return run.sample ? "內建示範規格" : "示範規格（本機檔案）";
+}
+
+function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string }) {
+  const { run, view, scope } = props;
+  const { result, overview } = view;
+  const rel = useMemo<RelationsView>(() => computeRelations(run, scope, { metric: props.metric }), [run, scope, props.metric]);
+  const ver = typeof document !== "undefined" ? document.querySelector("#appVer")?.textContent || "" : "";
+  const now = new Date().toLocaleString("zh-TW", { hour12: false });
+  const range = [scope.group === "ALL" ? "全部元件" : `元件群組 ${scope.group}`, scope.comp ? `元件 ${scope.comp}` : "", `第 ${view.boardRange[0]}–${view.boardRange[1]} 片（共 ${view.boardsTotal} 片）`].filter(Boolean).join("，");
+  const v = result.verdict;
+  return (
+    <>
+      <div className="no-print rp-actions">
+        <button type="button" className="btn primary" onClick={() => window.print()}>
+          列印或存成 PDF
+        </button>
+      </div>
+      <article className="report-doc" data-testid="report">
+        <h1>SPI·SPC 分析報告</h1>
+        <table className="kv">
+          <tbody>
+            <tr>
+              <th>產生時間</th>
+              <td>{now}</td>
+            </tr>
+            <tr>
+              <th>系統版本</th>
+              <td>{ver}</td>
+            </tr>
+            <tr>
+              <th>回合</th>
+              <td>{run.name}</td>
+            </tr>
+            <tr>
+              <th>追溯資訊</th>
+              <td>{traceLine(props.trace).join("，")}{props.trace.lot.trim() ? `，批號 ${props.trace.lot.trim()}` : ""}，鋼板 {props.trace.stencil.trim() || "未填"} µm</td>
+            </tr>
+            <tr>
+              <th>分析範圍</th>
+              <td>{range}</td>
+            </tr>
+            <tr>
+              <th>規格來源</th>
+              <td>{specSource(run)}</td>
+            </tr>
+            {props.notes.map((n) => (
+              <tr key={n}>
+                <th>{n.split("：")[0]}</th>
+                <td>{n.split("：").slice(1).join("：")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <h2>一、執行摘要</h2>
+        <ul>
+          <li>
+            綜合判定：{v ? v.label : "—"}
+            {v && v.reasons && v.reasons.length ? `（${v.reasons.join("；")}）` : ""}
+          </li>
+          <li data-testid="report-headline">{result.headline}</li>
+          <li>實際不良 PPM：{result.defectPpm == null ? "—" : fmtInt(result.defectPpm)}</li>
+          <li>最差群組（體積 Cpk）：{overview.worstGroup ?? "—"}</li>
+          <li>
+            資料：{overview.boards} 片板、{overview.pads.toLocaleString("zh-Hant")} 筆焊墊量測
+          </li>
+        </ul>
+
+        <h2>二、焦點問題（{result.problemCount} 個）</h2>
+        {result.problems.length === 0 ? (
+          <p>未偵測到統計上顯著的問題</p>
+        ) : (
+          <ol data-testid="report-problems">
+            {result.problems.map((p) => (
+              <li key={p.key}>
+                <b>
+                  ［{LVL_TEXT[p.lv] || p.lv}］{p.name}
+                </b>
+                ：{p.title}（{p.count} 項證據）
+                {p.actions.length > 0 && <div className="small">建議動作：{p.actions.join("；")}</div>}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        <h2>三、量測項目總表</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>規格</th>
+              <th className="num">平均</th>
+              <th className="num">σ</th>
+              <th className="num">Cpk</th>
+              <th className="num">超規</th>
+            </tr>
+          </thead>
+          <tbody data-testid="report-metrics">
+            {overview.metrics.map((m) => (
+              <tr key={m.key}>
+                <th scope="row">
+                  {m.label} <span className="small">{m.unit}</span>
+                </th>
+                <td>{specText(m)}</td>
+                <td className="num">{fmt(m.mean, 1)}</td>
+                <td className="num">{fmt(m.sd, 1)}</td>
+                <td className="num">
+                  {fmt(m.cpk)}
+                  {m.cpkGroup ? ` ${m.cpkGroup}` : ""}
+                </td>
+                <td className="num">{m.outPct == null ? "—" : `${fmt(m.outPct, 1)} %`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <h2>四、不良類型</h2>
+        {overview.pareto.length === 0 ? (
+          <p>無不良焊墊</p>
+        ) : (
+          <ul>
+            {overview.pareto.map((p) => (
+              <li key={p.code}>
+                {p.label}：{p.count.toLocaleString("zh-Hant")}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <h2>五、交叉驗證（{rel.label}）</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>面向</th>
+              <th>來源</th>
+              <th>判定</th>
+              <th>依據</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rel.checks.map((x) => (
+              <tr key={x.k}>
+                <th scope="row">{x.k}</th>
+                <td>{x.src}</td>
+                <td>{({ ok: "一致／正常", warn: "警示", ng: "異常", na: "—" } as Record<string, string>)[x.st]}</td>
+                <td>{x.ev}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </article>
+    </>
   );
 }
 
