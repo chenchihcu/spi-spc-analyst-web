@@ -456,6 +456,7 @@ function MorphCard(props: { x: DeepExt }) {
         <h2>形貌指標</h2>
         {m.has && <span className="mute small">檢測 {m.nBm} 處間距、{m.nPk} 處拉尖</span>}
       </div>
+      <p className="mute small">全板分析，不隨元件範圍變動</p>
       {!m.has ? (
         <Na testid="morph-na">此資料未包含 3D 形貌特徵欄位（橋接餘裕／脫模拉尖／共面性／覆蓋率）</Na>
       ) : (
@@ -618,6 +619,7 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
             全體不良率 {(s.pfm.rate * 100).toFixed(2)}%（{s.pfm.totalD} / {s.pfm.totalN}）
           </span>
         </div>
+        <p className="mute small">全板分析，不隨元件範圍變動</p>
         <div className="scroll">
           <table aria-label="板號與元件群組不良矩陣" data-testid="pfm-tbl">
             <thead>
