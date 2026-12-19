@@ -2,7 +2,7 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, S, analyze, autoMap, buildRows, calcAcfPacf, compareRuns, hotellingT2, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, S, adVerdict, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -182,6 +182,45 @@ export function computeControlExt(run, scope, pick) {
   const dims = pick.dims && pick.dims.length ? pick.dims : ["area", "height"];
   const t2 = hotellingT2(getT2BoardsData(S.rows, dims), { dims });
   return { acf, t2, dims };
+}
+
+/** 第 2 層的製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk。
+ *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
+export function computeCapExt(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  const A = analyze(S), m = A.m;
+  // 常態機率圖：與現行版相同，最多畫約 500 點
+  const all = A.rows.map((r) => r[m]).sort((a, b) => a - b), n = all.length, step = Math.max(1, Math.floor(n / 500)), qq = [];
+  for (let i = 0; i < n; i += step) qq.push({ z: invPhi((i + 0.5) / n), v: all[i] });
+  const mixN = !!(A.mixed && A.eta2 >= 0.06);
+  const normal = { mixed: mixN, adP: A.ad ? A.ad.p : NaN, adSampled: A.ad && A.ad.sampled ? A.ad.sampled : 0, adText: A.ad ? adVerdict(A.ad) : "", swW: A.sw && A.sw.valid ? A.sw.w : NaN, swP: A.sw && A.sw.valid ? A.sw.p : NaN, swReason: A.sw && !A.sw.valid ? A.sw.reason || "" : "", mean: A.gMean, sd: A.overallSd };
+  // 盒鬚圖
+  const five = (lab, vals) => ({ lab, n: vals.length, min: vals[0] || 0, max: vals[vals.length - 1] || 0, med: quant(vals, 0.5) || 0, q1: quant(vals, 0.25) || 0, q3: quant(vals, 0.75) || 0, out: false });
+  let box;
+  if (pick.boxBy === "group") {
+    box = A.groups.map((g) => five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)));
+  } else if (pick.boxBy === "pad") {
+    const pm = new Map();
+    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
+    box = [];
+    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
+    box = box.slice(0, 30);
+  } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
+  // 焊墊 Cpk 排行（前 15）
+  const V = advAnalyze(S, A);
+  const padCpk = { total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
+  // 分側 PPM／DPMO
+  const curSp = specOfGroup(S, scopeSpecGroup(S), S.metric), srows = S.rows.filter((r) => inScopeS(r));
+  const sided = formatSidedPpmBlock(computeSidedPpmBlock(srows, curSp, S.metric, { boards: [...new Set(srows.map((r) => r.board))] }), fmtPpm);
+  // Ca–Cp 四象限：單一元件時依焊墊、單一群組時依元件、全部時依群組
+  const keyFn = S.comp ? (r) => r.pad || r.pin || "焊墊" : S.group && S.group !== "ALL" ? (r) => compKeyOf(r) : (r) => r.group;
+  const unit = S.comp ? "焊墊" : S.group && S.group !== "ALL" ? "元件" : "群組";
+  const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn);
+  // 滑動視窗 Cpk
+  const byB = new Map();
+  for (const r of A.rows) { let l = byB.get(r.board); if (!l) byB.set(r.board, (l = [])); l.push(r[m]); }
+  const roll = calcRollingCpk(A.boards.map((b) => ({ lab: b, vals: byB.get(b) || [] })), A.sp, pick.win || 5);
+  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */

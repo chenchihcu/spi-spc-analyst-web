@@ -10,11 +10,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { ControlExt, Run, Scope, View } from "./engine.mjs";
-import { Bars, Legend, LineLimit } from "./charts.tsx";
+import type { CapExt, ControlExt, Run, Scope, View } from "./engine.mjs";
+import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 
@@ -73,6 +73,12 @@ export function App() {
   const ext = useMemo<ControlExt | null>(
     () => (run && started && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
     [run, started, layer, scope, metric, dims],
+  );
+  const [boxBy, setBoxBy] = useState("board");
+  const [win, setWin] = useState(5);
+  const capx = useMemo<CapExt | null>(
+    () => (run && started && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
+    [run, started, layer, scope, metric, boxBy, win],
   );
   const detail = useMemo<DetailView | null>(
     () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
@@ -304,6 +310,11 @@ export function App() {
                 <ItemPage
                   item={item}
                   ext={ext}
+                  capx={capx}
+                  boxBy={boxBy}
+                  setBoxBy={setBoxBy}
+                  win={win}
+                  setWin={setWin}
                   dims={dims}
                   setDims={setDims}
                   metrics={view.overview.metrics}
@@ -1225,6 +1236,11 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
 function ItemPage(props: {
   item: ItemView;
   ext: ControlExt | null;
+  capx: CapExt | null;
+  boxBy: string;
+  setBoxBy: (b: string) => void;
+  win: number;
+  setWin: (w: number) => void;
   dims: string;
   setDims: (d: string) => void;
   metrics: MetricSummary[];
@@ -1322,6 +1338,8 @@ function ItemPage(props: {
         <GroupPanel item={item} onGroup={props.onGroup} />
       </div>
 
+      {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} />}
+
       {props.ext && (
         <div className="two">
           <AcfCard ext={props.ext} label={item.label} />
@@ -1329,6 +1347,145 @@ function ItemPage(props: {
         </div>
       )}
     </section>
+  );
+}
+
+const BOX_BY: readonly [string, string][] = [
+  ["board", "依板"],
+  ["group", "依元件群組"],
+  ["pad", "依焊墊（前 30 個）"],
+];
+const ZONE: Record<string, [string, string]> = { healthy: ["健康", "z-ok"], offCenter: ["偏心可調回", "z-warn"], highVar: ["變異過大", "z-acc"], both: ["雙重失控", "bad"] };
+const pv = (p: number) => (p < 0.001 ? "< 0.001" : `＝${fmt(p, 3)}`);
+
+/** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk（與現行版「製程能力」頁同一組函式） */
+function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void }) {
+  const { x, item } = props;
+  const nm = x.normal;
+  const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
+  const valid = x.cacp.pts.filter((p) => !p.zeroVar && p.cp != null);
+  const yMax = x.cacp.softYMax || 3.5;
+  const xLim = Math.min(150, Math.ceil(Math.max(40, ...valid.map((p) => Math.abs(p.ca))) / 10) * 10);
+  const roll = x.roll;
+  return (
+    <>
+      <div className="two">
+        <div className="card" data-testid="qq">
+          <div className="card-head">
+            <h2>常態機率圖</h2>
+          </div>
+          <p className="small" data-testid="qq-summary">
+            {nm.mixed
+              ? "元件群組混合，常態性不具意義；請選單一群組"
+              : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${pv(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${pv(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
+          </p>
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={item.label} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+        </div>
+        <div className="card" data-testid="box">
+          <div className="card-head">
+            <h2>盒鬚圖</h2>
+            <span className="charts">
+              <label>
+                分組
+                <select value={props.boxBy} onChange={(e) => props.setBoxBy(e.target.value)} aria-label="盒鬚圖分組">
+                  {BOX_BY.map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>
+          </div>
+          <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} label={`${item.label} 盒鬚圖`} testid="box-chart" />
+          <Legend>{x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}</Legend>
+        </div>
+      </div>
+      <div className="two">
+        <div className="card" data-testid="padcpk">
+          <div className="card-head">
+            <h2>焊墊 Cpk 排行</h2>
+          </div>
+          <p className="small" data-testid="padcpk-summary">
+            {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
+          </p>
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" />
+        </div>
+        <div className="card" data-testid="sided">
+          <div className="card-head">
+            <h2>雙邊規格分側 PPM／DPMO</h2>
+          </div>
+          <div className="tiles">
+            <Tile label="低於下限 PPM">{x.sided.belowLslPpm}</Tile>
+            <Tile label="高於上限 PPM">{x.sided.aboveUslPpm}</Tile>
+            <Tile label="合併事件 DPMO">{x.sided.eventDpmo}</Tile>
+            <Tile label="合併板 DPMO">{x.sided.boardDpmo}</Tile>
+          </div>
+          {x.sided.note && <p className="mute small">{x.sided.note}</p>}
+        </div>
+      </div>
+      <div className="two">
+        <div className="card" data-testid="cacp">
+          <div className="card-head">
+            <h2>製程能力四象限圖</h2>
+          </div>
+          {x.cacp.insufficient ? (
+            <p className="mute">{x.cacp.reason || "無法繪製四象限圖"}</p>
+          ) : (
+            <>
+              <p className="small" data-testid="cacp-summary">
+                {x.cacp.pts.length} 個{x.cacpUnit}：健康 {x.cacp.counts.healthy}、偏心可調回 {x.cacp.counts.offCenter}、變異過大 {x.cacp.counts.highVar}、雙重失控 {x.cacp.counts.both}
+                {x.cacp.counts.zeroVar ? `；另有 ${x.cacp.counts.zeroVar} 個${x.cacpUnit}變異為零，沒有畫` : ""}
+              </p>
+              <Scatter
+                xs={valid.map((p) => Math.max(-xLim, Math.min(xLim, p.ca)))}
+                ys={valid.map((p) => Math.min(yMax, p.cp as number))}
+                cls={valid.map((p) => (ZONE[p.zone] || ["", "dot"])[1])}
+                xLabel="準度偏移 Ca (%)"
+                yLabel="精密度 Cp"
+                label="製程能力四象限圖"
+                refY={1.33}
+                refXs={[-25, 25]}
+                xRange={[-xLim, xLim]}
+                yRange={[0, yMax]}
+                testid="cacp-chart"
+              />
+              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；橫線 Cp 1.33，直虛線 Ca ±25%</Legend>
+            </>
+          )}
+        </div>
+        <div className="card" data-testid="roll">
+          <div className="card-head">
+            <h2>滑動視窗 Cpk 趨勢</h2>
+            <span className="charts">
+              <label>
+                視窗
+                <select value={props.win} onChange={(e) => props.setWin(Number(e.target.value))} aria-label="滑動視窗板數">
+                  {[3, 5, 7, 10].map((k) => (
+                    <option key={k} value={k}>
+                      {k} 板
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>
+          </div>
+          {roll.insufficient ? (
+            <p className="mute">{roll.reason || "板數不足，無法計算滑動 Cpk"}</p>
+          ) : (
+            <>
+              <p className="small" data-testid="roll-summary">
+                視窗 {roll.windowSize} 板
+                {roll.slope != null ? (roll.slope < -0.02 ? `，衰退斜率 ${fmt(roll.slope, 3)}／板` : roll.slope > 0.02 ? `，上升斜率 +${fmt(roll.slope, 3)}／板` : "，趨勢平穩") : ""}
+                {roll.downgraded ? "（總板數少於所選視窗，已自動調整）" : ""}
+              </p>
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} limit={roll.pts.map(() => 1)} flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} />
+              <Legend>實線是視窗 Cpk，藍線 1.33，紅虛線 1.00</Legend>
+            </>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
