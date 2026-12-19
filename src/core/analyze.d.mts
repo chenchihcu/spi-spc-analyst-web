@@ -89,6 +89,8 @@ export interface Analysis {
   eta2?: number;
   pareto: Record<string, number>;
   defRows: Row[];
+  /** 交叉驗證：各項結論與其依據（st：ok／warn／ng／na） */
+  xv?: { rows: { k: string; src: string; st: string; ev: string }[] };
   [k: string]: unknown;
 }
 

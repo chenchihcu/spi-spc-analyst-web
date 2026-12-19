@@ -1,5 +1,5 @@
 // 新版面預覽（src/next，React＋TypeScript）：建置後在 jsdom 操作一遍，確認
-// 分析順序、必填欄位擋住開始分析、第 1 層 6 項總表、第 2 層單一項目、第 3 層細節，以及主數字與分析結果層、統計核心一致。
+// 分析順序、必填欄位擋住開始分析、第 1 層 6 項總表、第 2 層單一項目、第 3 層細節、第 4 層相互關係，以及主數字與分析結果層、統計核心一致。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -9,6 +9,8 @@ import { buildOverview } from "../src/app/overview.mts";
 import { checkTrace, EMPTY_TRACE } from "../src/app/trace.mts";
 import { buildItem, CHART_KINDS } from "../src/app/item.mts";
 import { buildDetail, RAW_LIMIT } from "../src/app/detail.mts";
+import { buildRelations } from "../src/app/relations.mts";
+import * as ext from "../lib/spi-stats-ext.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 8000) {
@@ -119,7 +121,33 @@ test("detail：第 3 層的逐板統計、位置圖、單一焊墊與原始資�
   }
 });
 
-test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 細節，範圍、項目、管制圖、板、焊墊切換後數字跟著變", async () => {
+test("relations：第 4 層的相關矩陣、變異分解、分層比較、多變異圖與交叉驗證直接取統計核心", () => {
+  const base = sampleState();
+  for (const scope of [{ group: "ALL" }, { group: "U2 BGA" }]) {
+    for (const metric of ["volume", "offx"]) {
+      const st = { ...base, ...scope, metric };
+      const A = core.analyze(st);
+      const tag = `${scope.group} ${metric}`;
+      const r = buildRelations(A, st);
+      const adv = core.advAnalyze(st, A);
+      assert.deepEqual(r.corr.keys, adv.corr.ms, tag);
+      assert.deepEqual(r.corr.m, adv.corr.m, tag + " 相關矩陣＝advAnalyze");
+      assert.equal(r.corr.n, adv.corr.n);
+      assert.deepEqual(r.variance, ext.calcVarianceComponents(A.rows, metric), tag + " 變異分解");
+      assert.deepEqual(r.multiVari, ext.calcMultiVari(A.rows, metric, A.boards, 30), tag + " 多變異圖");
+      assert.deepEqual(r.checks.map((c) => c.ev), A.xv.rows.map((c) => c.ev), tag + " 交叉驗證＝analyze().xv");
+      const stroke = r.factors.find((f) => f.key === "stroke");
+      if (adv.stroke) assert.equal(stroke.p, adv.stroke.p, tag + " 刮刀方向 p");
+      else assert.ok(stroke.reason);
+      assert.equal(r.factors.find((f) => f.key === "wipe").p, adv.wipe.p);
+      const prof = ext.calcBoardProfileXY(A.rows, metric, { bins: 10 });
+      assert.equal(r.factors.find((f) => f.key === "posX").p, prof.xAxis.p, tag + " 板面 X 方向 p");
+      assert.equal(r.factors.find((f) => f.key === "posY").p, prof.yAxis.p);
+    }
+  }
+});
+
+test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 細節 → 4 相互關係，範圍、項目、管制圖、板、焊墊切換後數字跟著變", async () => {
   const html = await renderNextHtml({ minify: false });
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
   const { document, window } = dom.window;
@@ -209,6 +237,18 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
     const shown = document.querySelector("[data-testid=pad] tr[data-metric=offx] td").textContent;
     assert.ok(shown.startsWith(row.offx.toLocaleString("zh-Hant", { minimumFractionDigits: 1, maximumFractionDigits: 1 })), "焊墊數值＝量測列");
     assert.match(document.querySelector("[data-testid=raw-count]").textContent, /^25 筆$/, "原始資料改成該焊墊在各板");
+
+    // 第 4 層：同一個範圍與量測項目
+    btn("4 相互關係").click();
+    await until(() => document.querySelector("#h-l4"), "第 4 層");
+    assert.equal(document.querySelector(".l4 .tab.on").textContent, "X 偏移");
+    const Ar = core.analyze({ ...st, metric: "offx" });
+    const adv = core.advAnalyze({ ...st, metric: "offx" }, Ar);
+    assert.equal(document.querySelectorAll("[data-testid=corr] tbody tr").length, adv.corr.ms.length, "相關矩陣每個項目一列");
+    assert.equal(document.querySelectorAll("[data-testid=factors] tbody tr").length, 4, "刮刀、擦拭、X、Y 四個因素");
+    assert.equal(document.querySelectorAll("[data-testid=checks] li").length, Ar.xv.rows.length, "交叉驗證＝analyze().xv");
+    const vc = ext.calcVarianceComponents(Ar.rows, "offx");
+    if (!vc.insufficient) assert.equal(document.querySelectorAll("[data-testid=variance] li").length, vc.layers.length);
     btn("1 大方向").click();
     const narrowed = await until(() => { const h = document.querySelector("[data-testid=headline]"); return h && h.textContent !== full ? h.textContent : null; }, "範圍縮小後主數字改變");
     assert.match(document.querySelector(".scope .now").textContent, /目前範圍：(?!全部元件群組)/);
