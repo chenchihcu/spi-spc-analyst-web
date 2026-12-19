@@ -2,7 +2,7 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -338,4 +338,69 @@ export function computeStatsList(run, scope, pick) {
     list: data.slice(0, 100).map((d) => ({ board: d.board, refdes: d.refdes, pad: d.pad, group: d.group, metric: d.metric, value: d.value, mean: d.mean, sd: d.sd, z: d.z, rule: d.rule })),
     pfm: { groups: pfm.groups, totalN: pfm.totalN, totalD: pfm.totalD, rate: pfm.overallRate, boards: pfm.matrix.map((b) => ({ board: b.board, total: b.total, defects: b.defects, rate: b.rate, cells: pfm.groups.map((g) => ({ d: b.groups[g].d, n: b.groups[g].n })) })), groupTotals: pfm.groups.map((g) => ({ d: pfm.groupTotals[g].d, n: pfm.groupTotals[g].n, rate: pfm.groupTotals[g].rate })) },
   };
+}
+
+const FULL = { group: "ALL", comp: null, from: 1, to: 0 };
+
+/** 鋼板開孔修改建議（DFM）與印刷機閉環補償：全板計算，與現行版「改善與實驗 → 開孔建議」同一組函式（dfmTable、calcPrinterCorrection） */
+export function computeDfm(run) {
+  const { rows } = setScope(run, FULL, {});
+  const A = analyze(S);
+  S.A = A;
+  const F = issuesOf(rows);
+  S.F = F;
+  const D = dfmTable(S);
+  const pads = F.filter((x) => x.cat === "焊墊位置").map((x) => ({ title: x.title, facts: [...x.facts] }));
+  const pc = A.printerCorr || calcPrinterCorrection(S.rows);
+  return {
+    stencil: S.stencil, step: !!(S.step && S.step.on),
+    rows: D.map((x) => ({ g: x.g, geomAssumed: !!x.geomAssumed, apDim: x.geomAssumed ? "—" : x.ap.shape === "round" ? "Ø" + fmtN(x.ap.L, 3) : fmtN(x.ap.L, 3) + "×" + fmtN(x.ap.W, 3), apSrc: x.geomAssumed ? "未提供尺寸" : x.ap.src, thk: x.thk, ar: x.ar, asp: x.asp, te: x.te, cv: x.cv, cpk: x.cpk, ppm: x.ppm, lvl: x.lvl, score: x.score, sc: { ...x.sc }, acts: x.acts.map((a) => ({ act: a.act, why: a.why, exp: a.exp })) })),
+    pads,
+    pc: pc && pc.valid ? { valid: true, boards: [...pc.evaluatedBoards], damping: pc.damping, dx: pc.correction.offsetX_um, dy: pc.correction.offsetY_um, dt: pc.correction.offsetTheta_deg, clean: !!pc.stencilCleaning.triggerClean, apply: pc.actionRecommended === "APPLY_ON_NEXT_BOARD" } : { valid: false },
+  };
+}
+const fmtN = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+
+/** 讀入回焊後檢查（AOI）結果；格式與現行版相同 */
+export function aoiFromText(text) { return parseAOI(text); }
+/** 示範用 AOI 結果（與現行版「載入範例」相同） */
+export function aoiSample(run) { setScope(run, FULL, {}); return parseAOI(sampleAOI(S)); }
+/** SPI × AOI 關聯：全板，與現行版同一個 aoiCorr() */
+export function computeAoi(run, aoi, metric, bw) {
+  setScope(run, FULL, {});
+  const ms = run.metrics.filter((k) => k !== "offx" && k !== "offy");
+  const m = ms.includes(metric) ? metric : ms.includes("volume") ? "volume" : ms[0];
+  const ac = aoiCorr(S, aoi, m, Math.max(1, +bw || 10));
+  const boardsA = [...new Set(aoi.map((a) => a.board))].slice(0, 5), boardsS = [...new Set(S.rows.map((x) => x.board))].slice(0, 5);
+  return { metric: m, metrics: ms, bw: Math.max(1, +bw || 10), aoiN: aoi.length, spec: fmtSpecSpan(S.specs[m]), sampleA: boardsA, sampleS: boardsS, ...JSON.parse(JSON.stringify({ ...ac, welch: ac.welch ? { p: ac.welch.p } : null })) };
+}
+
+/** 印刷參數實驗（DOE）：各因子主效應、參數組合排序與雙因子交互作用，與現行版同一個 doeAnalyze() */
+export function computeDoe(run, resp) {
+  setScope(run, FULL, {});
+  const r = RESP[resp] ? resp : "vol";
+  const D = doeAnalyze(S, r);
+  const resps = Object.entries(RESP).map(([k, v]) => [k, v.label]);
+  if (!D) return { resp: r, resps, none: true };
+  const fl = (k) => (FACT[k] ? FACT[k].label : k), fu = (k) => (FACT[k] ? FACT[k].unit : "");
+  return {
+    resp: r, resps, none: false, n: D.n, respLabel: RESP[r].label, facs: D.facs.map((k) => ({ k, label: fl(k), unit: fu(k) })),
+    eff: D.eff.map((e) => ({ k: e.k, label: fl(e.k), unit: fu(e.k), lv: [...e.lv], means: [...e.means], effect: e.effect, p: e.p })),
+    combos: D.combos.map((c) => ({ fv: D.facs.map((k) => `${fl(k)} ${c.fv[k]} ${fu(k)}`).join("、"), n: c.n, vol: c.vol, cv: c.cv, def: c.def })),
+    inter: !D.interaction || D.interaction.insufficient ? { insufficient: true, reason: (D.interaction && D.interaction.reason) || "有效因子不足 2 個，無法繪製雙因子交互作用圖" }
+      : { insufficient: false, pairs: D.interaction.pairs.map((p) => ({ a: fl(p.a), ua: fu(p.a), b: fl(p.b), ub: fu(p.b), levelsA: [...p.levelsA], series: p.series.map((s) => ({ levelB: s.levelB, means: [...s.means] })), F: p.F, p: p.p, significant: !!p.significant, noTestReason: p.noTestReason || "" })) },
+  };
+}
+/** DOE 示範回合（與現行版「載入 DOE 範例回合」相同的資料） */
+export function doeSampleRun() { return makeRun("DOE · 印刷參數 2³ 全因子", sampleData({ variant: "DOE" }), BASE_METRICS, {}, true); }
+
+/** 量測系統分析（GR&R）：重複量測檔，與現行版同一個 grrAnalyze()；公差取目前回合的規格 */
+export function grrFromText(text) { return parseGRR(text); }
+export function grrSample(run) { setScope(run, FULL, {}); return parseGRR(sampleGRR(S)); }
+export function computeGrr(run, grr, metric) {
+  setScope(run, FULL, {});
+  const m = grr.metrics.includes(metric) ? metric : grr.metrics[0];
+  const sp = S.specs[m], tol = sp && hasTwoSpec(sp) ? sp.usl - sp.lsl : NaN;
+  const R = grrAnalyze(grr.rows, m, tol);
+  return { metric: m, metrics: [...grr.metrics], tol, ...JSON.parse(JSON.stringify(R)) };
 }

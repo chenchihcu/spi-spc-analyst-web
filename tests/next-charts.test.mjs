@@ -325,3 +325,85 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     classic.window.close();
   }
 });
+
+test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE、GR&R 和現行版相同", async () => {
+  const classic = classicPage();
+  const dom = await nextAtLevel1();
+  const w = dom.window, d = w.document;
+  const q = (id) => d.querySelector(`[data-testid=${id}]`);
+  const inCard = (id, label) => [...q(id).querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(label));
+  const tab = (label) => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === label);
+  const ctext = (id) => { const e = classic.window.document.getElementById(id); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
+  try {
+    const hook = classic.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    hook.renderDfm();
+
+    btn(d, "比較與報告").click();
+    (await until(() => tab("開孔建議"), "開孔建議分頁")).click();
+    await until(() => q("dfm-tbl"), "開孔建議表");
+
+    // 開孔建議：群組順序、風險等級與分數、建議動作與現行版畫面相同
+    const cRows = [...classic.window.document.querySelectorAll("#dfmTbl tbody tr")];
+    const nRows = [...d.querySelectorAll("[data-testid=dfm-tbl] tbody tr")];
+    assert.equal(nRows.length, cRows.length);
+    nRows.forEach((tr, i) => {
+      const c = cRows[i].children;
+      assert.equal(tr.querySelector("th").textContent, c[1].textContent, "群組 " + i);
+      assert.equal(tr.querySelector(".pill").textContent.replace(/\s+/g, " "), c[10].textContent.replace(/\s+/g, " ").trim(), "風險 " + i);
+      assert.deepEqual([...tr.querySelectorAll("ul.acts b")].map((b) => b.textContent), [...c[11].querySelectorAll("li b")].map((b) => b.textContent), "建議 " + i);
+    });
+    assert.equal(Number(q("dfm-chart").dataset.bars), cRows.length);
+    assert.ok(txt(q("dfm-sub")).endsWith(ctext("dfmSub").replace(/^.* · 鋼板/, "鋼板")), "說明列");
+    const PF = hook.S.F.filter((x) => x.cat === "焊墊位置");
+    if (PF.length) assert.equal(q("dfm-pads").querySelectorAll("li").length, PF.length);
+    else assert.match(txt(q("dfm-pads")), /沒有長期偏離/);
+    // 閉環補償
+    const pc = (hook.S.A && hook.S.A.printerCorr) || hook.calcPrinterCorrection(hook.S.rows);
+    if (pc && pc.valid) {
+      assert.match(txt(q("pc-kpi")), new RegExp(`ΔX 補償量${pc.correction.offsetX_um > 0 ? "\\+" : ""}${pc.correction.offsetX_um} µm`));
+      assert.match(txt(q("pc")), new RegExp(`評估板別：${pc.evaluatedBoards.join("、")}`));
+    } else assert.ok(q("pc-na"));
+
+    // 實驗驗證：AOI 範例
+    tab("實驗驗證").click();
+    await until(() => q("aoi"), "AOI 卡");
+    assert.ok(q("aoi-none"));
+    inCard("aoi", "載入範例").click();
+    await until(() => q("aoi-state"), "AOI 結果");
+    const aoi = hook.parseAOI(hook.sampleAOI(hook.S)), ac = hook.aoiCorr(hook.S, aoi, "volume", 10);
+    assert.equal(txt(q("aoi-state")), `已載入 ${aoi.length.toLocaleString("zh-Hant")} 筆（AOI ${ac.boardsAOI} 片板）· 對上 SPI：${ac.boardsMatched} 片板、${ac.padsMatched} 個焊墊`);
+    assert.equal(Number(q("aoi-chart").dataset.bars), ac.bins.length);
+    assert.match(txt(q("aoi-win")), new RegExp(ac.win ? `${ac.win[0]}–${ac.win[1]}` : "樣本不足"));
+    assert.match(txt(q("aoi-fact")), new RegExp(`平均 ${fmt(ac.ngMean, 1)} .*良品 ${fmt(ac.okMean, 1)}`));
+
+    // GR&R 範例：公差取回合的體積規格
+    inCard("grr", "載入範例").click();
+    await until(() => q("grr-tv"), "GR&R 結果");
+    const G = hook.parseGRR(hook.sampleGRR(hook.S)), sp = hook.S.specs.volume, tol = sp.usl - sp.lsl;
+    const R = hook.grrAnalyze(G.rows, "volume", tol);
+    assert.match(txt(q("grr-tv")), new RegExp(`${fmt(R.pctTV, 1)}%`));
+    assert.match(txt(q("grr-tol")), new RegExp(`${fmt(R.pctTol, 1)}%`));
+    assert.match(txt(q("grr-ndc")), new RegExp(`可區分類別 ndc${R.ndc}`));
+    assert.equal(txt(q("grr-state")).split(" · ")[0], `${R.a} 個焊墊 × ${R.b} 位操作員 × ${R.n} 次`);
+
+    // DOE：範例回合沒有印刷參數；加入 DOE 範例回合後與現行版同一組函式相同
+    assert.ok(q("doe-none"));
+    inCard("doe", "加入 DOE 範例回合").click();
+    await until(() => q("doe-eff"), "DOE 結果");
+    const D = hook.doeAnalyze({ ...hook.S, rows: hook.sampleData({ variant: "DOE" }) }, "vol");
+    const effRows = [...d.querySelectorAll("[data-testid=doe-eff] tbody tr")];
+    assert.equal(effRows.length, D.eff.length);
+    effRows.forEach((tr, i) => {
+      const p = D.eff[i].p;
+      assert.equal(tr.children[4].textContent, p < 0.001 ? "< 0.001" : fmt(p, 3), "p " + i);
+      assert.equal(tr.children[3].textContent, (D.eff[i].effect > 0 ? "+" : "") + fmt(D.eff[i].effect, 2));
+    });
+    assert.equal(d.querySelectorAll("[data-testid=doe-combos] tbody tr").length, D.combos.length);
+    assert.match(txt(q("doe-best")), new RegExp(`體積 ${fmt(D.combos[0].vol, 1)}%、CV ${fmt(D.combos[0].cv, 1)}%`));
+    if (D.interaction && !D.interaction.insufficient) assert.equal(d.querySelectorAll("[data-testid=doe-inter-chart]").length, D.interaction.pairs.length);
+  } finally {
+    dom.window.close();
+    classic.window.close();
+  }
+});
