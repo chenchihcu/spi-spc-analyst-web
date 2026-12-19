@@ -54,3 +54,23 @@ export function traceLine(t: TraceInfo): string[] {
   const v = (s: string) => s.trim() || "未填";
   return [v(t.part), v(t.rev), v(t.side), `工單 ${v(t.workOrder)}`, `${v(t.date)} ${t.time.trim()}`.trim(), t.qty.trim() ? `${t.qty.trim()} 片` : "數量未填"];
 }
+
+/** 雲端紀錄帶入的製程資料。紀錄有值的欄位鎖住不能改（與現行版從資料庫開啟相同），數量與沒記到的欄位由使用者補。 */
+export interface RecordTraceSource { part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string }
+
+export function traceFromRecord(rec: RecordTraceSource, stencil: number | null): { trace: TraceInfo; locked: (keyof TraceInfo)[] } {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(rec.measuredDate.trim());
+  const trace: TraceInfo = {
+    ...EMPTY_TRACE,
+    part: rec.part.trim(),
+    rev: rec.rev.trim(),
+    side: rec.side.trim(),
+    lot: rec.lot.trim(),
+    workOrder: rec.workOrder.trim(),
+    date: m ? m[1] : "",
+    time: m && m[2] ? m[2] : "",
+    stencil: stencil != null && Number.isFinite(stencil) ? String(stencil) : "",
+  };
+  const locked = (["part", "rev", "side", "lot", "workOrder", "date", "time", "stencil"] as const).filter((k) => trace[k] !== "");
+  return { trace, locked: [...locked] };
+}

@@ -1,0 +1,207 @@
+/* 新版面的雲端紀錄接口（基礎層）：列出量測紀錄、取回原始檔並核對指紋、取回當時的座標檔與料號預設規格。
+   通訊格式與現行版 RecDB 相同（/api/records）；解析與換算交給 engine.mjs，和現行版走同一套函式。 */
+import { placeFromRecord, runFromRecord, specFromRecord } from "./engine.mjs";
+import type { Run } from "./engine.mjs";
+
+export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** 雲端紀錄（已把新舊欄位名稱統一） */
+export interface CloudRecord {
+  id: string;
+  kind: string;
+  name: string;
+  part: string;
+  rev: string;
+  side: string;
+  lot: string;
+  workOrder: string;
+  measuredDate: string;
+  vendor: string;
+  stencil: number | null;
+  user: string;
+  created: number;
+  bytes: number;
+  sha256: string;
+  placeId: string;
+  lifecycle: string;
+  unit: string;
+  boards: number;
+  pads: number;
+  ver: number;
+  isDefault: boolean;
+}
+
+/** 開啟結果：回合、紀錄本身，以及座標檔與規格的套用說明 */
+export interface Opened {
+  run: Run;
+  rec: CloudRecord;
+  notes: string[];
+}
+
+const MAX_RAW = 100 * 1048576;
+const str = (v: unknown) => (v == null ? "" : String(v));
+
+function metaOf(r: Record<string, unknown>): Record<string, unknown> {
+  const m = r.meta;
+  if (typeof m === "string") {
+    try {
+      return JSON.parse(m) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  }
+  return m && typeof m === "object" ? (m as Record<string, unknown>) : {};
+}
+
+/** 伺服器的一筆紀錄 → CloudRecord（欄位名稱新舊並存，與現行版 recordView 相同的取法） */
+export function recordOf(r: Record<string, unknown>): CloudRecord {
+  const m = metaOf(r);
+  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const stencil = Number(r.stencil ?? m.stencil);
+  return {
+    id: str(r.id),
+    kind: str(r.kind),
+    name: str(r.name),
+    part: str(r.part),
+    rev: str(r.rev),
+    side: str(r.side),
+    lot: str(r.lot),
+    workOrder: str(r.workOrder || r.work_order),
+    measuredDate: str(r.measuredDate || r.measured_date),
+    vendor: str(r.vendor || m.vendor),
+    stencil: Number.isFinite(stencil) && stencil > 0 ? stencil : null,
+    user: str(r.user),
+    created: num(r.created),
+    bytes: num(r.bytes),
+    sha256: str(r.sha256),
+    placeId: str(r.placeId || r.place_id),
+    lifecycle: str(r.lifecycle) || "legacy",
+    unit: str(r.unit || m.unit),
+    boards: num(r.boards || m.boards),
+    pads: num(r.pads || m.pads),
+    ver: num(r.ver),
+    isDefault: Boolean(r.isDefault ?? r.is_default),
+  };
+}
+
+async function json(fetchFn: FetchFn, url: string): Promise<Record<string, unknown>> {
+  const res = await fetchFn(url, { cache: "no-store" });
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(res.status === 401 ? "尚未登入" : str(j.error) || "HTTP " + res.status);
+  return j;
+}
+
+/** 列出全部量測紀錄（新到舊）；伺服器分頁，每頁 100 筆 */
+export async function listMeasurements(fetchFn: FetchFn): Promise<CloudRecord[]> {
+  const out: CloudRecord[] = [];
+  let cursor = "";
+  do {
+    const j = await json(fetchFn, `/api/records?kind=spi&limit=100${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
+    const list = Array.isArray(j.records) ? (j.records as Record<string, unknown>[]) : [];
+    out.push(...list.map(recordOf));
+    cursor = str(j.next);
+  } while (cursor);
+  return out.sort((a, b) => b.created - a.created);
+}
+
+async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
+  if (typeof DecompressionStream === "undefined") throw new Error("此瀏覽器不支援解壓縮，請更新瀏覽器");
+  const limit = expected > 0 && expected <= MAX_RAW ? expected : MAX_RAW;
+  const src = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(buf));
+      c.close();
+    },
+  });
+  const rd = src.pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > limit) {
+      await rd.cancel();
+      throw new Error("原始檔解壓後大小與紀錄不符，已停止開啟");
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) {
+    all.set(p, o);
+    o += p.length;
+  }
+  return all;
+}
+
+async function sha256Hex(u8: Uint8Array): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", u8 as unknown as ArrayBuffer);
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** 取回原始檔並重新計算指紋；與上傳時記錄的指紋不同就停止 */
+export async function fetchBytes(fetchFn: FetchFn, rec: CloudRecord, what = "原始檔"): Promise<Uint8Array> {
+  const res = await fetchFn("/api/records?id=" + encodeURIComponent(rec.id), { cache: "no-store" });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(str(j.error) || "HTTP " + res.status);
+  }
+  const u8 = await gunzip(await res.arrayBuffer(), rec.bytes);
+  if ((await sha256Hex(u8)) !== rec.sha256) throw new Error(`${what}指紋與上傳時不同，已停止開啟`);
+  return u8;
+}
+
+async function findRecord(fetchFn: FetchFn, id: string): Promise<CloudRecord | null> {
+  const j = await json(fetchFn, "/api/records?id=" + encodeURIComponent(id) + "&meta=1");
+  return j.record && typeof j.record === "object" ? recordOf(j.record as Record<string, unknown>) : null;
+}
+
+/** 料號預設規格；沒有預設版時回傳 null */
+async function defaultSpec(fetchFn: FetchFn, part: string) {
+  const j = await json(fetchFn, "/api/records?specs_for=" + encodeURIComponent(part));
+  const list = Array.isArray(j.specs) ? (j.specs as Record<string, unknown>[]).map(recordOf) : [];
+  const def = list.find((r) => r.isDefault);
+  if (!def) return null;
+  return { rec: def, spec: specFromRecord(def, await fetchBytes(fetchFn, def, `規格 v${def.ver} `)) };
+}
+
+/**
+ * 開啟一筆量測紀錄成為分析回合，步驟與現行版相同：
+ * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 料號預設規格（沒有就規格未定）→ 換算與建立量測列。
+ */
+export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm"): Promise<Opened> {
+  if (rec.lifecycle === "pending_review") throw new Error("待判定紀錄不能套用到正式分析");
+  const notes: string[] = [];
+  const bytes = await fetchBytes(fetchFn, rec);
+  let place = null;
+  if (rec.placeId) {
+    try {
+      const pr = await findRecord(fetchFn, rec.placeId);
+      if (!pr) throw new Error("找不到座標檔");
+      place = await placeFromRecord(pr, await fetchBytes(fetchFn, pr, "座標檔"));
+      notes.push(`座標檔：${[pr.part, pr.rev, pr.side === "BOTH" ? "TOP＋BOT" : pr.side].filter(Boolean).join(" ")}`);
+    } catch {
+      notes.push("座標檔：當時的座標檔無法取回或缺少已驗證設定，這次不套用座標檔");
+    }
+  } else notes.push("座標檔：當時沒有使用座標檔，這次也不套用");
+  let spec = null;
+  if (rec.part) {
+    try {
+      spec = await defaultSpec(fetchFn, rec.part);
+      notes.push(spec ? `規格：料號 ${rec.part} 預設規格 v${spec.rec.ver}` : `規格：料號 ${rec.part} 沒有預設規格，判定與能力指標要等規格定義`);
+    } catch (e) {
+      notes.push(`規格：無法取回料號規格（${e instanceof Error ? e.message : String(e)}），判定與能力指標要等規格定義`);
+    }
+  }
+  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit });
+  if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
+  return { run, rec, notes };
+}
+
+/** 搜尋：料號、版次、面別、批號、工單、上傳者、檔名任一包含關鍵字（不分大小寫） */
+export function matchRecord(rec: CloudRecord, q: string): boolean {
+  const s = q.trim().toLowerCase();
+  if (!s) return true;
+  return [rec.part, rec.rev, rec.side, rec.lot, rec.workOrder, rec.measuredDate, rec.user, rec.name].some((v) => v.toLowerCase().includes(s));
+}
