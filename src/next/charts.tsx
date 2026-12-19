@@ -15,7 +15,7 @@ function every(n: number, max = 12) {
 }
 
 /** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅 */
-export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; label: string; testid?: string; digits?: number }) {
+export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; ref?: number[]; label: string; testid?: string; digits?: number; onBar?: (lab: string) => void }) {
   const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
   const lo = props.lo ?? Math.min(0, ...vals), hi = props.hi ?? Math.max(0, ...vals, props.band ?? 0);
   const y = scale(lo, hi, T, H - B);
@@ -26,6 +26,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
       <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="axis" />
       <text x={L - 4} y={y(hi) + 4} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 2)}</text>
       <text x={L - 4} y={y(lo) + 4} className="tick" textAnchor="end">{fmt(lo, props.digits ?? 2)}</text>
+      {(props.ref || []).map((r, i) => <line key={"r" + i} x1={L} x2={W - R} y1={y(r)} y2={y(r)} className="lim" />)}
       {props.band != null && (
         <>
           <line x1={L} x2={W - R} y1={y(props.band)} y2={y(props.band)} className="lim" />
@@ -36,7 +37,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         const x = L + i * bw + bw * 0.15, y0 = y(0), y1 = y(v);
         return (
           <g key={i}>
-            <rect x={x} y={Math.min(y0, y1)} width={bw * 0.7} height={Math.max(1, Math.abs(y1 - y0))} className={red[i] ? "bad" : "bar"}>
+            <rect x={x} y={Math.min(y0, y1)} width={bw * 0.7} height={Math.max(1, Math.abs(y1 - y0))} className={props.tones ? props.tones[i] : red[i] ? "bad" : "bar"} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined}>
               <title>{`${props.labels[i]}：${fmt(props.values[i], props.digits ?? 3)}`}</title>
             </rect>
             {i % step === 0 && (
@@ -82,12 +83,14 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
 }
 
 /** 散佈圖：x、y 兩組值；hl 為真的點標紅；可加參考線（x＝refX、y＝refY） */
-export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; testid?: string; square?: boolean }) {
-  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refXs?: number[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean }) {
+  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : ""] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const xsv = pts.map((p) => p[0]), ysv = pts.map((p) => p[1]);
   let x0 = Math.min(...xsv, props.refX ?? Infinity), x1 = Math.max(...xsv, props.refX ?? -Infinity), y0 = Math.min(...ysv, props.refY ?? Infinity), y1 = Math.max(...ysv, props.refY ?? -Infinity);
   if (!pts.length) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
   if (props.square) { const m = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)); x0 = y0 = -m; x1 = y1 = m; }
+  if (props.xRange) [x0, x1] = props.xRange;
+  if (props.yRange) [y0, y1] = props.yRange;
   const px = (x1 - x0) * 0.05 || 1, py = (y1 - y0) * 0.05 || 1;
   const sx = (v: number) => L + ((v - (x0 - px)) / (x1 - x0 + 2 * px)) * (W - L - R);
   const sy = scale(y0 - py, y1 + py, T, H - B);
@@ -101,22 +104,24 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; xLa
       <text x={12} y={(T + H - B) / 2} className="tick" textAnchor="middle" transform={`rotate(-90 12 ${(T + H - B) / 2})`}>{props.yLabel}</text>
       {props.refX != null && <line x1={sx(props.refX)} x2={sx(props.refX)} y1={T} y2={H - B} className="cl" />}
       {props.refY != null && <line x1={L} x2={W - R} y1={sy(props.refY)} y2={sy(props.refY)} className="cl" />}
-      {pts.map(([a, b, h], i) => (
-        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 3.5 : 2.2} className={h ? "bad" : "dot"} />
+      {(props.refXs || []).map((v, i) => <line key={"rx" + i} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="lim" />)}
+      {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="cl" />}
+      {pts.map(([a, b, h, c], i) => (
+        <circle key={i} cx={sx(a)} cy={sy(b)} r={h || c ? 3.5 : 2.2} className={c || (h ? "bad" : "dot")} />
       ))}
     </svg>
   );
 }
 
 /** 盒鬚圖：每組五數（最小、Q1、中位、Q3、最大）；可加上下規格線 */
-export function Boxes(props: { labels: string[]; q: [number, number, number, number, number][]; lsl?: number | null; usl?: number | null; label: string; testid?: string }) {
+export function Boxes(props: { labels: string[]; q: [number, number, number, number, number][]; hl?: boolean[]; lsl?: number | null; usl?: number | null; label: string; testid?: string }) {
   const all = props.q.flat().filter(Number.isFinite).concat([props.lsl, props.usl].filter((v): v is number => v != null && Number.isFinite(v)));
   let lo = Math.min(...all), hi = Math.max(...all);
   if (!all.length) { lo = 0; hi = 1; }
   const pad = (hi - lo) * 0.06 || 1;
   const y = scale(lo - pad, hi + pad, T, H - B), n = props.q.length, bw = (W - L - R) / Math.max(1, n), step = every(n);
   return (
-    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-boxes={n}>
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-boxes={n} data-red={(props.hl || []).filter(Boolean).length}>
       <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, 1)}</text>
       <text x={L - 4} y={H - B} className="tick" textAnchor="end">{fmt(lo, 1)}</text>
       {props.lsl != null && Number.isFinite(props.lsl) && <line x1={L} x2={W - R} y1={y(props.lsl)} y2={y(props.lsl)} className="lim" />}
@@ -126,7 +131,7 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
         return (
           <g key={i}>
             <line x1={cx} x2={cx} y1={y(mx)} y2={y(mn)} className="whisk" />
-            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className="box">
+            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className={props.hl && props.hl[i] ? "box boxbad" : "box"}>
               <title>{`${props.labels[i]}：中位 ${fmt(md, 1)}，Q1 ${fmt(q1, 1)}，Q3 ${fmt(q3, 1)}，範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`}</title>
             </rect>
             <line x1={cx - w / 2} x2={cx + w / 2} y1={y(md)} y2={y(md)} className="med" />

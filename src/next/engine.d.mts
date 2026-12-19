@@ -44,3 +44,33 @@ export interface T2Point { board: string; T2: number; ucl: number; isNew: boolea
 export interface T2Result { rejected: boolean; reason: string; p: number; m: number; uclPhase1: number; uclPhase2: number; pts: T2Point[] }
 export interface ControlExt { acf: AcfResult; t2: T2Result; dims: string[] }
 export function computeControlExt(run: Run, scope: Scope, pick: { metric: string; dims: string[] }): ControlExt;
+export interface BoxStat { lab: string; n: number; min: number; max: number; med: number; q1: number; q3: number; out: boolean }
+export interface CaCpPoint { key: string; n: number; mean: number; sd: number; ca: number; cp: number | null; cpk: number | null; zone: string; zeroVar: boolean; capped: boolean }
+export interface CapExt {
+  metric: string;
+  qq: { z: number; v: number }[];
+  normal: { mixed: boolean; adP: number; adSampled: number; adText: string; swW: number; swP: number; swReason: string; mean: number; sd: number };
+  boxBy: string;
+  box: BoxStat[];
+  padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
+  sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
+  cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number };
+  cacpUnit: string;
+  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; pts: { lab: string; cp: number | null; cpk: number | null; n: number }[] };
+}
+export function computeCapExt(run: Run, scope: Scope, pick: { metric: string; boxBy: string; win: number }): CapExt;
+export interface FmEvidence { ok: boolean; kind: string; d: string; txt: string; ref: number[] }
+export interface FailureMode { name: string; verdict: string; rules: string[]; dims: string[]; cause: string; key: string; need: string; evidence: FmEvidence[]; con: number }
+export interface DiagCell { n: number; bad: number; rate: number | null; missing: number; noSpec: number; partial: number }
+export interface IssueExt {
+  scatter: { ok: [number, number][]; bad: [number, number][]; n: number; rHA: number; derived: boolean; disclosure: string };
+  overlap: { both: string[]; xOnly: string[]; pOnly: string[]; metric: string };
+  fm: FailureMode[];
+  diag: {
+    boardsTotal: number; entitiesTotal: number; boards: string[]; matrix: { label: string; cells: (DiagCell | null)[] }[];
+    box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxTotal: number;
+    factorLabel: string; factors: { board: string; group: string; x: number; y: number; n: number }[]; factorComparable: boolean;
+    missingMetric: number; missingFactor: number; missingStroke: number; missingBox: number; matrixBy: string; boxBy: string; factor: string;
+  };
+}
+export function computeIssueExt(run: Run, scope: Scope, pick: { metric: string; matrixBy: string; boxBy: string; factor: string }): IssueExt;

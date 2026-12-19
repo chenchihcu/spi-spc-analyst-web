@@ -136,6 +136,10 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:11px;fill:var(--mute)}.svgc .axis{stroke:var(--line)}
 .svgc .bar{fill:var(--acc);opacity:.75}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--ink);stroke-width:1.4}.svgc .pt{fill:var(--ink)}.svgc circle.bad{cursor:pointer}
 .svgc .cl{stroke:var(--acc);stroke-width:1.2}.svgc .lim{stroke:var(--bad);stroke-width:1.1;stroke-dasharray:5 4;fill:none}.svgc .dot{fill:var(--acc);opacity:.55}
+.svgc .z-ok{fill:var(--ok)}.svgc .z-warn{fill:var(--warn)}.svgc .z-acc{fill:var(--acc)}.svgc .boxbad{stroke:var(--bad);stroke-width:2}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.chips button.pill{cursor:pointer;background:none}.stack3{display:grid;gap:10px}
+table.dmx td{font-size:12px;white-space:nowrap}.dmx td.hbad{background:var(--badt)}.dmx td.hwarn{background:var(--warnt)}
+details.fm{border-top:1px solid var(--line);padding:6px 0}details.fm summary{cursor:pointer}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}
@@ -193,7 +197,7 @@ svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars
 @media print{.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
   .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
-@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input,.cmp-pick select{min-height:44px}.step,.tab,.btn,.link,.site a{min-width:44px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input,.cmp-pick select,.chips button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>
 </head>
 <body>

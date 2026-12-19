@@ -10,11 +10,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeIssueExt, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { ControlExt, Run, Scope, View } from "./engine.mjs";
-import { Bars, Legend, LineLimit } from "./charts.tsx";
+import type { CapExt, ControlExt, DiagCell, FailureMode, IssueExt, Run, Scope, View } from "./engine.mjs";
+import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 
@@ -73,6 +73,17 @@ export function App() {
   const ext = useMemo<ControlExt | null>(
     () => (run && started && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
     [run, started, layer, scope, metric, dims],
+  );
+  const [diagSel, setDiagSel] = useState<DiagSel>({ matrixBy: "comp", boxBy: "group", factor: "pressure" });
+  const issx = useMemo<IssueExt | null>(
+    () => (run && started && (layer === "l2" || layer === "l3" || layer === "l4") ? computeIssueExt(run, scope, { metric, ...diagSel }) : null),
+    [run, started, layer, scope, metric, diagSel],
+  );
+  const [boxBy, setBoxBy] = useState("board");
+  const [win, setWin] = useState(5);
+  const capx = useMemo<CapExt | null>(
+    () => (run && started && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
+    [run, started, layer, scope, metric, boxBy, win],
   );
   const detail = useMemo<DetailView | null>(
     () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
@@ -304,6 +315,12 @@ export function App() {
                 <ItemPage
                   item={item}
                   ext={ext}
+                  issx={issx}
+                  capx={capx}
+                  boxBy={boxBy}
+                  setBoxBy={setBoxBy}
+                  win={win}
+                  setWin={setWin}
                   dims={dims}
                   setDims={setDims}
                   metrics={view.overview.metrics}
@@ -318,9 +335,9 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} />
+                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} />
               )}
-              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} />}
+              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} />}
               {layer === "report" && (
                 <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} />
               )}
@@ -1225,6 +1242,12 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
 function ItemPage(props: {
   item: ItemView;
   ext: ControlExt | null;
+  issx: IssueExt | null;
+  capx: CapExt | null;
+  boxBy: string;
+  setBoxBy: (b: string) => void;
+  win: number;
+  setWin: (w: number) => void;
   dims: string;
   setDims: (d: string) => void;
   metrics: MetricSummary[];
@@ -1322,6 +1345,10 @@ function ItemPage(props: {
         <GroupPanel item={item} onGroup={props.onGroup} />
       </div>
 
+      {props.issx && <OverlapCard o={props.issx.overlap} onBoard={props.onBoard} />}
+
+      {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} />}
+
       {props.ext && (
         <div className="two">
           <AcfCard ext={props.ext} label={item.label} />
@@ -1329,6 +1356,399 @@ function ItemPage(props: {
         </div>
       )}
     </section>
+  );
+}
+
+const BOX_BY: readonly [string, string][] = [
+  ["board", "依板"],
+  ["group", "依元件群組"],
+  ["pad", "依焊墊（前 30 個）"],
+];
+const ZONE: Record<string, [string, string]> = { healthy: ["健康", "z-ok"], offCenter: ["偏心可調回", "z-warn"], highVar: ["變異過大", "z-acc"], both: ["雙重失控", "bad"] };
+const pv = (p: number) => (p < 0.001 ? "< 0.001" : `＝${fmt(p, 3)}`);
+
+/** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk（與現行版「製程能力」頁同一組函式） */
+function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void }) {
+  const { x, item } = props;
+  const nm = x.normal;
+  const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
+  const valid = x.cacp.pts.filter((p) => !p.zeroVar && p.cp != null);
+  const yMax = x.cacp.softYMax || 3.5;
+  const xLim = Math.min(150, Math.ceil(Math.max(40, ...valid.map((p) => Math.abs(p.ca))) / 10) * 10);
+  const roll = x.roll;
+  return (
+    <>
+      <div className="two">
+        <div className="card" data-testid="qq">
+          <div className="card-head">
+            <h2>常態機率圖</h2>
+          </div>
+          <p className="small" data-testid="qq-summary">
+            {nm.mixed
+              ? "元件群組混合，常態性不具意義；請選單一群組"
+              : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${pv(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${pv(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
+          </p>
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={item.label} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+        </div>
+        <div className="card" data-testid="box">
+          <div className="card-head">
+            <h2>盒鬚圖</h2>
+            <span className="charts">
+              <label>
+                分組
+                <select value={props.boxBy} onChange={(e) => props.setBoxBy(e.target.value)} aria-label="盒鬚圖分組">
+                  {BOX_BY.map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>
+          </div>
+          <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} label={`${item.label} 盒鬚圖`} testid="box-chart" />
+          <Legend>{x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}</Legend>
+        </div>
+      </div>
+      <div className="two">
+        <div className="card" data-testid="padcpk">
+          <div className="card-head">
+            <h2>焊墊 Cpk 排行</h2>
+          </div>
+          <p className="small" data-testid="padcpk-summary">
+            {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
+          </p>
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" />
+        </div>
+        <div className="card" data-testid="sided">
+          <div className="card-head">
+            <h2>雙邊規格分側 PPM／DPMO</h2>
+          </div>
+          <div className="tiles">
+            <Tile label="低於下限 PPM">{x.sided.belowLslPpm}</Tile>
+            <Tile label="高於上限 PPM">{x.sided.aboveUslPpm}</Tile>
+            <Tile label="合併事件 DPMO">{x.sided.eventDpmo}</Tile>
+            <Tile label="合併板 DPMO">{x.sided.boardDpmo}</Tile>
+          </div>
+          {x.sided.note && <p className="mute small">{x.sided.note}</p>}
+        </div>
+      </div>
+      <div className="two">
+        <div className="card" data-testid="cacp">
+          <div className="card-head">
+            <h2>製程能力四象限圖</h2>
+          </div>
+          {x.cacp.insufficient ? (
+            <p className="mute">{x.cacp.reason || "無法繪製四象限圖"}</p>
+          ) : (
+            <>
+              <p className="small" data-testid="cacp-summary">
+                {x.cacp.pts.length} 個{x.cacpUnit}：健康 {x.cacp.counts.healthy}、偏心可調回 {x.cacp.counts.offCenter}、變異過大 {x.cacp.counts.highVar}、雙重失控 {x.cacp.counts.both}
+                {x.cacp.counts.zeroVar ? `；另有 ${x.cacp.counts.zeroVar} 個${x.cacpUnit}變異為零，沒有畫` : ""}
+              </p>
+              <Scatter
+                xs={valid.map((p) => Math.max(-xLim, Math.min(xLim, p.ca)))}
+                ys={valid.map((p) => Math.min(yMax, p.cp as number))}
+                cls={valid.map((p) => (ZONE[p.zone] || ["", "dot"])[1])}
+                xLabel="準度偏移 Ca (%)"
+                yLabel="精密度 Cp"
+                label="製程能力四象限圖"
+                refY={1.33}
+                refXs={[-25, 25]}
+                xRange={[-xLim, xLim]}
+                yRange={[0, yMax]}
+                testid="cacp-chart"
+              />
+              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；橫線 Cp 1.33，直虛線 Ca ±25%</Legend>
+            </>
+          )}
+        </div>
+        <div className="card" data-testid="roll">
+          <div className="card-head">
+            <h2>滑動視窗 Cpk 趨勢</h2>
+            <span className="charts">
+              <label>
+                視窗
+                <select value={props.win} onChange={(e) => props.setWin(Number(e.target.value))} aria-label="滑動視窗板數">
+                  {[3, 5, 7, 10].map((k) => (
+                    <option key={k} value={k}>
+                      {k} 板
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>
+          </div>
+          {roll.insufficient ? (
+            <p className="mute">{roll.reason || "板數不足，無法計算滑動 Cpk"}</p>
+          ) : (
+            <>
+              <p className="small" data-testid="roll-summary">
+                視窗 {roll.windowSize} 板
+                {roll.slope != null ? (roll.slope < -0.02 ? `，衰退斜率 ${fmt(roll.slope, 3)}／板` : roll.slope > 0.02 ? `，上升斜率 +${fmt(roll.slope, 3)}／板` : "，趨勢平穩") : ""}
+                {roll.downgraded ? "（總板數少於所選視窗，已自動調整）" : ""}
+              </p>
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} limit={roll.pts.map(() => 1)} flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} />
+              <Legend>實線是視窗 Cpk，藍線 1.33，紅虛線 1.00</Legend>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+interface DiagSel {
+  matrixBy: string;
+  boxBy: string;
+  factor: string;
+}
+const MATRIX_BY: readonly [string, string][] = [
+  ["comp", "元件"],
+  ["figure", "子板"],
+  ["group", "群組"],
+];
+const DIAG_BOX_BY: readonly [string, string][] = [
+  ["group", "群組"],
+  ["figure", "子板"],
+  ["comp", "元件"],
+  ["stroke", "刮刀方向（實際資料）"],
+];
+const FACTORS: readonly [string, string][] = [
+  ["pressure", "刮刀壓力"],
+  ["speed", "印刷速度"],
+  ["sep", "分離速度"],
+];
+
+function Pick(props: { label: string; value: string; opts: readonly [string, string][]; set: (v: string) => void }) {
+  return (
+    <label>
+      {props.label}
+      <select value={props.value} onChange={(e) => props.set(e.target.value)} aria-label={props.label}>
+        {props.opts.map(([k, l]) => (
+          <option key={k} value={k}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** X̄ 圖越界板與 P′ 圖越界板對照：兩張圖都抓到的板信心最高 */
+function OverlapCard(props: { o: IssueExt["overlap"]; onBoard: (b: string) => void }) {
+  const row = (t: string, a: string[], tone: string, id: string) => (
+    <div>
+      <b className="small">{t}</b>
+      <div className="chips" data-testid={id}>
+        {a.length ? (
+          a.map((b) => (
+            <button key={b} type="button" className={"pill " + tone} onClick={() => props.onBoard(b)}>
+              {b}
+            </button>
+          ))
+        ) : (
+          <span className="mute small">無</span>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className="card" data-testid="overlap">
+      <div className="card-head">
+        <h2>X̄ 越界板與 P′ 圖越界板</h2>
+      </div>
+      <div className="stack3">
+        {row("兩張圖都抓到（高信心）", props.o.both, "ng", "ov-both")}
+        {row(`只有 X̄ 圖異常：${METRICS[props.o.metric] ? METRICS[props.o.metric].short : props.o.metric}平均偏移但沒有超規`, props.o.xOnly, "warn", "ov-x")}
+        {row("只有 P′ 圖越界：不良來自其他量測項目或局部焊墊", props.o.pOnly, "warn", "ov-p")}
+      </div>
+    </div>
+  );
+}
+
+/** 高度×面積散佈圖：正常點與不良點（不良點全畫） */
+function ScatterHACard(props: { sc: IssueExt["scatter"] }) {
+  const sc = props.sc;
+  const pts = [...sc.ok, ...sc.bad];
+  return (
+    <div className="card" data-testid="scatter-ha">
+      <div className="card-head">
+        <h2>高度與面積散佈圖</h2>
+      </div>
+      {sc.n === 0 ? (
+        <p className="mute">沒有同時有高度（已知單位）與面積的焊墊</p>
+      ) : (
+        <>
+          <p className="small" data-testid="scatter-sub">
+            {[sc.derived ? "機台體積由面積×高度計算，相關性不具佐證意義" : Number.isFinite(sc.rHA) ? `體積與高度×面積的組內 r＝${fmt(sc.rHA, 3)}` : "", sc.disclosure].filter(Boolean).join("；")}
+          </p>
+          <Scatter xs={pts.map((p) => p[0])} ys={pts.map((p) => p[1])} hl={pts.map((_, i) => i >= sc.ok.length)} xLabel="面積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="高度與面積散佈圖" testid="scatter-ha-chart" />
+          <Legend>紅點是不良焊墊</Legend>
+        </>
+      )}
+    </div>
+  );
+}
+
+const FM_TONE: Record<string, string> = { 可能: "ng", 證據矛盾: "warn", 待確認: "warn", 未見跡象: "ok", 資料不足: "" };
+
+/** 失效模式交叉比對：各失效模式的判定、支持與矛盾的證據 */
+function FmCard(props: { fm: FailureMode[] }) {
+  const act = props.fm.filter((m) => m.verdict === "可能" || m.verdict === "證據矛盾" || m.verdict === "待確認");
+  const none = props.fm.filter((m) => m.verdict === "未見跡象"), lack = props.fm.filter((m) => m.verdict === "資料不足");
+  return (
+    <div className="card" data-testid="fm">
+      <div className="card-head">
+        <h2>失效模式交叉比對</h2>
+      </div>
+      {props.fm.length === 0 ? (
+        <p className="mute">沒有可比對的失效模式</p>
+      ) : (
+        <>
+          {act.length === 0 && <p className="mute">沒有任何失效模式出現證據</p>}
+          {act.map((m) => (
+            <details key={m.name} className="fm" data-verdict={m.verdict}>
+              <summary>
+                <span className={"pill " + FM_TONE[m.verdict]}>{m.verdict}</span> <b>{m.name}</b>
+                {m.rules.length > 0 && <span className="mute small"> [{m.rules.join("、")}]</span>}
+                <span className="mute small">
+                  {m.dims.length ? `　支持面向：${m.dims.join("、")}` : ""}
+                  {m.con ? `　矛盾 ${m.con} 項` : ""}
+                </span>
+              </summary>
+              <p className="small">
+                可能原因：{m.cause}
+                {m.key ? `；必要面向：${m.key}` : ""}
+              </p>
+              <ul className="small">
+                {m.evidence.map((e, i) => (
+                  <li key={i}>
+                    {e.ok ? "✓" : "✗"}（{e.kind}）<b>{e.d}</b>：{e.txt}
+                    {e.ref.length ? ` #${e.ref.join("、#")}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+          <p className="mute small" data-testid="fm-rest">
+            {none.length ? `未見跡象：${none.map((m) => m.name.split("（")[0]).join("、")}` : ""}
+            {lack.length ? `${none.length ? "；" : ""}資料不足：${lack.map((m) => `${m.name.split("（")[0]}（${m.need}）`).join("、")}` : ""}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 多視角診斷：板號 × 實體不良矩陣、分層量測分布、製程因素與量測關聯 */
+function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d: DiagSel) => void; onBoard: (b: string) => void }) {
+  const { x, sel } = props;
+  const pct = (c: DiagCell | null) => (c == null ? "" : c.rate == null ? "—" : `${fmt(c.rate * 100, 1)}%`);
+  const tone = (c: DiagCell | null) => (c == null || c.rate == null ? "" : c.rate > 0.05 ? "hbad" : c.rate > 0 ? "hwarn" : "");
+  return (
+    <>
+      <div className="card" data-testid="diag-matrix">
+        <div className="card-head">
+          <h2>板號 × 不良矩陣</h2>
+          <span className="charts">
+            <Pick label="矩陣分組" value={sel.matrixBy} opts={MATRIX_BY} set={(v) => props.setSel({ ...sel, matrixBy: v })} />
+          </span>
+        </div>
+        <p className="mute small" data-testid="diag-matrix-sub">
+          {x.boardsTotal} 板 × {x.entitiesTotal} 個{(MATRIX_BY.find((m) => m[0] === x.matrixBy) || ["", ""])[1]}
+          {x.boardsTotal > 40 || x.entitiesTotal > 25 ? "，只列前 40 板 × 25 個" : ""}；不良率＝不良焊墊／可判定焊墊
+        </p>
+        <div className="scroll">
+          <table className="dmx">
+            <thead>
+              <tr>
+                <th />
+                {x.boards.map((b) => (
+                  <th key={b} scope="col">
+                    <button type="button" className="link" onClick={() => props.onBoard(b)}>
+                      {b}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {x.matrix.map((r) => (
+                <tr key={r.label}>
+                  <th scope="row">{r.label}</th>
+                  {r.cells.map((c, i) => (
+                    <td key={i} className={"num " + tone(c)} title={c ? `不良 ${c.bad}／可判定 ${c.n}；缺量測 ${c.missing}、無適用規格 ${c.noSpec}` : "沒有量測列"}>
+                      {pct(c)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="two">
+        <div className="card" data-testid="diag-box">
+          <div className="card-head">
+            <h2>分層量測分布</h2>
+            <span className="charts">
+              <Pick label="分層" value={sel.boxBy} opts={DIAG_BOX_BY} set={(v) => props.setSel({ ...sel, boxBy: v })} />
+            </span>
+          </div>
+          <p className="mute small">
+            排除 {x.missingBox} 筆（量測缺值 {x.missingMetric}
+            {x.boxBy === "stroke" ? `、刮刀方向缺值 ${x.missingStroke}，不以奇偶板補值` : ""}）；鬚外點不代表不良
+          </p>
+          <Boxes labels={x.box.map((b) => b.label)} q={x.box.map((b) => [b.lo, b.q1, b.med, b.q3, b.hi])} label="分層量測分布盒鬚圖" testid="diag-box-chart" />
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>分層</th>
+                  <th className="num">焊墊</th>
+                  <th className="num">板數</th>
+                  <th className="num">中位數</th>
+                  <th className="num">Q1–Q3</th>
+                  <th className="num">鬚外點</th>
+                </tr>
+              </thead>
+              <tbody>
+                {x.box.map((b) => (
+                  <tr key={b.label}>
+                    <th scope="row">{b.label}</th>
+                    <td className="num">{b.n}</td>
+                    <td className="num">{b.boards}</td>
+                    <td className="num">{fmt(b.med, 2)}</td>
+                    <td className="num">
+                      {fmt(b.q1, 2)}–{fmt(b.q3, 2)}
+                    </td>
+                    <td className="num">{b.out}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {x.boxTotal > 25 && <p className="mute small">只列前 25 層（共 {x.boxTotal} 層）</p>}
+        </div>
+        <div className="card" data-testid="diag-factor">
+          <div className="card-head">
+            <h2>製程因素與量測關聯</h2>
+            <span className="charts">
+              <Pick label="因素" value={sel.factor} opts={FACTORS} set={(v) => props.setSel({ ...sel, factor: v })} />
+            </span>
+          </div>
+          <p className="mute small" data-testid="diag-factor-sub">
+            每點是板 × 元件群組 × 實際因素值的量測平均；排除缺值 {x.missingFactor} 筆；{x.factorComparable ? "只呈現關聯，不推定因果" : "因素值不足兩種，無法比較"}
+          </p>
+          {x.factors.length > 0 ? (
+            <Scatter xs={x.factors.map((p) => p.x)} ys={x.factors.map((p) => p.y)} xLabel={x.factorLabel} yLabel="量測平均" label="製程因素與量測關聯" testid="diag-factor-chart" />
+          ) : (
+            <p className="mute">資料裡沒有{x.factorLabel}欄位</p>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1694,6 +2114,9 @@ function DetailPage(props: {
   setMetric: (m: string) => void;
   setBoard: (b: string | null) => void;
   setSpot: (k: string | null) => void;
+  issx: IssueExt | null;
+  diagSel: DiagSel;
+  setDiagSel: (d: DiagSel) => void;
 }) {
   const { detail: d } = props;
   return (
@@ -1770,6 +2193,7 @@ function DetailPage(props: {
 
       <RawTable detail={d} onSpot={props.setSpot} />
       <p className="mute small">3D 錫膏模擬在之後的 PR 搬進來。</p>
+      {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} />}
     </section>
   );
 }
@@ -1944,7 +2368,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 
-function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void }) {
+function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null }) {
   const { rel } = props;
   return (
     <section className="page l4" aria-labelledby="h-l4">
@@ -2011,6 +2435,12 @@ function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; se
           ))}
         </ul>
       </div>
+      {props.issx && (
+        <div className="two">
+          <ScatterHACard sc={props.issx.scatter} />
+          <FmCard fm={props.issx.fm} />
+        </div>
+      )}
     </section>
   );
 }

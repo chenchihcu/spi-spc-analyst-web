@@ -2,7 +2,7 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, S, analyze, autoMap, buildRows, calcAcfPacf, compareRuns, hotellingT2, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -182,6 +182,76 @@ export function computeControlExt(run, scope, pick) {
   const dims = pick.dims && pick.dims.length ? pick.dims : ["area", "height"];
   const t2 = hotellingT2(getT2BoardsData(S.rows, dims), { dims });
   return { acf, t2, dims };
+}
+
+/** 第 2 層的製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk。
+ *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
+export function computeCapExt(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  const A = analyze(S), m = A.m;
+  // 常態機率圖：與現行版相同，最多畫約 500 點
+  const all = A.rows.map((r) => r[m]).sort((a, b) => a - b), n = all.length, step = Math.max(1, Math.floor(n / 500)), qq = [];
+  for (let i = 0; i < n; i += step) qq.push({ z: invPhi((i + 0.5) / n), v: all[i] });
+  const mixN = !!(A.mixed && A.eta2 >= 0.06);
+  const normal = { mixed: mixN, adP: A.ad ? A.ad.p : NaN, adSampled: A.ad && A.ad.sampled ? A.ad.sampled : 0, adText: A.ad ? adVerdict(A.ad) : "", swW: A.sw && A.sw.valid ? A.sw.w : NaN, swP: A.sw && A.sw.valid ? A.sw.p : NaN, swReason: A.sw && !A.sw.valid ? A.sw.reason || "" : "", mean: A.gMean, sd: A.overallSd };
+  // 盒鬚圖
+  const five = (lab, vals) => ({ lab, n: vals.length, min: vals[0] || 0, max: vals[vals.length - 1] || 0, med: quant(vals, 0.5) || 0, q1: quant(vals, 0.25) || 0, q3: quant(vals, 0.75) || 0, out: false });
+  let box;
+  if (pick.boxBy === "group") {
+    box = A.groups.map((g) => five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)));
+  } else if (pick.boxBy === "pad") {
+    const pm = new Map();
+    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
+    box = [];
+    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
+    box = box.slice(0, 30);
+  } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
+  // 焊墊 Cpk 排行（前 15）
+  const V = advAnalyze(S, A);
+  const padCpk = { total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
+  // 分側 PPM／DPMO
+  const curSp = specOfGroup(S, scopeSpecGroup(S), S.metric), srows = S.rows.filter((r) => inScopeS(r));
+  const sided = formatSidedPpmBlock(computeSidedPpmBlock(srows, curSp, S.metric, { boards: [...new Set(srows.map((r) => r.board))] }), fmtPpm);
+  // Ca–Cp 四象限：單一元件時依焊墊、單一群組時依元件、全部時依群組
+  const keyFn = S.comp ? (r) => r.pad || r.pin || "焊墊" : S.group && S.group !== "ALL" ? (r) => compKeyOf(r) : (r) => r.group;
+  const unit = S.comp ? "焊墊" : S.group && S.group !== "ALL" ? "元件" : "群組";
+  const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn);
+  // 滑動視窗 Cpk
+  const byB = new Map();
+  for (const r of A.rows) { let l = byB.get(r.board); if (!l) byB.set(r.board, (l = [])); l.push(r[m]); }
+  const roll = calcRollingCpk(A.boards.map((b) => ({ lab: b, vals: byB.get(b) || [] })), A.sp, pick.win || 5);
+  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
+}
+
+/** 問題偵測的延伸：高度×面積散佈圖、X̄ 與 P′ 越界板對照、失效模式交叉比對、多視角診斷（板×實體不良矩陣、分層分布、製程因素關聯）。
+ *  與現行版「問題偵測 → 交叉驗證／多視角診斷」同一組函式。pick：{ metric, matrixBy, boxBy, factor } */
+export function computeIssueExt(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  const A = analyze(S);
+  // 散佈圖：範圍內有高度與面積的焊墊；正常點最多約 1500 點，不良點全畫（與現行版相同）
+  const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500));
+  const ok = [], bad = [], cl = clsOf(S);
+  hv.forEach((r, i) => { if (i % step && !cl(r).length) return; (cl(r).length ? bad : ok).push([r.area, r.height]); });
+  const disc = scatterDisplayDisclosure(hv.length, ok.length + bad.length);
+  const scatter = { ok, bad, n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: disc ? disc.text : "" };
+  const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
+  // 失效模式交叉比對：全板問題清單的 meta.modes
+  const full = setScope(run, { group: "ALL", comp: null, from: scope.from, to: scope.to }, { metric: pick.metric });
+  const F = issuesOf(full.rows), modes = (F.meta && F.meta.modes) || [];
+  const ev = (e, ok) => ({ ok, kind: crossEvidenceKind({ d: e.d, txt: e.txt, st: ok ? "ok" : "na" }), d: e.d, txt: e.txt, ref: (e.ref || []).slice(0, 4) });
+  const fm = modes.map((m) => ({ name: m.name, verdict: m.verdict, rules: m.rules || [], dims: m.dims || [], cause: m.cause || "", key: m.key || "", need: m.need || "", evidence: [...(m.sup || []).map((e) => ev(e, true)), ...(m.con || []).map((e) => ev(e, false))], con: (m.con || []).length }));
+  // 多視角診斷（回到原本範圍）
+  setScope(run, scope, { metric: pick.metric });
+  const M = buildDiagnosticModel(S, { metric: pick.metric, matrixBy: pick.matrixBy, boxBy: pick.boxBy, factor: pick.factor });
+  const boards = M.boards.slice(0, 40), ents = M.entities.slice(0, 25);
+  const matrix = ents.map((e) => ({ label: e.label, cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
+  const diag = {
+    boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix,
+    box: M.box.slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length,
+    factorLabel: FACT[M.factor] ? FACT[M.factor].label : M.factor, factors: M.factors.map((p) => ({ board: p.board, group: p.group, x: p.x, y: p.y, n: p.n })), factorComparable: M.factorComparable,
+    missingMetric: M.missingMetric, missingFactor: M.missingFactor, missingStroke: M.missingStroke, missingBox: M.missingBox, matrixBy: M.by, boxBy: M.boxBy, factor: M.factor,
+  };
+  return { scatter, overlap, fm, diag };
 }
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */
