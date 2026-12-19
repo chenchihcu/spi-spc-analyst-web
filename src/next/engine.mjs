@@ -2,10 +2,11 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
+import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
@@ -259,4 +260,82 @@ export function compsOf(run, group) {
   const set = new Map();
   for (const r of run.rows) if (r.comp && (!group || group === "ALL" || r.group === group)) set.set(r.comp, r.group);
   return [...set.keys()].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }));
+}
+
+/** 製程跡象：面積比×轉移效率、開孔方向、二維偏移靶心、板面 X／Y 剖面、刮刀前後、擦拭週期、對位分解、LISA、形貌、停線時效、關係圖。
+ *  與現行版「製程跡象」頁同一組函式（advAnalyze、calc*、relChartData）。pick：{ metric, bins, alignBoard, rel } */
+export function computeDeepExt(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric, relChart: pick.rel || "specScatter" });
+  const A = analyze(S);
+  S.A = A;
+  const V = advAnalyze(S, A), m = A.m, rows = A.rows;
+  // 面積比 × 轉移效率：只畫開孔幾何為真實值的焊墊
+  const vs = S.specs.volume, vTgt = specTgtFallback(vs, 100);
+  const arReal = V.arPads.filter((p) => !p.assumed);
+  const ar = {
+    pads: arReal.map((p) => ({ group: p.group, pad: p.pad, ar: p.ar, te: p.te, cv: p.cv, thk: p.thk, level: arPadLevel(p, vTgt) })),
+    nEst: V.arPads.length - arReal.length,
+    srcs: [...new Set(arReal.map((p) => p.ap.src))],
+    single: new Set(arReal.map((p) => Math.round(p.ar * 100))).size <= 1,
+    lsl: hasLsl(vs) ? vs.lsl : null, usl: hasUsl(vs) ? vs.usl : null, tgt: vTgt,
+    groups: V.arGroups.map((g) => ({ g: g.g, n: g.n, nGeo: g.nGeo, allAssumed: !!g.allAssumed, shape: g.shape, apL: g.apL, apW: g.apW, src: g.src, thk: g.thk, ar: g.ar, asp: g.asp, vol: g.vol, te: g.te, cv: g.cv, ...arGroupVerdict(g, vTgt) })),
+  };
+  const orient = calcApertureOrientation(rows, m, S.sqDir === "X" ? "X" : "Y", { stencilUm: S.stencil || 120});
+  const bull = calcOffsetEllipse(rows, S.specs);
+  const bins = Math.max(4, Math.min(20, Number(pick.bins) || 10));
+  const prof = calcBoardProfileXY(rows, m, { bins });
+  // 刮刀前／後：平均與 95% 信賴區間（與現行版相同算法）
+  const sk = V.stroke, ci = (arr) => (arr && arr.length ? 1.96 * sd(arr) / Math.sqrt(arr.length) : NaN);
+  const stroke = sk ? { labels: V.strokeLabel, fromField: !!V.strokeFromField, ma: sk.ma, mb: sk.mb, ea: ci(V.odd), eb: ci(V.even), t: sk.t, df: sk.df, p: sk.p, why: "" } : { labels: V.strokeLabel || [], fromField: !!V.strokeFromField, why: V.strokeWhy || "", ma: NaN, mb: NaN, ea: NaN, eb: NaN, t: NaN, df: NaN, p: NaN };
+  const W = V.wipe;
+  const wipe = { N: W.N, p: W.p, first: W.first, rows: W.rows.map((w) => ({ k: w.k, mean: w.mean, p: w.p })) };
+  // 對位分解：每板平移、旋轉、伸縮；選定板的偏移向量
+  const flagA = (a) => [Math.max(Math.abs(a.tx), Math.abs(a.ty)) > 25 ? "平移" : "", a.rotEdge > 20 ? "旋轉" : "", a.strEdge > 20 ? "伸縮" : ""].filter(Boolean);
+  const alignRows = V.align.map((a) => ({ board: a.board, tx: a.tx, ty: a.ty, thDeg: a.thDeg, ex: a.ex, ey: a.ey, resid: a.resid, noCoords: !!a.noCoords, xc: a.xc, yc: a.yc, tags: flagA(a) }));
+  const ab = alignRows.find((a) => a.board === pick.alignBoard) || alignRows.find((a) => a.tags.length) || alignRows[0] || null;
+  const lim = (sp) => (sp ? (hasUsl(sp) ? Math.abs(sp.usl) : hasLsl(sp) ? Math.abs(sp.lsl) : Infinity) : Infinity);
+  const offLim = Math.min(lim(S.specs.offx), lim(S.specs.offy));
+  const vec = ab && !ab.noCoords ? S.rows.filter((r) => r.board === ab.board && inScopeS(r) && r.offx != null && r.offy != null && realXY(r)).map((r) => ({ x: r.x, y: r.y, dx: r.offx, dy: r.offy, bad: Math.hypot(r.offx, r.offy) > offLim })) : [];
+  const align = { rows: alignRows, board: ab ? ab.board : null, vec };
+  // LISA 空間群聚
+  let lisa;
+  if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
+  else {
+    const sa = A.spatialAutocorr || { valid: false, reason: "有效座標數不足" };
+    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
+  }
+  // 形貌指標（與現行版相同：範圍內全部量測列）
+  const R = S.rows;
+  const col = (k) => R.filter((r) => r[k] != null && isFinite(r[k])).map((r) => r[k]);
+  const bm = col("bridgemargin"), pk = col("peaking"), cp = col("coplanarity"), cv = col("coverage");
+  const morph = {
+    has: bm.length + pk.length + cp.length + cv.length > 0, nBm: bm.length, nPk: pk.length,
+    minBm: bm.length ? Math.min(...bm) : NaN, maxPk: pk.length ? Math.max(...pk) : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
+    bad: R.filter((r) => (r.bridgemargin != null && r.bridgemargin < 35) || (r.peaking != null && r.peaking > 25))
+      .sort((a, b) => (a.bridgemargin ?? 100) - (b.bridgemargin ?? 100) || (b.peaking ?? 0) - (a.peaking ?? 0)).slice(0, 15)
+      .map((r) => ({ board: r.board, pad: r.pad, group: r.group, bm: r.bridgemargin ?? null, pk: r.peaking ?? null, cp: r.coplanarity ?? null, cv: r.coverage ?? null })),
+  };
+  // 停線時效
+  const pr = A.pauseDecay || analyzePauseDecay(S.rows, S.pauseThreshold || 15);
+  const na = !pr || pr.applicable === false || (!pr.hasPause && Boolean(pr.reason));
+  const pause = na ? { applicable: false, reason: pr && pr.reason ? pr.reason : "無足夠時間戳記資料", has: false, events: [] } : { applicable: true, has: !!pr.hasPause, drop: pr.avgVolumeDropPct, safe: pr.safeDwellLimitMin, action: pr.recommendedAction || "", events: (pr.events || []).map((e) => ({ prev: e.prevBoard, post: e.postBoard, min: e.pauseDurationMin })) };
+  // 關係圖
+  const D = relChartData(S, normalizeRel(pick.rel));
+  const rel = D.empty ? { kind: normalizeRel(pick.rel), empty: D.empty } : D.kind === "specScatter"
+    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]) }
+    : { kind: D.kind, sub: D.sub, msg: D.msg, dims: D.dims, dimLabels: D.dimLabels, series: D.series.map((e) => ({ label: e.label, bad: !!e.bad, raw: e.raw, data: e.data })) };
+  return { metric: m, unit: metricUnit(m, S), ar, orient, bull, prof, bins, stroke, wipe, align, lisa, morph, pause, rel };
+}
+const normalizeRel = (k) => (k === "parallel" || k === "radar" ? k : "specScatter");
+
+/** 範圍內的統計異常點清單（前 100 筆）與板號×元件群組不良矩陣，與現行版「統計異常點」頁同一組函式 */
+export function computeStatsList(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  S.A = analyze(S);
+  const data = buildStatsData(S), pfm = passFailMatrix(S);
+  return {
+    total: data.length,
+    list: data.slice(0, 100).map((d) => ({ board: d.board, refdes: d.refdes, pad: d.pad, group: d.group, metric: d.metric, value: d.value, mean: d.mean, sd: d.sd, z: d.z, rule: d.rule })),
+    pfm: { groups: pfm.groups, totalN: pfm.totalN, totalD: pfm.totalD, rate: pfm.overallRate, boards: pfm.matrix.map((b) => ({ board: b.board, total: b.total, defects: b.defects, rate: b.rate, cells: pfm.groups.map((g) => ({ d: b.groups[g].d, n: b.groups[g].n })) })), groupTotals: pfm.groups.map((g) => ({ d: pfm.groupTotals[g].d, n: pfm.groupTotals[g].n, rate: pfm.groupTotals[g].rate })) },
+  };
 }

@@ -10,10 +10,12 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeIssueExt, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { CapExt, ControlExt, DiagCell, FailureMode, IssueExt, Run, Scope, View } from "./engine.mjs";
+import type { CapExt, ControlExt, DeepExt, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
+import { DeepCards, StatsCards } from "./deep.tsx";
+import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
@@ -88,6 +90,15 @@ export function App() {
   const detail = useMemo<DetailView | null>(
     () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
     [run, started, layer, scope, metric, board, spot],
+  );
+  const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
+  const deep = useMemo<DeepExt | null>(
+    () => (run && started && layer === "l4" ? computeDeepExt(run, scope, { metric, ...deepSel }) : null),
+    [run, started, layer, scope, metric, deepSel],
+  );
+  const stats = useMemo<StatsList | null>(
+    () => (run && started && layer === "l3" ? computeStatsList(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric],
   );
   const relations = useMemo<RelationsView | null>(
     () => (run && started && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
@@ -335,9 +346,9 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} />
+                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
-              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} />}
+              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
                 <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} />
               )}
@@ -2117,6 +2128,7 @@ function DetailPage(props: {
   issx: IssueExt | null;
   diagSel: DiagSel;
   setDiagSel: (d: DiagSel) => void;
+  stats: StatsList | null;
 }) {
   const { detail: d } = props;
   return (
@@ -2194,6 +2206,7 @@ function DetailPage(props: {
       <RawTable detail={d} onSpot={props.setSpot} />
       <p className="mute small">3D 錫膏模擬在之後的 PR 搬進來。</p>
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} />}
+      {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
     </section>
   );
 }
@@ -2368,7 +2381,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 
-function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null }) {
+function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void }) {
   const { rel } = props;
   return (
     <section className="page l4" aria-labelledby="h-l4">
@@ -2441,6 +2454,7 @@ function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; se
           <FmCard fm={props.issx.fm} />
         </div>
       )}
+      {props.deep && <DeepCards x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} />}
     </section>
   );
 }

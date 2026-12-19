@@ -83,7 +83,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
 }
 
 /** 散佈圖：x、y 兩組值；hl 為真的點標紅；可加參考線（x＝refX、y＝refY） */
-export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refXs?: number[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean }) {
+export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refXs?: number[]; refYs?: number[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string }[]; marks?: { x: number; y: number; cls: string; label: string }[] }) {
   const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : ""] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const xsv = pts.map((p) => p[0]), ysv = pts.map((p) => p[1]);
   let x0 = Math.min(...xsv, props.refX ?? Infinity), x1 = Math.max(...xsv, props.refX ?? -Infinity), y0 = Math.min(...ysv, props.refY ?? Infinity), y1 = Math.max(...ysv, props.refY ?? -Infinity);
@@ -105,9 +105,19 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {props.refX != null && <line x1={sx(props.refX)} x2={sx(props.refX)} y1={T} y2={H - B} className="cl" />}
       {props.refY != null && <line x1={L} x2={W - R} y1={sy(props.refY)} y2={sy(props.refY)} className="cl" />}
       {(props.refXs || []).map((v, i) => <line key={"rx" + i} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="lim" />)}
+      {(props.refYs || []).map((v, i) => <line key={"ry" + i} x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} className="lim" />)}
       {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="cl" />}
       {pts.map(([a, b, h, c], i) => (
         <circle key={i} cx={sx(a)} cy={sy(b)} r={h || c ? 3.5 : 2.2} className={c || (h ? "bad" : "dot")} />
+      ))}
+      {(props.paths || []).map((pa, i) => (
+        <path key={"p" + i} d={pa.pts.map((q, j) => `${j ? "L" : "M"}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join("")} className={pa.cls} fill="none" />
+      ))}
+      {(props.marks || []).map((mk, i) => (
+        <g key={"m" + i} className={mk.cls}>
+          <path d={`M${sx(mk.x) - 6},${sy(mk.y) - 6}L${sx(mk.x) + 6},${sy(mk.y) + 6}M${sx(mk.x) - 6},${sy(mk.y) + 6}L${sx(mk.x) + 6},${sy(mk.y) - 6}`} />
+          <title>{mk.label}</title>
+        </g>
       ))}
     </svg>
   );
@@ -146,4 +156,103 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
 /** 圖下方的圖例列 */
 export function Legend(props: { children: ReactNode }) {
   return <p className="legend small">{props.children}</p>;
+}
+
+/** 多條折線：同一組 x 標籤，每條一個 class（例如 s1 實線、ci 虛線） */
+export function Lines(props: { labels: string[]; series: { name: string; values: (number | null)[]; cls: string }[]; label: string; testid?: string; digits?: number }) {
+  const all = props.series.flatMap((s) => s.values).filter((v): v is number => v != null && Number.isFinite(v));
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (!all.length) { lo = 0; hi = 1; }
+  const pad = (hi - lo) * 0.08 || 1;
+  lo -= pad; hi += pad;
+  const y = scale(lo, hi, T, H - B), n = props.labels.length;
+  const x = (i: number) => L + ((W - L - R) * (n > 1 ? i / (n - 1) : 0.5));
+  const ok = (v: number | null): v is number => v != null && Number.isFinite(v);
+  const path = (vs: (number | null)[]) => vs.map((v, i) => (ok(v) ? `${i && ok(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
+  const step = every(n);
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-series={props.series.length}>
+      <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 1)}</text>
+      <text x={L - 4} y={H - B} className="tick" textAnchor="end">{fmt(lo, props.digits ?? 1)}</text>
+      {props.series.map((s, k) => (
+        <g key={k} className={s.cls}>
+          <path d={path(s.values)} fill="none" />
+          {s.values.map((v, i) => (ok(v) ? <circle key={i} cx={x(i)} cy={y(v)} r={2.4}><title>{`${s.name} ${props.labels[i]}：${fmt(v, props.digits ?? 2)}`}</title></circle> : null))}
+        </g>
+      ))}
+      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{short(l, 7)}</text> : null))}
+    </svg>
+  );
+}
+
+/** 偏移向量圖：每點一支箭頭（偏移 × k），main 為整板平移的粗箭頭；bad 為真畫紅色 */
+export function Vectors(props: { pts: { x: number; y: number; dx: number; dy: number; bad: boolean }[]; k: number; main?: { x: number; y: number; dx: number; dy: number } | null; label: string; testid?: string }) {
+  const xs = props.pts.map((p) => p.x), ys = props.pts.map((p) => p.y);
+  const x0 = Math.min(...xs) - 3, x1 = Math.max(...xs) + 3, y0 = Math.min(...ys) - 3, y1 = Math.max(...ys) + 3;
+  const HH = 320, P = 16, sc = Math.min((W - 2 * P) / Math.max(x1 - x0, 1e-6), (HH - 2 * P) / Math.max(y1 - y0, 1e-6));
+  const px = (x: number, y: number) => [P + (x - x0) * sc, P + (y1 - y) * sc] as const;
+  const arrow = (x: number, y: number, dx: number, dy: number, cls: string, key: string) => {
+    const [ax, ay] = px(x, y), [bx, by] = px(x + dx * props.k, y + dy * props.k);
+    const an = Math.atan2(by - ay, bx - ax), hl = Math.min(7, Math.hypot(bx - ax, by - ay) * 0.4);
+    return <path key={key} className={cls} d={`M${ax.toFixed(1)},${ay.toFixed(1)}L${bx.toFixed(1)},${by.toFixed(1)}M${bx.toFixed(1)},${by.toFixed(1)}L${(bx - hl * Math.cos(an - 0.45)).toFixed(1)},${(by - hl * Math.sin(an - 0.45)).toFixed(1)}M${bx.toFixed(1)},${by.toFixed(1)}L${(bx - hl * Math.cos(an + 0.45)).toFixed(1)},${(by - hl * Math.sin(an + 0.45)).toFixed(1)}`} fill="none" />;
+  };
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${HH}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={props.pts.length} data-red={props.pts.filter((p) => p.bad).length}>
+      {props.pts.map((p, i) => arrow(p.x, p.y, p.dx, p.dy, p.bad ? "vbad" : "vec", "a" + i))}
+      {props.main && arrow(props.main.x, props.main.y, props.main.dx, props.main.dy, "vmain", "main")}
+    </svg>
+  );
+}
+
+/** 平行座標：每條線一筆量測，各軸 0–100%；bad 為真畫紅色 */
+export function Parallel(props: { axes: string[]; series: { label: string; data: number[]; bad: boolean }[]; label: string; testid?: string }) {
+  const n = props.axes.length, y = scale(0, 100, T, H - B);
+  const x = (i: number) => L + ((W - L - R) * (n > 1 ? i / (n - 1) : 0.5));
+  const order = [...props.series].sort((a, b) => Number(a.bad) - Number(b.bad));
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-red={props.series.filter((s) => s.bad).length}>
+      <text x={L - 4} y={y(100) + 4} className="tick" textAnchor="end">100%</text>
+      <text x={L - 4} y={y(0) + 4} className="tick" textAnchor="end">0%</text>
+      {props.axes.map((a, i) => (
+        <g key={a}>
+          <line x1={x(i)} x2={x(i)} y1={T} y2={H - B} className="axis" />
+          <text x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{a}</text>
+        </g>
+      ))}
+      {order.map((s, k) => (
+        <path key={k} className={s.bad ? "pbad" : "pok"} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")}>
+          <title>{s.label}</title>
+        </path>
+      ))}
+    </svg>
+  );
+}
+
+/** 雷達圖：各軸以基準為 100%，每條一個實體（板或焊墊） */
+export function Radar(props: { axes: string[]; series: { label: string; data: number[] }[]; label: string; testid?: string }) {
+  const HH = 260, cx = W / 2, cy = HH / 2 + 4, rad = HH / 2 - 26, n = props.axes.length;
+  const mx = Math.max(110, ...props.series.flatMap((s) => s.data).filter(Number.isFinite)) * 1.05;
+  const at = (i: number, v: number) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n, r = (Math.max(0, v) / mx) * rad; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const; };
+  const ring = (v: number) => props.axes.map((_, i) => at(i, v).map((q) => q.toFixed(1)).join(",")).join(" ");
+  return (
+    <svg className="svgc" viewBox={`0 0 ${W} ${HH}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length}>
+      <polygon points={ring(100)} className="axis" fill="none" />
+      <polygon points={ring(50)} className="axis" fill="none" />
+      {props.axes.map((a, i) => {
+        const [ex, ey] = at(i, mx), [lx, ly] = at(i, mx * 1.08);
+        return (
+          <g key={a}>
+            <line x1={cx} y1={cy} x2={ex} y2={ey} className="axis" />
+            <text x={lx} y={ly + 4} className="tick" textAnchor="middle">{a}</text>
+          </g>
+        );
+      })}
+      <text x={cx + 3} y={at(0, 100)[1] - 2} className="tick">100%</text>
+      {props.series.map((s, k) => (
+        <polygon key={k} points={s.data.map((v, i) => at(i, v).map((q) => q.toFixed(1)).join(",")).join(" ")} className={"rs rs" + (k % 6)}>
+          <title>{`${s.label}：${s.data.map((v) => fmt(v, 1) + "%").join("、")}`}</title>
+        </polygon>
+      ))}
+    </svg>
+  );
 }

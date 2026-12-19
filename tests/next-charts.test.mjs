@@ -213,3 +213,115 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     classic.window.close();
   }
 });
+
+test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、對位、LISA、關係圖、形貌、停線與統計異常點和現行版相同", async () => {
+  const classic = classicPage();
+  const dom = await nextAtLevel1();
+  const w = dom.window, d = w.document;
+  const q = (id) => d.querySelector(`[data-testid=${id}]`);
+  const pick = async (label, value) => {
+    const sel = d.querySelector(`select[aria-label='${label}']`);
+    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, "value").set.call(sel, String(value));
+    sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await until(() => d.querySelector(`select[aria-label='${label}']`).value === String(value), label);
+  };
+  const ctext = (id) => { const e = classic.window.document.getElementById(id); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
+  try {
+    const hook = classic.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
+    const A = hook.analyze(st);
+    hook.S.A = A;
+    hook.renderAdv();
+    hook.renderOffsetBullseyeUI();
+    hook.renderBoardProfileXYUI();
+    hook.renderOrientationUI();
+
+    btn(d, "4 相互關係").click();
+    await until(() => q("ar"), "製程跡象");
+
+    // 面積比：群組表的判讀與現行版畫面相同；圖上只畫有真實開孔尺寸的焊墊
+    const V = hook.advAnalyze(st, A);
+    assert.equal(Number(q("ar-chart").dataset.points), V.arPads.filter((p) => !p.assumed).length, "面積比點數");
+    const cRows = [...classic.window.document.querySelectorAll("#arTbl tbody tr")];
+    const nRows = [...d.querySelectorAll("[data-testid=ar-groups] tbody tr")];
+    assert.equal(nRows.length, cRows.length);
+    nRows.forEach((tr, i) => {
+      const c = cRows[i].lastElementChild, n = tr.lastElementChild;
+      assert.equal(tr.querySelector("th").textContent, cRows[i].firstElementChild.textContent, "群組名");
+      assert.equal(n.querySelector(".pill").textContent, c.querySelector(".pill").textContent, "判讀");
+      assert.equal(n.querySelector(".small").textContent, c.querySelector(".note").textContent, "說明");
+    });
+
+    // 開孔方向：範例沒有開孔尺寸，兩邊都說不適用
+    const o = hook.calcApertureOrientation(A.rows, A.m, st.sqDir === "X" ? "X" : "Y", { stencilUm: st.stencil || 120 });
+    assert.equal(o.insufficient, true);
+    assert.equal(txt(q("orient-na")).replace(/^不適用\s*/, ""), o.reason);
+
+    // 靶心：n、質心或前後背隙
+    const b = hook.calcOffsetEllipse(A.rows, st.specs);
+    assert.match(txt(q("bull")), new RegExp(`n = ${b.n}`));
+    const bs = txt(q("bull-summary"));
+    if (b.strokeSplit && b.strokeSplit.valid) assert.ok(bs.startsWith(`前／後背隙 ${fmt(b.strokeSplit.backlashUm, 1)} µm`), bs);
+    else assert.ok(bs.startsWith(`質心 (${fmt(b.overall.mx, 1)}, ${fmt(b.overall.my, 1)}) µm`), bs);
+
+    // 板面剖面：10 區帶、斜率與 p 值
+    const pr = hook.calcBoardProfileXY(A.rows, A.m, { bins: 10 });
+    assert.equal(Number(q("prof-x").dataset.points), pr.xAxis.bins.length);
+    assert.equal(Number(q("prof-y").dataset.points), pr.yAxis.bins.length);
+    assert.match(txt(q("prof-summary")), new RegExp(`X 斜率 ${pr.xAxis.slopePer100mm >= 0 ? "\\+" : ""}${fmt(pr.xAxis.slopePer100mm, 2).replace("-", "\\-")}`));
+    await pick("區帶數", 15);
+    const pr15 = hook.calcBoardProfileXY(A.rows, A.m, { bins: 15 });
+    await until(() => Number(q("prof-x").dataset.points) === pr15.xAxis.bins.length, "15 區帶");
+
+    // 刮刀前後與擦拭週期：與現行版畫面上的 t 值、擦拭說明相同
+    const tOf = (s) => (s.match(/t = (-?[\d.,]+)/) || [])[1];
+    assert.equal(tOf(txt(q("stroke-summary"))), tOf(ctext("strokeTxt")));
+    assert.equal(txt(q("wipe-summary")), ctext("wipeSub").replace(/^每 \d+ 片擦拭 · /, ""));
+    assert.equal(Number(q("wipe-chart").dataset.bars), V.wipe.rows.length);
+
+    // 對位分解：每板一列，判讀標籤數相同；點選板後畫該板的偏移向量
+    const cAl = [...classic.window.document.querySelectorAll("#alignTbl tbody tr")];
+    const nAl = [...d.querySelectorAll("[data-testid=align-tbl] tbody tr")];
+    assert.equal(nAl.length, cAl.length);
+    nAl.forEach((tr, i) => assert.equal([...tr.querySelectorAll(".pill.warn")].length, [...cAl[i].querySelectorAll(".pill.warn")].length, "對位判讀 " + i));
+    const pickB = V.align[3].board;
+    btn(d, pickB).click();
+    await until(() => txt(q("align-summary")).startsWith(pickB + " "), "選板");
+    const rs = hook.S.rows.filter((r) => r.board === pickB && r.offx != null && r.offy != null && hook.realXY(r));
+    assert.equal(Number(q("align-vec").dataset.points), rs.length);
+
+    // LISA
+    const sa = A.spatialAutocorr;
+    assert.equal(sa.valid, true);
+    assert.equal(Number(q("lisa-chart").dataset.points), sa.lisa.length);
+    assert.match(txt(q("lisa-summary")), new RegExp(`Moran's I = ${sa.moranI} · Z = ${sa.zScore}.*熱點 ${sa.counts.HH} 處 · 冷點 ${sa.counts.LL} 處 · 空間離群 ${sa.counts.LH + sa.counts.HL} 處`));
+
+    // 關係圖：三種圖型的說明與現行版畫面相同
+    for (const k of ["specScatter", "parallel", "radar"]) {
+      if (k !== "specScatter") await pick("圖型", k);
+      hook.S.relChart = k;
+      hook.renderRelChartUI();
+      const want = ctext("relChartSub") + (ctext("relChartMsg") ? " · " + ctext("relChartMsg") : "");
+      await until(() => txt(q("rel-summary")) === want, "關係圖 " + k + "：" + want);
+    }
+    assert.equal(Number(q("rel-chart").dataset.series), 5);
+
+    // 形貌與停線：範例沒有這些欄位，兩邊都說不適用
+    assert.ok(txt(q("morph-na")).includes("此資料未包含 3D 形貌特徵欄位"));
+    const pd = A.pauseDecay || hook.analyzePauseDecay(hook.S.rows, 15);
+    assert.ok(txt(q("pause-na")).endsWith(pd.reason || "無足夠時間戳記資料"));
+
+    // 3 細節：統計異常點清單與不良矩陣
+    btn(d, "3 細節").click();
+    await until(() => q("stats"), "統計異常點");
+    const data = hook.buildStatsData(hook.S), pfm = hook.passFailMatrix(hook.S);
+    assert.match(txt(q("stats")), new RegExp(`共 ${data.length} 個`));
+    assert.equal(d.querySelectorAll("[data-testid=stats-tbl] tbody tr").length, Math.min(100, data.length));
+    assert.equal(d.querySelectorAll("[data-testid=pfm-tbl] tbody tr").length, pfm.matrix.length);
+    assert.match(txt(q("pfm")), new RegExp(`全體不良率 ${(pfm.overallRate * 100).toFixed(2)}%（${pfm.totalD} / ${pfm.totalN}）`));
+  } finally {
+    dom.window.close();
+    classic.window.close();
+  }
+});
