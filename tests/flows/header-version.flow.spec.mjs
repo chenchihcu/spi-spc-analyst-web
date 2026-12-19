@@ -8,7 +8,8 @@ const box = async (page, selector) => {
 const overlap = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
 
 test('[AC-4] 登入後頁首直接顯示版本與更新時間', async ({ page }) => {
-  await page.goto('/');
+  // 舊版主畫面（/classic）的頁首；未登入時先導到登入頁，讀登入頁的版本列
+  await page.goto('/classic');
   const loginVer = (await page.locator('.ver').innerText()).trim();
   await loginViaForm(page);
   const ver = page.locator('header.top .brand > .ver');

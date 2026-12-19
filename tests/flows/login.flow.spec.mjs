@@ -1,7 +1,7 @@
 import { test, expect } from '../ui-gate/gate-fixture.mjs';
 import { loginFromLoginPage } from '../ui-gate/helpers.mjs';
 
-test('[AC-1] 登入表單送出後進入主分析台', async ({ page }) => {
+test('[AC-1] 登入表單送出後進入首頁（新版面）', async ({ page }) => {
   await loginFromLoginPage(page);
 });
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SPI·SPC 分析台 · 新版面預覽</title>
-<meta name="claude:search" content="錫膏印刷檢測（SPI）量測資料的離線統計分析工具新版面預覽。先載入量測紀錄並填寫工單、日期、時間、數量等製程資料，再依大方向、項目、細節、相互關係的順序分析。第一層把體積、面積、高度、偏移等 6 個量測項目的 Cpk、趨勢、群組熱圖與缺陷柏拉圖放在同一頁。類似商用 SPC 軟體的儀表板。">
+<title>SPI·SPC 分析台</title>
+<meta name="claude:search" content="錫膏印刷檢測（SPI）量測資料的離線統計分析工具新版面。先載入量測紀錄並填寫工單、日期、時間、數量等製程資料，再依大方向、項目、細節、相互關係的順序分析。第一層把體積、面積、高度、偏移等 6 個量測項目的 Cpk、趨勢、群組熱圖與缺陷柏拉圖放在同一頁。類似商用 SPC 軟體的儀表板。">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1019);--panel:light-dark(#f5f5f7,#171826);--ink:light-dark(#16151a,#ecebf3);--mute:light-dark(#5d5d68,#a3a3b4);--line:light-dark(#dcdce3,#2c2d40);--acc:light-dark(#1d2bd8,#8f98ff);--acct:light-dark(#eef0ff,#1b1e47);--bad:light-dark(#b3261e,#ff8a80);--badt:light-dark(#f9dedc,#4a1d1a);--warn:light-dark(#8a5a00,#f5c26b);--warnt:light-dark(#fbefd5,#3d3014);--ok:light-dark(#1e6b3a,#8fd6a6);--okt:light-dark(#e3f2e8,#17321f)}
 :root{--lo:rgb(61,110,143);--hi:rgb(200,90,40)}
@@ -145,11 +145,15 @@ tr.out td,tr.out th{color:var(--bad)}
 .badge{font-size:12px;border:1px solid var(--bad);color:var(--bad);border-radius:4px;padding:0 5px}
 .trend{display:grid;gap:2px}
 .raw td.bad{color:var(--bad)}
+.site{display:flex;gap:14px;font-size:14px;white-space:nowrap}.site a{color:var(--acc)}
+.ver{margin:0;padding:10px 20px 18px;font-size:12px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
+@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input{min-height:44px}.step,.tab,.btn,.link,.site a{min-width:44px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>
 </head>
 <body>
 <div id="root"></div>
+<p class="ver">版本 <b id="appVer">@APP_VERSION@</b> · 更新 <b id="appBuilt">0000-00-00 00:00:00</b></p>
 <script>/*@APP_SCRIPT@*/</script>
 </body>
 </html>

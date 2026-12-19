@@ -78,6 +78,26 @@ test('Cloudflare Worker serves only selected assets to an authenticated user', a
 });
 
 
+test('Cloudflare Worker：首頁是新版面，舊版主畫面在 /classic，舊書籤與分享連結仍開舊版', async () => {
+  const seen = [];
+  const envR = { ...env, ASSETS: { fetch: async (req) => { const p = new URL(req.url).pathname; seen.push(p); return new Response(p === '/classic/' ? 'classic' : p === '/' ? 'next' : 'other', { headers: { 'Content-Type': 'text/html' } }); } } };
+  const token = await issueToken(envR, 'local@example.com', Math.floor(Date.now() / 1000));
+  const headers = { cookie: `${COOKIE}=${token}` };
+  const body = async (path) => { const r = await handleRequest(request(path, headers), envR); return [r.status, await r.text()]; };
+  assert.deepEqual(await body('/'), [200, 'next'], '首頁是新版面');
+  assert.deepEqual(await body('/index.html'), [200, 'next']);
+  assert.deepEqual(await body('/classic'), [200, 'classic'], '舊版主畫面');
+  assert.deepEqual(await body('/spi-spc.html'), [200, 'classic'], '舊書籤開舊版');
+  assert.deepEqual(await body('/?share=abc123'), [200, 'classic'], '分享連結開舊版（新版面還不能開分享）');
+  const slash = await handleRequest(request('/classic/?share=x', headers), envR);
+  assert.equal(slash.status, 301, '/classic/ 轉到 /classic，頁內 vendor/ 相對路徑才會落在 /vendor/');
+  assert.equal(slash.headers.get('location'), 'https://spi.example.test/classic?share=x');
+  const anon = await handleRequest(request('/classic'), envR);
+  assert.equal(anon.status, 303, '舊版主畫面同樣要登入');
+  assert.equal(anon.headers.get('location'), '/__login?next=%2Fclassic');
+  assert.equal((await handleRequest(request('/classic/index.html', headers), envR)).status, 404, '只開放指定路徑');
+});
+
 test('Cloudflare Worker serves the offline build only to a logged-in user, as a versioned download', async () => {
   const { APP_VERSION } = await import('../lib/version.mjs');
   const anon = await handleRequest(request('/download/offline'), env);
