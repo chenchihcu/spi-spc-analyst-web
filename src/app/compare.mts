@@ -5,7 +5,7 @@ import type { Finding } from "../core/issues.mjs";
 /** compareRuns() 每個群組（含「整體」）的一側統計 */
 export interface RunSide { n: number; nb: number; mu: number; ppk: number; te: number; cv: number; ar: number; rate: number; d: number; ppkGroup?: string }
 /** compareRuns() 的一列 */
-export interface CompareRow { g: string; a: RunSide; b: RunSide; tTE: { p: number } | null; pD: number; dC: number; sigC: boolean; sigTE: boolean; better: string[]; worse: string[]; verdict: string }
+export interface CompareRow { g: string; a: RunSide; b: RunSide; tTE: { p: number } | null; pD: number | null; dC: number; sigC: boolean; sigTE: boolean; better: string[]; worse: string[]; verdict: string; comparable: boolean; specA: string[]; specB: string[] }
 
 export type Verdict4 = "改善" | "惡化" | "有好有壞" | "無顯著差異";
 export type Trend = "up" | "down" | null;
@@ -22,7 +22,7 @@ export interface CompareLine {
   ppkTrend: Trend;
   ppm: [number, number];
   ppmTrend: Trend;
-  ppmP: number;
+  ppmP: number | null;
   verdict: string;
   better: string[];
   worse: string[];
@@ -35,12 +35,15 @@ export interface CompareView {
   nameB: string;
   metric: string;
   verdict: string;
+  comparable: boolean;
+  specA: string[];
+  specB: string[];
   level: "ok" | "ng" | "warn";
   improved: number;
   worsened: number;
   mixed: number;
   ppm: [number, number];
-  ppmP: number;
+  ppmP: number | null;
   issues: [number, number];
   severe: [number, number];
   lines: CompareLine[];
@@ -62,7 +65,7 @@ export function buildCompare(rows: readonly CompareRow[], FA: readonly Finding[]
   if (!all) throw new Error("兩個回合沒有共同的資料可比較");
   const gs = rows.filter((x) => x.g !== "整體");
   const lines: CompareLine[] = rows.map((x) => ({
-    group: x.g === "整體" && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g,
+    group: x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g,
     overall: x.g === "整體",
     ar: [x.a.ar, x.b.ar],
     te: [x.a.te, x.b.te],
@@ -72,7 +75,7 @@ export function buildCompare(rows: readonly CompareRow[], FA: readonly Finding[]
     ppk: [x.a.ppk, x.b.ppk],
     ppkTrend: x.sigC ? (x.dC > 0 ? "up" : "down") : null,
     ppm: [x.a.rate * 1e6, x.b.rate * 1e6],
-    ppmTrend: x.pD < 0.05 && x.a.d + x.b.d >= 5 ? (x.b.rate < x.a.rate ? "up" : "down") : null,
+    ppmTrend: x.pD != null && x.pD < 0.05 && x.a.d + x.b.d >= 5 ? (x.b.rate < x.a.rate ? "up" : "down") : null,
     ppmP: x.pD,
     verdict: x.verdict,
     better: x.better,
@@ -86,6 +89,9 @@ export function buildCompare(rows: readonly CompareRow[], FA: readonly Finding[]
     nameB: o.nameB,
     metric: o.metric,
     verdict: all.verdict,
+    comparable: all.comparable,
+    specA: all.specA,
+    specB: all.specB,
     level: LEVEL[all.verdict] || "warn",
     improved: gs.filter((x) => x.verdict === "改善").length,
     worsened: gs.filter((x) => x.verdict === "惡化").length,
