@@ -178,6 +178,7 @@ function ClosedLoop(props: { pc: DfmView["pc"] }) {
 export function LabPanel(props: { run: Run; runs: Run[]; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }) {
   return (
     <>
+      <p className="mute small" data-testid="lab-scope">全板分析，不隨元件範圍變動：SPI × AOI、DOE 與 GR&amp;R 都以整個回合計算。</p>
       <AoiCard {...props} />
       <DoeCard run={props.run} runs={props.runs} onDoeSample={props.onDoeSample} />
       <GrrCard run={props.run} grr={props.grr} setGrr={props.setGrr} />
@@ -248,7 +249,8 @@ function AoiResult(props: { ac: AoiView; u: string }) {
   const bins = ac.bins || [];
   const den = ac.spiPadsInMatchedBoards;
   const codes = Object.entries(ac.codes || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、");
-  const sig = ac.welch && ac.welch.p < 0.05;
+  const wp = ac.welch && ac.welch.p != null && Number.isFinite(ac.welch.p) ? ac.welch.p : null;
+  const sig = wp != null && wp < 0.05;
   const esc = ac.escape != null && Number.isFinite(ac.escape) ? ac.escape : NaN;
   const win = ac.win || null;
   return (
@@ -262,7 +264,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
       </div>
       <p className="small" data-testid="aoi-fact">
         <span className="pill">事實</span> 回焊不良焊墊的 SPI {mshort(ac.metric)}平均 {fmt(ac.ngMean, 1)} {u}，良品 {fmt(ac.okMean, 1)} {u}
-        {ac.welch ? `（p ${ac.welch.p < 0.001 ? "< 0.001" : "= " + fmt(ac.welch.p, 3)}）` : ""}。
+        {wp != null ? `（p ${wp < 0.001 ? "< 0.001" : "= " + fmt(wp, 3)}）` : ac.welch ? "（無法檢定）" : ""}。
       </p>
       <p className="small" data-testid="aoi-infer">
         <span className="pill">推論</span> {sig ? `SPI ${mshort(ac.metric)}能區分回焊良窳，可用來訂規格（信心 中）。` : `SPI ${mshort(ac.metric)}與回焊結果關聯不明顯；回焊不良可能來自置件、回焊或其他量測項目（信心 中）。`}
@@ -324,7 +326,7 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
                       {fmt(e.effect, 2)}
                     </td>
                     <td className="num">{fmtP(e.p)}</td>
-                    <td>{e.p < 0.05 ? <span className="pill warn">顯著</span> : <span className="pill na">不顯著</span>}</td>
+                    <td>{e.p != null && Number.isFinite(e.p) && e.p < 0.05 ? <span className="pill warn">顯著</span> : <span className="pill na">不顯著</span>}</td>
                   </tr>
                 ))}
               </tbody>

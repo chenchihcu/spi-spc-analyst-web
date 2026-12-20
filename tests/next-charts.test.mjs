@@ -368,6 +368,7 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     // 實驗驗證：AOI 範例
     tab("實驗驗證").click();
     await until(() => q("aoi"), "AOI 卡");
+    assert.match(txt(q("lab-scope")), /全板分析，不隨元件範圍變動/, "實驗驗證要註明全板計算");
     assert.ok(q("aoi-none"));
     inCard("aoi", "載入範例").click();
     await until(() => q("aoi-state"), "AOI 結果");
