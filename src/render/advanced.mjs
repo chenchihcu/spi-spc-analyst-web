@@ -1,6 +1,7 @@
 /* render/advanced.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { METRICS, S, advAnalyze, analyzePauseDecay, calcApertureOrientation, calcBoardProfileXY, calcMultiVari, calcOffsetEllipse, calcPrinterCorrection, calcVarianceComponents, clsOf, f, fmtNowUtc8, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, hotellingT2, inScopeS, mean, metricUnit, minMax, realXY, scopeLabel, sd, spatialChartUnavailableText, specTgtFallback } from "../core/core.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "./advanced-data.mjs";
+import { correctionJsonFile } from "./export-data.mjs";
 import { goPad, hasData, kpi } from "./overview.mjs";
 import { divColor, inkOn } from "./pareto-cross.mjs";
 import { esc, toast } from "../ui/data-import.mjs";
@@ -900,19 +901,9 @@ function renderClosedLoopUI(){
   }
 }
 function exportCorrectionJson(){
-  const A = S.A;
-  const pc = (A && A.printerCorr) || calcPrinterCorrection(S.rows);
-  if (!pc || !pc.valid) { toast("資料不足，無法匯出印刷機補償參數"); return; }
-  const payload = {
-    timestamp: fmtNowUtc8(),
-    version: "RFC-SPI-2026-001",
-    evaluatedBoards: pc.evaluatedBoards,
-    damping: pc.damping,
-    correction: pc.correction,
-    stencilCleaning: pc.stencilCleaning,
-    actionRecommended: pc.actionRecommended
-  };
-  save("printer-correction.json", JSON.stringify(payload, null, 2));
+  const x = correctionJsonFile();
+  if (!x) { toast("資料不足，無法匯出印刷機補償參數"); return; }
+  save(x.filename, x.data);
 }
 function drawVec(){
   const cv=$("#vecCv"),emptyEl=$("#alignVecEmpty"),vecField=$("#alignVecField");

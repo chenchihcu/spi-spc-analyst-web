@@ -206,7 +206,11 @@ svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars
 @media print{.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
   .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
-@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input,.cmp-pick select,.chips button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+.exp-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.exp-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;min-width:0}
+.exp-info{display:flex;flex-direction:column;gap:2px;min-width:0}.exp-list .btn{flex:none}.btn:disabled{opacity:.5;cursor:default}
+.charts input[readonly]{flex:1 1 220px;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font:inherit}
+@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.cloud-bar input,.cmp-pick select,.chips button,.charts input{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>
 </head>
 <body>

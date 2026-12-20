@@ -7,6 +7,8 @@ import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from 
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
+import * as XP from "../render/export-data.mjs";
+import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
@@ -172,6 +174,17 @@ export function computeCompare(runA, runB, metric) {
   const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
   const R = compareRuns(sa, sb, m);
   return buildCompare(R, FA, FB, { nameA: runA.name, nameB: runB.name, metric: m, tgt: specTgtFallback(sa.specs.volume, 100) });
+}
+
+/** 回合比較的 Markdown（與現行版「試產回合比較報告」同一份內容） */
+function compareMd(runA, runB, metric) {
+  const full = { group: "ALL", comp: null, from: 1, to: 0 };
+  setScope(runA, full, {});
+  const sa = { ...S }, FA = issuesOf(sa.rows);
+  setScope(runB, full, {});
+  const sb = { ...S }, FB = issuesOf(sb.rows);
+  const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
+  return XP.compareMdFile({ ra: runA, rb: runB, R: compareRuns(sa, sb, m), FA, FB }, m);
 }
 
 /** 第 2 層的多變量與自相關：板序 X̄ 點的 ACF／PACF（隨範圍與項目）、各板平均的 Hotelling T²（dims 為維度，用範圍內全部焊墊）。
@@ -403,4 +416,37 @@ export function computeGrr(run, grr, metric) {
   const sp = S.specs[m], tol = sp && hasTwoSpec(sp) ? sp.usl - sp.lsl : NaN;
   const R = grrAnalyze(grr.rows, m, tol);
   return { metric: m, metrics: [...grr.metrics], tol, ...JSON.parse(JSON.stringify(R)) };
+}
+
+/** 匯出檔：與現行版各匯出按鈕同一份內容（render/export-data.mjs、reportMdFile）。
+ *  kind：iss-md／iss-csv／iss-xlsx／stats-csv／board-csv／def-csv／rep-md 隨分析範圍；dfm-csv／dfm-md／correction-json 為全板；cmp-md 用 opts.cmp 的兩個回合（全板）。
+ *  opts：{ metric, src（來源紀錄的工單）, place（已套用的座標檔 {part, rev}）, runName, cmp: {a, b, metric} } */
+export async function exportFile(run, scope, kind, opts = {}) {
+  if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
+  const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
+  const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
+  S.A = analyze(S);
+  S.F = issuesOf(rows);
+  switch (kind) {
+    case "iss-md": return XP.issuesMdFile();
+    case "iss-csv": return XP.issuesCsvFile();
+    case "iss-xlsx": return XP.issuesXlsxFile();
+    case "stats-csv": return XP.statsCsvFile();
+    case "board-csv": return XP.boardStatsCsvFile(opts.src || null);
+    case "def-csv": return XP.defectPadsCsvFile();
+    case "dfm-csv": return XP.dfmCsvFile(dfmTable(S));
+    case "dfm-md": return XP.dfmMdFile(opts.runName || run.name, dfmTable(S));
+    case "correction-json": return XP.correctionJsonFile();
+    case "rep-md": return reportMdFile(opts.place || null, run.name);
+    default: throw new Error("未知匯出項目：" + kind);
+  }
+}
+export { LIFECYCLE_TEXT, browserDownload };
+
+/** 分享資料：格式與現行版 sharePack 相同（kind spi-share v1），現行版開啟分享連結時直接讀取。
+ *  鋼板檔開孔（cfg.aperture.file）不隨分享外流；新版面的回合沒有板面圖檔與來源紀錄，info 為 null。 */
+export function sharePackOf(run, aoi, view) {
+  const cfg = run.cfg && run.cfg.aperture && run.cfg.aperture.file ? { ...run.cfg, aperture: (({ file, ...rest }) => rest)(run.cfg.aperture) } : run.cfg;
+  const el = typeof document !== "undefined" ? document.querySelector("#appVer") : null;
+  return { kind: "spi-share", v: 1, created: Date.now(), app: el ? el.textContent : "", runs: [{ name: run.name, rows: run.rows, metrics: run.metrics, cfg, info: null, aoi: aoi || null }], view: { metric: view.metric, group: view.group, comp: view.comp || null, board: null, cur: 0, cmp: false } };
 }

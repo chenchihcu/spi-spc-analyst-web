@@ -29,6 +29,8 @@ export interface CloudRecord {
   pads: number;
   ver: number;
   isDefault: boolean;
+  supplierWo: string;
+  outsourceWo: string;
 }
 
 /** 開啟結果：回合、紀錄本身，以及座標檔與規格的套用說明 */
@@ -36,6 +38,8 @@ export interface Opened {
   run: Run;
   rec: CloudRecord;
   notes: string[];
+  /** 實際套用的座標檔（報告寫「已套用座標檔：料號 版次」）；沒有套用時為 null */
+  place: { part: string; rev: string } | null;
 }
 
 const MAX_RAW = 100 * 1048576;
@@ -81,6 +85,8 @@ export function recordOf(r: Record<string, unknown>): CloudRecord {
     pads: num(r.pads || m.pads),
     ver: num(r.ver),
     isDefault: Boolean(r.isDefault ?? r.is_default),
+    supplierWo: str(r.supplierWo || m.supplierWo),
+    outsourceWo: str(r.outsourceWo || m.outsourceWo),
   };
 }
 
@@ -175,11 +181,13 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
   const notes: string[] = [];
   const bytes = await fetchBytes(fetchFn, rec);
   let place = null;
+  let placed: { part: string; rev: string } | null = null;
   if (rec.placeId) {
     try {
       const pr = await findRecord(fetchFn, rec.placeId);
       if (!pr) throw new Error("找不到座標檔");
       place = await placeFromRecord(pr, await fetchBytes(fetchFn, pr, "座標檔"));
+      placed = { part: pr.part, rev: pr.rev };
       notes.push(`座標檔：${[pr.part, pr.rev, pr.side === "BOTH" ? "TOP＋BOT" : pr.side].filter(Boolean).join(" ")}`);
     } catch {
       notes.push("座標檔：當時的座標檔無法取回或缺少已驗證設定，這次不套用座標檔");
@@ -196,7 +204,7 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
   }
   const run = await runFromRecord(rec, bytes, { place, spec, heightUnit });
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
-  return { run, rec, notes };
+  return { run, rec, notes, place: placed };
 }
 
 /** 搜尋：料號、版次、面別、批號、工單、上傳者、檔名任一包含關鍵字（不分大小寫） */
@@ -204,4 +212,42 @@ export function matchRecord(rec: CloudRecord, q: string): boolean {
   const s = q.trim().toLowerCase();
   if (!s) return true;
   return [rec.part, rec.rev, rec.side, rec.lot, rec.workOrder, rec.measuredDate, rec.user, rec.name].some((v) => v.toLowerCase().includes(s));
+}
+
+/** 匯出前核對來源紀錄目前的狀態（與現行版 save() 相同：每次匯出都重新讀一次，讀不到就停止匯出） */
+export async function recordLifecycle(fetchFn: FetchFn, id: string): Promise<string> {
+  const j = await json(fetchFn, "/api/records?id=" + encodeURIComponent(id) + "&meta=1");
+  const r = j.record as Record<string, unknown> | undefined;
+  return (r && str(r.lifecycle)) || "unavailable";
+}
+
+/** 分享連結：建立（gzip 後上傳，上限 4 MB）、撤銷、列出自己建立的（與現行版 /api/share 相同） */
+export const SHARE_MAX = 4 * 1048576;
+export interface ShareMade { id: string; url: string; expires: number; kb: number }
+export interface ShareItem { id: string; name: string; created: number; exp: number; bytes: number; revoked: boolean }
+
+async function shareJson(fetchFn: FetchFn, url: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const res = await fetchFn(url, init);
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(res.status === 401 ? "尚未登入" : str(j.error) || "HTTP " + res.status);
+  return j;
+}
+
+export async function createShare(fetchFn: FetchFn, pack: unknown, name: string, origin: string): Promise<ShareMade> {
+  if (typeof CompressionStream === "undefined") throw new Error("此瀏覽器不支援壓縮，請更新瀏覽器");
+  const body = new Uint8Array(await new Response(new Response(JSON.stringify(pack)).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  if (body.length > SHARE_MAX) throw new Error(`壓縮後仍有 ${(body.length / 1048576).toFixed(1)} MB，超過分享上限 4 MB`);
+  const j = await shareJson(fetchFn, "/api/share", { method: "POST", headers: { "Content-Type": "application/gzip", "x-share-name": encodeURIComponent(name || "試產回合") }, body });
+  const id = str(j.id);
+  return { id, url: `${origin}/?share=${id}`, expires: Number(j.expires) || 0, kb: Math.round(body.length / 1024) };
+}
+
+export async function revokeShare(fetchFn: FetchFn, id: string): Promise<void> {
+  await shareJson(fetchFn, "/api/share?id=" + encodeURIComponent(id), { method: "DELETE" });
+}
+
+export async function myShares(fetchFn: FetchFn): Promise<ShareItem[]> {
+  const j = await shareJson(fetchFn, "/api/share?mine=1");
+  const list = Array.isArray(j.shares) ? (j.shares as Record<string, unknown>[]) : [];
+  return list.map((x) => ({ id: str(x.id), name: str(x.name), created: Number(x.created) || 0, exp: Number(x.exp) || 0, bytes: Number(x.bytes) || 0, revoked: Boolean(x.revoked_at) }));
 }

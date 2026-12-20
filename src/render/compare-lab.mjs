@@ -1,12 +1,12 @@
 /* render/compare-lab.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { FACT, METRICS, RESP, S, aoiCorr, compareRuns, detectIssues, dfmTable, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, grrAnalyze, hasTwoSpec, specSrcText, specTgtFallback, toCSV } from "../core/core.mjs";
+import { FACT, METRICS, RESP, S, aoiCorr, compareRuns, detectIssues, dfmTable, doeAnalyze, f, fmtPpm, fmtSpecSpan, grrAnalyze, hasTwoSpec, specSrcText, specTgtFallback, toCSV } from "../core/core.mjs";
 import { extPal, renderClosedLoopUI } from "./advanced.mjs";
-import { LVL } from "./issues.mjs";
+import { compareMdFile, dfmCsvFile, dfmMdFile } from "./export-data.mjs";
 import { kpi } from "./overview.mjs";
 import { curRun, esc, runState } from "../ui/data-import.mjs";
 import { $, css } from "../ui/dom.mjs";
 import { save } from "../ui/report-export.mjs";
-import { APP, baseOpts, chartCaptionFontPx, fillSelect, legacyHpctNote, mk, probeLegacyHpct } from "../ui/shell.mjs";
+import { baseOpts, chartCaptionFontPx, fillSelect, legacyHpctNote, mk, probeLegacyHpct } from "../ui/shell.mjs";
 /* ---------- 試產比較 ---------- */
 let CMP=null;
 /* 比較頁的問題清單依回合與設定快取：大量資料時切換比較項目不必重算 */
@@ -52,12 +52,7 @@ function renderCompare(){if(S.runs.length<2){$("#cmpTbl").innerHTML="";$("#cmpLe
     <div><div class="fact">B 新出現或仍存在</div><ul style="margin:4px 0;padding-left:18px">${FB.map(x=>`<li>${kA.has(keyOf(x))?"":'<span class="pill warn">新</span> '}${esc(x.title)}</li>`).join("")||'<li class="note">無</li>'}</ul></div></div>`;
 }
 
-function exportCompareMd(){if(!CMP)return;const{ra,rb,R,FA,FB}=CMP;save("run-compare.md",`# 試產回合比較\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[S.cmpM].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
-  +R.map(x=>{const gLabel=x.g==="整體"&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
-    const detail=(x.better&&x.better.length?"改善："+x.better.join("、"):"")+(x.better&&x.better.length&&x.worse&&x.worse.length?"；":"")+(x.worse&&x.worse.length?"惡化："+x.worse.join("、"):"");
-    const verdictCell=detail?`${x.verdict}（${detail}）`:x.verdict;
-    return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${x.tTE?`（p ${f(x.tTE.p,3)}）`:""} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}（p ${f(x.pD,3)}） | ${verdictCell} |`}).join("\n")
-  +`\n\n## 問題偵測\n\n- A：${FA.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length}）\n- B：${FB.length} 項（嚴重 ${FB.filter(x=>x.lv==="ng").length}）\n\n### B 仍存在的問題\n\n${FB.map(x=>`- ［${LVL[x.lv]}］${x.title}`).join("\n")||"- 無"}\n`)}
+function exportCompareMd(){if(!CMP)return;const x=compareMdFile(CMP,S.cmpM);save(x.filename,x.data)}
 
 /* ---------- DFM 建議 ---------- */
 let DFM=null;
@@ -82,10 +77,8 @@ function renderDfm(){if(!(S.rows&&S.rows.length)){DFM=[];$("#dfmSub").textConten
   renderClosedLoopUI();
 }
 function dfmRows(){return DFM||dfmTable(S)}
-function exportDfmCsv(){save("stencil-dfm.csv",toCSV([["rank","group","aperture_mm","source","stencil_um","area_ratio","aspect_ratio","max_thk_for_AR066_um","transfer_eff_pct","cv_pct","robust_cpk","defect_ppm","risk","actions","spec_source"],
-  ...dfmRows().map((x,i)=>[i+1,x.g,x.geomAssumed?"未提供":x.ap.shape==="round"?"D"+f(x.ap.L,3):f(x.ap.L,3)+"x"+f(x.ap.W,3),x.geomAssumed?"未提供尺寸":x.ap.src,x.thk,f(x.ar,3),f(x.asp,2),f(x.tmax,0),f(x.te,1),f(x.cv,1),f(x.cpk),Math.round(x.ppm),x.lvl+" "+f(x.score,1),x.acts.map(a=>`${a.act}（${a.why} → ${a.exp}）`).join(" | "),specSrcText()])]))}
-function exportDfmMd(){const r=curRun();save("stencil-dfm.md",`# 鋼板開孔修改建議表\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- 回合：${r?r.name:""}；鋼板 ${S.stencil} µm${S.step.on?"（階梯："+S.step.zones.map(z=>z.name+" "+z.t+" µm").join("、")+"）":""}\n- 判定依據：IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值為依 SPI 資料推算的估計，開鋼板前請與鋼板廠確認。\n\n`
-  +dfmRows().map((x,i)=>`## ${i+1}. ${x.g}（風險 ${x.lvl}，${f(x.score,1)} 分）\n\n- 開孔 ${x.geomAssumed?"未提供尺寸":`${x.ap.shape==="round"?"Ø"+f(x.ap.L,3):f(x.ap.L,3)+" × "+f(x.ap.W,3)} mm（${x.ap.src}）`}，鋼板 ${x.thk} µm\n- 面積比 ${f(x.ar,2)}、寬厚比 ${f(x.asp,2)}、AR 0.66 最大可用厚度 ${f(x.tmax,0)} µm\n- 轉移效率 ${f(x.te,1)}%、CV ${f(x.cv,1)}%、穩健 Cpk ${f(x.cpk)}、不良 ${fmtPpm(x.ppm)} PPM\n- 建議：\n${x.acts.map(a=>`  - ${a.act}（${a.why} → ${a.exp}）`).join("\n")}\n`).join("\n"));}
+function exportDfmCsv(){const x=dfmCsvFile(dfmRows());save(x.filename,x.data)}
+function exportDfmMd(){const r=curRun(),x=dfmMdFile(r?r.name:"",dfmRows());save(x.filename,x.data)}
 
 /* ---------- 實驗驗證：AOI / DOE / GR&R ---------- */
 function renderLab(){renderAOI();renderDOE();renderGRR()}

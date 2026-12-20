@@ -108,7 +108,7 @@ test("不再有繞過 scopeFilter 的行內群組篩選", () => {
     if (/S\.rows\.filter\(/.test(s)) assert.match(s, /inScopeS/, `${fn} 直接讀 S.rows 卻沒有套用範圍`);
   }
   assert.match(body("preSet"), /comp:S\.comp/, "背景預算的設定需帶元件，否則快取鍵與結果不一致");
-  for (const fn of ["reportMd", "aiPayload", "renderReport", "generateReportPdfBlob", "initMailPage", "exportIssuesXlsx"]) {
+  for (const fn of ["reportMd", "aiPayload", "renderReport", "generateReportPdfBlob", "initMailPage", "issuesXlsxFile"]) {
     assert.doesNotMatch(body(fn), /S\.F\.(slice|filter|map|length)|overallVerdict\(S,S\.F\)|issuesXlsx\(S\.F\)/, `${fn} 需用 scopedFindings()`);
   }
 });
