@@ -8,9 +8,10 @@ import { updateSettingsUi } from "./boot-share.mjs";
 import { PLACE, closeModal, curRun, openModal, renderRuns, saveRunsSoon, toast } from "./data-import.mjs";
 import { $ } from "./dom.mjs";
 import { RecDB, runSrc, srcLine, updateLoadStates } from "./records-db.mjs";
+import { boardStatsCsvFile, defectPadsCsvFile } from "../render/export-data.mjs";
 import { APP, zoneCounts } from "./shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
-function reportMd(){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
+function reportMd(place=PLACE,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
   const res=currentAnalysisResult();
   const vd=res.verdict||overallVerdict(S,scopedFindings());
@@ -31,7 +32,7 @@ function reportMd(){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn
 - 鋼板厚度：${S.stencil} µm（高度規格 ${S.htol.lo??"—"}%–${S.htol.hi??"—"}% 厚度）
 - 階梯鋼板：${S.step.on?S.step.zones.map(z=>`${z.name} ${z.t} µm（${z.mode==="group"?"群組 "+z.group:`X ${z.x0}–${z.x1}, Y ${z.y0}–${z.y1} mm`}）`).join("；")+`（涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋任何焊墊":""}）`:"未啟用"}
 - 系統版本：${APP.ver} · 系統更新 ${APP.built}
-- 試產回合：${curRun()?curRun().name:""}
+- 試產回合：${runName}
 ${runSrc(curRun())?`- 資料來源追溯：${srcLine(runSrc(curRun()))}\n- 原始檔 SHA-256：${runSrc(curRun()).sha256}\n`:""}
 ## 一、執行摘要
 
@@ -104,7 +105,7 @@ ${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f
 - 匯入總筆數：${S.rows.length} 筆；納入分析筆數：${S.rows.filter(inScopeS).length} 筆（分析範圍：${scopeLabel(S)}）
 - 板號推定狀態：${(S.boardInferred || S.rows.some(r=>r.boardInferred)) ? `板號為推定（每 ${S.boardInferred || Math.round(S.rows.length / (A.boards.length||1))} 筆）` : "板號完整，無推定缺失"}
 - 刮刀方向狀態：${S.sqDir ? `刮刀方向設定為 ${S.sqDir} 向` : "依板序奇偶推定"}
-- 焊墊座標狀態：${PLACE ? `已套用座標檔：${PLACE.part} ${PLACE.rev}` : "未套用獨立座標檔（採用資料內建座標或相對位置）"}
+- 焊墊座標狀態：${place ? `已套用座標檔：${place.part} ${place.rev}` : "未套用獨立座標檔（採用資料內建座標或相對位置）"}
 
 ## 九、方法附錄與統計檢驗說明
 
@@ -131,9 +132,11 @@ async function save(filename,data){if(!needData())return;const st=$("#expState")
   }
   try{const d=window.claude&&await window.claude.use("downloads");if(!d){browserDownload(filename,data);say("已下載 "+filename);return}await d.save({filename,data});say("已儲存 "+filename)}catch(e){say(e&&e.code==="declined"?"已取消":"下載失敗："+(e&&e.message||e))}}
 const needSpec=()=>{if(!needData())return false;if(specReady(S)&&S.A)return true;toast("此回合尚未套用料號規格，沒有分析結果可匯出");return false};
-function exportReportMd(){if(needSpec()){const md=reportMd();save("spi-spc-report.md",PLACE?md.replace("已套用座標檔：","已套用元件中心座標檔：").replace(/(焊墊座標狀態：[^\n]+)/, "$1；無焊墊座標"):md)}}
-function exportBoardStatsCsv(){if(!needSpec())return;const src=runSrc(curRun()),swo=src&&src.supplierWo?src.supplierWo:"",owo=src&&src.outsourceWo?src.outsourceWo:"";save("board-stats.csv",withScopeCsv(S,toCSV([["board","supplier_wo","outsource_wo","n","mean","sd","min","q1","median","q3","max","defect_pads","defect_rate","spec_source"],...S.A.byBoard.map(b=>[b.board,swo,owo,b.n,f(b.mean,3),f(b.sd,3),b.min,f(b.q1,2),f(b.med,2),f(b.q3,2),b.max,b.defects,f(b.p,4),specSrcText()])])));}
-function exportDefectPadsCsv(){if(!needSpec())return;save("defect-pads.csv",withScopeCsv(S,toCSV([["board","pad","component","group","volume","height","area","offset_x","offset_y","defects","spec_source"],...S.A.defRows.map(r=>[r.board,r.pad,r.comp,r.group,r.volume,r.height,r.area,r.offx,r.offy,r.codes.map(c=>DEFECTS[c]).join(" / "),specSrcText()])])));}
+/** 分析報告 Markdown；place 為已套用的元件中心座標檔（{ part, rev }），沒有時為 null；runName 為試產回合名稱 */
+function reportMdFile(place,runName){const md=reportMd(place,runName);return{filename:"spi-spc-report.md",data:place?md.replace("已套用座標檔：","已套用元件中心座標檔：").replace(/(焊墊座標狀態：[^\n]+)/, "$1；無焊墊座標"):md}}
+function exportReportMd(){if(needSpec()){const x=reportMdFile(PLACE,curRun()?curRun().name:"");save(x.filename,x.data)}}
+function exportBoardStatsCsv(){if(!needSpec())return;const x=boardStatsCsvFile(runSrc(curRun()));save(x.filename,x.data)}
+function exportDefectPadsCsv(){if(!needSpec())return;const x=defectPadsCsvFile();save(x.filename,x.data)}
 
 function setupSubtabs(barSel,attr,onPick){
   const bar=$(barSel);if(!bar)return;
@@ -161,4 +164,4 @@ function openAppSettings(section){
   const el=$("#"+id);if(el)nextFrame(()=>el.scrollIntoView({block:"start"}));
 }
 function closeAppSettings(){if($("#appSettingsModal"))closeModal("appSettingsModal")}
-export { LIFECYCLE_TEXT, NO_DATA_MSG, browserDownload, closeAppSettings, exportBoardStatsCsv, exportDefectPadsCsv, exportReportMd, needData, needSpec, openAppSettings, reportMd, save, setupSubtabs };
+export { LIFECYCLE_TEXT, NO_DATA_MSG, browserDownload, closeAppSettings, exportBoardStatsCsv, exportDefectPadsCsv, exportReportMd, needData, needSpec, openAppSettings, reportMd, reportMdFile, save, setupSubtabs };

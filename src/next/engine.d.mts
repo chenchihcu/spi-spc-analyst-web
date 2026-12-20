@@ -132,3 +132,8 @@ export function grrFromText(text: string): GrrData;
 export function grrSample(run: Run): GrrData;
 export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
 export function computeGrr(run: Run, grr: GrrData, metric: string): GrrView;
+export type ExportKind = "iss-md" | "iss-csv" | "iss-xlsx" | "stats-csv" | "board-csv" | "def-csv" | "dfm-csv" | "dfm-md" | "correction-json" | "rep-md" | "cmp-md";
+export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null }): Promise<{ filename: string; data: string | Uint8Array | Blob } | null>;
+export const LIFECYCLE_TEXT: Record<string, string>;
+export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
+export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null }): unknown;

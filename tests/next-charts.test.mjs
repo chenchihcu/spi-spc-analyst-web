@@ -408,3 +408,83 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     classic.window.close();
   }
 });
+
+// 攔下瀏覽器下載：記錄檔名與內容（Blob 換成 Node 的，才讀得到內容）
+function captureDownloads(w) {
+  const got = [];
+  w.Blob = Blob;
+  if (!w.TextEncoder) w.TextEncoder = TextEncoder; // jsdom 沒有；試算表檔要用
+  w.URL.createObjectURL = (b) => { got.push({ blob: b }); return "blob:test"; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { const g = got[got.length - 1]; if (g && !g.name) g.name = this.download; };
+  return got;
+}
+const TIME = /\d{4}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(:\d{2})?/g;
+async function body(g) {
+  const u8 = new Uint8Array(await g.blob.arrayBuffer());
+  return /\.xlsx$/.test(g.name) ? Buffer.from(u8).toString("latin1") : new TextDecoder().decode(u8).replace(TIME, "（時間）");
+}
+
+test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同", async () => {
+  const classic = classicPage();
+  const dom = await nextAtLevel1();
+  const w = dom.window, d = w.document;
+  const tab = (label) => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === label);
+  try {
+    const hook = classic.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const cGot = captureDownloads(classic.window), nGot = captureDownloads(w);
+
+    btn(d, "比較與報告").click();
+    (await until(() => tab("匯出與分享"), "匯出與分享分頁")).click();
+    await until(() => d.querySelector("[data-testid=exp-rep-md]"), "匯出清單");
+    assert.ok(d.querySelector("[data-testid=share]"), "分享連結區");
+
+    // 現行版的比較報告要先算一次比較（A＝試產 1、B＝試產 2，與新版面「回合比較」預設相同）
+    hook.S.cmpA = hook.S.runs[0].id; hook.S.cmpB = hook.S.runs[1].id; hook.S.cmpM = "volume";
+    hook.renderCompare();
+    const classicRun = {
+      "rep-md": hook.exportReportMd, "iss-xlsx": hook.exportIssuesXlsx, "iss-csv": hook.exportIssuesCsv, "iss-md": hook.exportIssuesMd,
+      "stats-csv": hook.exportStatsCsv, "board-csv": hook.exportBoardStatsCsv, "def-csv": hook.exportDefectPadsCsv,
+      "dfm-csv": hook.exportDfmCsv, "dfm-md": hook.exportDfmMd, "cmp-md": hook.exportCompareMd, "correction-json": hook.exportCorrectionJson,
+    };
+    const kinds = Object.keys(classicRun);
+    assert.equal(d.querySelectorAll("[data-testid^=exp-]").length - d.querySelectorAll("[data-testid=exp-msg],[data-testid=exp-src],[data-testid=exp-none]").length, kinds.length, "每一項都有按鈕");
+    for (const k of kinds) {
+      const n0 = cGot.length, m0 = nGot.length;
+      await classicRun[k]();
+      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "現行版 " + k);
+      (await until(() => { const b = d.querySelector(`[data-testid=exp-${k}]`); return b && !b.disabled && b; }, k + " 按鈕可按")).click();
+      const n = await until(() => nGot.length > m0 && nGot[nGot.length - 1].name && nGot[nGot.length - 1], "新版面 " + k).catch((e) => { throw new Error(e.message + "（" + d.querySelector("[data-testid=exp-msg]").textContent + "）"); });
+      assert.equal(n.name, c.name, k + " 檔名");
+      assert.equal(n.blob.type, c.blob.type, k + " 檔案類型");
+      if (process.env.DUMP_EXPORTS && (await body(n)) !== (await body(c))) { fs.writeFileSync("/tmp/n-" + c.name, await body(n)); fs.writeFileSync("/tmp/c-" + c.name, await body(c)); continue; }
+      assert.equal(await body(n), await body(c), k + " 內容");
+      await until(() => /^已下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
+    }
+    // 內容不是空的：報告有判定
+    assert.match(await body(nGot.find((g) => /report/.test(g.name))), /整體判定：/);
+
+    // 元件群組範圍：隨範圍的檔案要和現行版選同一群組時相同，且和全部元件時不同
+    const G = "U2 BGA";
+    const allIss = await body(nGot.find((g) => g.name === "spi-issues.csv"));
+    hook.S.group = G; hook.S.comp = null; hook.recompute();
+    const sel = d.querySelector(".scope select");
+    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, "value").set.call(sel, G);
+    sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await until(() => /U2 BGA/.test(d.querySelector(".scope .now").textContent), "新版面範圍");
+    for (const k of ["iss-csv", "stats-csv", "board-csv", "def-csv", "rep-md"]) {
+      const n0 = cGot.length, m0 = nGot.length;
+      await classicRun[k]();
+      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "現行版範圍 " + k);
+      (await until(() => { const b = d.querySelector(`[data-testid=exp-${k}]`); return b && !b.disabled && b; }, k + " 按鈕可按")).click();
+      const n = await until(() => nGot.length > m0 && nGot[nGot.length - 1].name && nGot[nGot.length - 1], "新版面範圍 " + k);
+      assert.equal(await body(n), await body(c), k + " 範圍內容");
+      if (k === "iss-csv") assert.notEqual(await body(n), allIss, "範圍改變後問題清單跟著變");
+      await until(() => /^已下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
+    }
+  } finally {
+    dom.window.close();
+    classic.window.close();
+  }
+});

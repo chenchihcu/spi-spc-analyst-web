@@ -7,6 +7,7 @@ import { renderControl } from "./control-charts.mjs";
 import { ISS_OPEN, ISS_PG, LVL, currentAnalysisResult, issToolsState, issueScope, renderIssues, renderTab, scopedFindings, showPanels } from "./issues.mjs";
 import { capCls, hasData, kpi } from "./overview.mjs";
 import { pdfFileName } from "./print.mjs";
+import { issuesCsvFile, issuesMdFile, issuesXlsxFile, statsCsvFile } from "./export-data.mjs";
 import { T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, selectPadForProfile, statusCol, stopPlay } from "./view3d.mjs";
 import { effectiveModelOf, exportAiMd, loadAiCfg, mdLite } from "../ui/ai.mjs";
 import { updateSettingsUi } from "../ui/boot-share.mjs";
@@ -1392,10 +1393,10 @@ async function exportRepPdf({ lite = false } = {}) {
 }
 
 
-function exportIssuesMd(){if(!needSpec())return;save("spi-issues.md",issuesMd(scopedFindings()))}
-function exportIssuesCsv(){if(!needSpec())return;const sc=issueScope(),csv=issuesCsv(scopedFindings());save("spi-issues.csv",sc?toCSV([["分析範圍",sc.label]])+"\n"+csv:csv)}
-async function exportIssuesXlsx(){if(!needSpec())return;save("spi-issues.xlsx",await issuesXlsx(scopedFindings()))}
-function exportStatsCsv(){if(!needSpec())return;save("spi-stats-anomalies.csv",statsDataCsv(S))}
+function exportIssuesMd(){if(!needSpec())return;const x=issuesMdFile();save(x.filename,x.data)}
+function exportIssuesCsv(){if(!needSpec())return;const x=issuesCsvFile();save(x.filename,x.data)}
+async function exportIssuesXlsx(){if(!needSpec())return;const x=await issuesXlsxFile();save(x.filename,x.data)}
+function exportStatsCsv(){if(!needSpec())return;const x=statsCsvFile();save(x.filename,x.data)}
 
 async function triggerExportByType(type){
   switch(type){

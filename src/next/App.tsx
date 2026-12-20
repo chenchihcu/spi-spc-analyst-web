@@ -20,6 +20,8 @@ import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
+import { ExportPanel } from "./exports.tsx";
+import type { RunSource } from "./exports.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -36,6 +38,9 @@ interface RunMeta {
   trace: TraceInfo;
   locked: (keyof TraceInfo)[];
   notes: string[];
+  /** 雲端紀錄開啟的回合：來源紀錄（匯出前核對狀態、逐板統計的工單）與實際套用的座標檔 */
+  src?: RunSource | null;
+  place?: { part: string; rev: string } | null;
 }
 const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
 const MAX_RUNS = 6;
@@ -145,7 +150,7 @@ export function App() {
   function onOpened(o: Opened) {
     const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
     const pre = traceFromRecord(o.rec, stencil);
-    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes });
+    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo }, place: o.place });
   }
 
   function readyRun(r: Run) {
@@ -369,7 +374,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -882,8 +887,23 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void; lab: LabProps }) {
-  const [tab, setTab] = useState<"compare" | "report" | "dfm" | "lab">("compare");
+interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean }
+interface CmpSel { a: number | null; b: number | null; m: string }
+
+/** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
+function pickCompare(runs: Run[], sel: CmpSel) {
+  const cands = runs.filter((r) => r.cfg.specSrc !== "none");
+  const a = cands.find((r) => r.id === sel.a) || cands[0] || null;
+  const b = cands.find((r) => r.id === sel.b && r.id !== a?.id) || cands.find((r) => r.id !== a?.id) || null;
+  const common = a && b ? a.metrics.filter((k) => b.metrics.includes(k)) : [];
+  const metric = common.includes(sel.m) ? sel.m : common.includes("volume") ? "volume" : common[0] || "volume";
+  return { cands, a, b, common, metric };
+}
+
+function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void; lab: LabProps; out: OutProps }) {
+  const [tab, setTab] = useState<"compare" | "report" | "dfm" | "lab" | "export">("compare");
+  const [sel, setSel] = useState<CmpSel>({ a: null, b: null, m: "volume" });
+  const pc = pickCompare(props.runs, sel);
   return (
     <section className="page rp" aria-labelledby="h-rp">
       <h1 id="h-rp" className="sr">比較與報告</h1>
@@ -894,6 +914,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
             ["dfm", "開孔建議"],
             ["lab", "實驗驗證"],
             ["report", "分析報告"],
+            ["export", "匯出與分享"],
           ] as const
         ).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
@@ -902,11 +923,13 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
         ))}
       </div>
       {tab === "compare" ? (
-        <ComparePanel runs={props.runs} current={props.run} />
+        <ComparePanel runs={props.runs} sel={sel} setSel={setSel} />
       ) : tab === "dfm" ? (
         <DfmPanel run={props.run} />
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
+      ) : tab === "export" ? (
+        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} {...props.out} />
       ) : (
         <ReportDoc {...props} />
       )}
@@ -914,15 +937,11 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
   );
 }
 
-function ComparePanel(props: { runs: Run[]; current: Run }) {
-  const cands = props.runs.filter((r) => r.cfg.specSrc !== "none");
-  const [aId, setA] = useState<number | null>(null);
-  const [bId, setB] = useState<number | null>(null);
-  const [m, setM] = useState("volume");
-  const a = cands.find((r) => r.id === aId) || cands[0] || null;
-  const b = cands.find((r) => r.id === bId && r.id !== a?.id) || cands.find((r) => r.id !== a?.id) || null;
-  const common = a && b ? a.metrics.filter((k) => b.metrics.includes(k)) : [];
-  const metric = common.includes(m) ? m : common.includes("volume") ? "volume" : common[0] || "volume";
+function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => void }) {
+  const { cands, a, b, common, metric } = pickCompare(props.runs, props.sel);
+  const setA = (id: number) => props.setSel({ ...props.sel, a: id });
+  const setB = (id: number) => props.setSel({ ...props.sel, b: id });
+  const setM = (m: string) => props.setSel({ ...props.sel, m });
   const cmp = useMemo<CompareView | null>(() => (a && b ? computeCompare(a, b, metric) : null), [a, b, metric]);
   if (!a || !b || !cmp) {
     return (

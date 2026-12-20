@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import * as core from "../src/core/core.mjs";
@@ -194,6 +194,92 @@ test("雲端紀錄：指紋不符停止開啟；高度欄沒標單位時讓使�
     await until(() => /必填 8／8 已填/.test(d.body.textContent), "必填填完");
     assert.ok(btn(d, "③ 開始分析").disabled, "沒有規格不能開始分析");
     assert.match(d.querySelector("[data-testid=no-spec]").textContent, /還沒有預設規格/);
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("雲端紀錄回合的匯出與分享：匯出前確認紀錄狀態（非有效要確認、檔名加註、讀不到就停止），分享連結可建立、列出、撤銷", async () => {
+  const { h, spi } = await seed();
+  const dom = await nextPage(h);
+  const w = dom.window, d = w.document;
+  const got = [];
+  w.Blob = Blob;
+  w.TextEncoder = TextEncoder;
+  w.URL.createObjectURL = (b) => { got.push({ blob: b }); return "blob:test"; };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { const g = got[got.length - 1]; if (g && !g.name) g.name = this.download; };
+  const asked = [];
+  let answer = true;
+  w.confirm = (m) => { asked.push(m); return answer; };
+  const q = (id) => d.querySelector(`[data-testid=${id}]`);
+  const msg = () => q("exp-msg").textContent;
+  const exportBtn = (k) => until(() => { const b = q("exp-" + k); return b && !b.disabled && b; }, k + " 按鈕");
+  try {
+    const panel = await until(() => d.querySelector("[data-testid=cloud-panel]"), "雲端紀錄區");
+    await until(() => panel.querySelectorAll(".recs li").length === 1, "清單 1 筆");
+    panel.querySelector("[data-testid=cloud-open]").click();
+    await until(() => d.querySelector(".readout"), "開啟後的讀取結果");
+    setVal(w, fieldOf(d, "量測時間"), "08:30");
+    setVal(w, fieldOf(d, "數量（片）"), "8");
+    await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
+    btn(d, "③ 開始分析").click();
+    await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
+    btn(d, "比較與報告").click();
+    (await until(() => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === "匯出與分享"), "匯出與分享分頁")).click();
+    assert.match((await until(() => q("exp-src"), "雲端來源說明")).textContent, /每次匯出前都會重新確認紀錄狀態/);
+
+    // 有效紀錄：不用確認，檔名照舊；報告寫明套用的座標檔
+    (await exportBtn("rep-md")).click();
+    await until(() => /^已下載 spi-spc-report\.md$/.test(msg()), "有效紀錄直接下載");
+    assert.equal(asked.length, 0);
+    const rep = await got[got.length - 1].blob.text();
+    assert.match(rep, /已套用元件中心座標檔：PW V1/);
+    assert.match(rep, /試產回合：PW V1 TOP L-7/);
+
+    // 紀錄被修正（舊版）：要確認；取消就不下載，確定則檔名加註
+    h.db.prepare("UPDATE records SET lifecycle='superseded' WHERE id=?").run(spi.id);
+    answer = false;
+    const n0 = got.length;
+    (await exportBtn("board-csv")).click();
+    await until(() => /已取消匯出/.test(msg()), "取消");
+    assert.equal(got.length, n0, "取消後沒有下載");
+    assert.match(asked[0], /此回合是「歷史修正前版本」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「歷史修正前版本」。/);
+    answer = true;
+    (await exportBtn("board-csv")).click();
+    await until(() => /^已下載 /.test(msg()), "確認後下載");
+    assert.match(got[got.length - 1].name, /-歷史修正前版本\.csv$/);
+
+    // 讀不到紀錄狀態：停止匯出
+    const realFetch = w.fetch;
+    w.fetch = (u, o) => (/meta=1/.test(String(u)) ? Promise.reject(new Error("網路中斷")) : realFetch(u, o));
+    const n1 = got.length;
+    (await exportBtn("iss-csv")).click();
+    await until(() => /無法確認來源紀錄目前狀態，已停止匯出：網路中斷/.test(msg()), "停止匯出");
+    assert.equal(got.length, n1);
+    w.fetch = realFetch;
+
+    // 分享連結：建立 → 內容是現行版讀得懂的分享格式 → 列出 → 撤銷
+    q("share-make").click();
+    const url = (await until(() => q("share-url"), "分享連結")).value;
+    assert.match(url, /^https:\/\/example\.test\/\?share=[A-Za-z0-9_-]{22}$/);
+    assert.match(q("share-msg").textContent, /連結已建立（\d+ KB），.* 前有效。/);
+    const id = url.split("=")[1];
+    const pack = JSON.parse(gunzipSync(Buffer.from(await (await h.fetch("/api/share?id=" + id)).arrayBuffer())).toString("utf8"));
+    assert.equal(pack.kind, "spi-share");
+    assert.equal(pack.runs.length, 1);
+    assert.equal(pack.runs[0].rows.length, 64);
+    assert.equal(pack.runs[0].name, "PW V1 TOP L-7");
+    assert.ok(pack.runs[0].cfg.specs && pack.runs[0].cfg.specs.volume, "規格一起分享");
+    q("share-mine").click();
+    const list = await until(() => q("share-list"), "我的分享清單");
+    assert.equal(list.querySelectorAll("tbody tr").length, 1);
+    assert.match(list.textContent, /PW V1 TOP L-7.*有效/);
+    q("share-revoke").click();
+    await until(() => /已撤銷失效/.test(q("share-msg").textContent), "撤銷");
+    await until(() => /已撤銷/.test(q("share-list").textContent) && !/有效/.test(q("share-list").querySelector("tbody").textContent), "清單顯示已撤銷");
+    assert.equal((await h.fetch("/api/share?id=" + id)).status, 404, "撤銷後連結失效");
   } finally {
     dom.window.close();
     h.close();

@@ -108,8 +108,8 @@
     },
     {
       "name": "匯出 XLSX 沒篩元件範圍",
-      "from": "async function exportIssuesXlsx(){if(!needSpec())return;save(\"spi-issues.xlsx\",await issuesXlsx(scopedFindings()))}",
-      "to": "async function exportIssuesXlsx(){if(!needSpec())return;save(\"spi-issues.xlsx\",await issuesXlsx(S.F))}"
+      "from": "data: await issuesXlsx(scopedFindings())",
+      "to": "data: await issuesXlsx(S.F)"
     },
     {
       "name": "統計異常 CSV 窄範圍沒標分析範圍",
