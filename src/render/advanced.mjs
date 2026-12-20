@@ -1,5 +1,6 @@
 /* render/advanced.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { METRICS, S, advAnalyze, analyzePauseDecay, calcApertureOrientation, calcBoardProfileXY, calcMultiVari, calcOffsetEllipse, calcPrinterCorrection, calcVarianceComponents, clsOf, f, fmtNowUtc8, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, hotellingT2, inScopeS, matInvAndCond, mean, metricUnit, minMax, realXY, relChartCollinearityReject, relChartDuplicateReason, scatterDisplayDisclosure, scopeLabel, sd, spatialChartUnavailableText, specTgtFallback } from "../core/core.mjs";
+import { METRICS, S, advAnalyze, analyzePauseDecay, calcApertureOrientation, calcBoardProfileXY, calcMultiVari, calcOffsetEllipse, calcPrinterCorrection, calcVarianceComponents, clsOf, f, fmtNowUtc8, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, hotellingT2, inScopeS, mean, metricUnit, minMax, realXY, scopeLabel, sd, spatialChartUnavailableText, specTgtFallback } from "../core/core.mjs";
+import { arGroupVerdict, arPadLevel, relChartData } from "./advanced-data.mjs";
 import { goPad, hasData, kpi } from "./overview.mjs";
 import { divColor, inkOn } from "./pareto-cross.mjs";
 import { esc, toast } from "../ui/data-import.mjs";
@@ -371,7 +372,7 @@ function renderAdv(){
       arSets=groups.map((g,i)=>({label:g,data:arBy.get(g).map(p=>({x:p.ar,y:p.te,p})),backgroundColor:ZCOL[i]+"CC",pointRadius:4,pointStyle:["circle","rect","triangle","rectRot","star","crossRot"][i%6]}));
     }else{   // 群組多於色盤（如以 refdes 分群）：顏色會重複，改依焊墊判讀上色，圖例不隨群組數膨脹
       const lv=[["ng","風險",ng],["warn","注意",warn],["ok","正常",ok]],by={ng:[],warn:[],ok:[]};
-      for(const p of arReal)by[p.ar<.66||p.asp<1.5?"ng":p.ar<.8||p.te<vTgt*.9||p.cv>10?"warn":"ok"].push(p);
+      for(const p of arReal)by[arPadLevel(p,vTgt)].push(p);
       $("#arLeg").innerHTML=lv.map(([k,t,c])=>`<span><i class="sq" style="background:${c}"></i>${t} ${by[k].length} 個焊墊</span>`).join("")+refLeg+`<span>共 ${groups.length} 個群組，點選看焊墊</span>`;
       arSets=lv.map(([k,t,c])=>({label:t,data:by[k].map(p=>({x:p.ar,y:p.te,p})),backgroundColor:c+"CC",pointRadius:4}));
     }
@@ -383,10 +384,8 @@ function renderAdv(){
         onClick:(e,els,ch)=>{const el=els[0];if(el){const d=ch.data.datasets[el.datasetIndex].data[el.index];if(d&&d.p)goPad(d.p.pad)}}})});
   }
   $("#arTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊數</th><th class="num">開孔 mm</th><th class="num">鋼板 µm</th><th class="num">平均 AR</th><th class="num">寬厚比</th><th class="num">開孔體積 nL</th><th class="num">平均轉移效率</th><th class="num">平均 CV</th><th>判讀</th></tr></thead><tbody>`+V.arGroups.map(g=>{
-    if(g.allAssumed){const low=g.te<vTgt*.9,st=low||g.cv>10?"warn":"na";
-      return`<tr><td>${g.g}</td><td class="num mono">${g.n}</td><td class="num mono">—<div class="note">未提供尺寸</div></td><td class="num mono">${g.thk}</td><td class="num mono">—</td><td class="num mono">—</td><td class="num mono">—</td><td class="num mono">${f(g.te,1)} %</td><td class="num mono">${f(g.cv,1)} %</td><td><span class="pill ${st}">${st==="warn"?"注意":"待確認"}</span> <span class="note">缺焊墊／開孔尺寸，面積比無法判定${low?`；轉移效率低於目標 90%`:g.cv>10?"；變異大，檢查開孔一致性與擦拭":""}</span></td></tr>`}
-    const st=g.arMin<.66||g.asp<1.5?"ng":g.ar<.8||g.te<vTgt*.9||g.cv>10?"warn":"ok",
-    txt=g.arMin<.66?`AR 低於 0.66，脫模困難；鋼板 ≤ ${f(g.tmax,0)} µm 才能達標（階梯減薄）或加大開孔`:g.asp<1.5?"寬厚比 < 1.5，易堵孔":g.te<vTgt*.9?`AR 合格但轉移效率偏低：檢查孔壁粗糙度、錫膏粒徑（Type 4/5）、擦拭；AR 0.66 時最大可用厚度 ${f(g.tmax,0)} µm`:g.cv>10?"變異大，檢查開孔一致性與擦拭":"正常";
+    const{st,txt}=arGroupVerdict(g,vTgt);
+    if(g.allAssumed)return`<tr><td>${g.g}</td><td class="num mono">${g.n}</td><td class="num mono">—<div class="note">未提供尺寸</div></td><td class="num mono">${g.thk}</td><td class="num mono">—</td><td class="num mono">—</td><td class="num mono">—</td><td class="num mono">${f(g.te,1)} %</td><td class="num mono">${f(g.cv,1)} %</td><td><span class="pill ${st}">${st==="warn"?"注意":"待確認"}</span> <span class="note">${txt}</span></td></tr>`;
     return`<tr><td>${g.g}</td><td class="num mono">${g.nGeo<g.n?`${g.nGeo} / ${g.n}`:g.n}</td><td class="num mono">${g.shape==="round"?"Ø"+f(g.apL,3):f(g.apL,3)+"×"+f(g.apW,3)}<div class="note">${g.src}</div></td><td class="num mono">${g.thk}</td><td class="num mono">${f(g.ar,2)}</td><td class="num mono">${f(g.asp,2)}</td><td class="num mono">${f(g.vol,1)}</td><td class="num mono">${f(g.te,1)} %</td><td class="num mono">${f(g.cv,1)} %</td><td><span class="pill ${st}">${st==="ok"?"正常":st==="warn"?"注意":"風險"}</span> <span class="note">${txt}</span></td></tr>`}).join("")+"</tbody>";
   // 相關矩陣
   const C=V.corr;$("#corrSub").textContent=`皮爾森 r · n = ${C.n.toLocaleString()}`;
@@ -747,39 +746,16 @@ function renderRelChartUI(){
     return;
   }
 
-  const dup = relChartDuplicateReason(kind, {
-    x: kind === "specScatter" ? "volume" : "area",
-    y: "height",
-    dims: ["volume", "area", "height"]
-  });
-  if (dup) {
-    showEmpty("不適用", dup);
+  const D = relChartData(S, kind);
+  if (D.empty) {
+    showEmpty(D.empty.sub, D.empty.msg);
     return;
   }
-
-  const rows = S.rows.filter(r => inScopeS(r));
   const ink = css("--muted"), grid = css("--grid"), fs = chartCaptionFontPx();
 
   if (kind === "specScatter") {
-    if (S.heightUnit === "unknown") {
-      showEmpty("高度單位未知", "來源未記錄高度單位；高度散點暫不顯示");
-      return;
-    }
-    const valid = rows.filter(r => r.volume != null && isFinite(r.volume) && r.height != null && isFinite(r.height));
-    if (!valid.length) {
-      showEmpty("無有效資料", "目前篩選範圍無同時包含體積與高度的有效樣本");
-      return;
-    }
-    const step = Math.max(1, Math.floor(valid.length / 2000));
-    const okPts = [], badPts = [], cl = clsOf(S);
-    valid.forEach((r, i) => {
-      const isBad = cl(r).length > 0;
-      if (i % step && !isBad) return;
-      (isBad ? badPts : okPts).push({ x: r.volume, y: r.height, r });
-    });
-    const shown = okPts.length + badPts.length;
-    const disc = scatterDisplayDisclosure(valid.length, shown);
-    showChart("體積 × 高度", disc ? disc.text : "");
+    const { okPts, badPts } = D;
+    showChart(D.sub, D.msg);
     mk("cRelChart", {
       type: "scatter",
       data: {
@@ -803,60 +779,17 @@ function renderRelChartUI(){
   }
 
   if (kind === "parallel" || kind === "radar") {
-    const dims = ["volume", "area", "height"];
-    const pts = rows.filter(r => dims.every(k => r[k] != null && isFinite(r[k])));
-    if (pts.length < 10) {
-      showEmpty("樣本不足", "需至少 10 筆同時具備體積、面積與高度之量測資料");
-      return;
-    }
-
-    const p = dims.length, m = pts.length;
-    const mu = dims.map(d => pts.reduce((s, r) => s + r[d], 0) / m);
-    const cov = Array.from({ length: p }, () => Array.from({ length: p }, () => 0));
-    for (const r of pts) {
-      for (let j = 0; j < p; j++) {
-        for (let k = 0; k < p; k++) cov[j][k] += (r[dims[j]] - mu[j]) * (r[dims[k]] - mu[k]);
-      }
-    }
-    for (let j = 0; j < p; j++) for (let k = 0; k < p; k++) cov[j][k] /= Math.max(1, m - 1);
-    const invRes = matInvAndCond(cov);
-    const condVal = (invRes.det <= 0 || !isFinite(invRes.cond)) ? 1e13 : invRes.cond;
-    const rej = relChartCollinearityReject(dims, condVal);
-    if (rej) {
-      showEmpty("特徵共線", rej);
-      return;
-    }
-
-    const hNote = S.heightUnit === "unknown" ? "（高度單位未知）" : "";
-    const dimLabels = dims.map(k => k === "height" && S.heightUnit === "unknown" ? METRICS[k].short : `${METRICS[k].short} (${METRICS[k].unit})`);
+    const { dims, dimLabels } = D;
 
     if (kind === "radar") {
-      const refs = dims.map((k, idx) => {
-        if (k === "height" && S.heightUnit === "unknown") return mu[idx] || 1;
-        const tgt = S.specs && S.specs[k] ? specTgtFallback(S.specs[k], mu[idx]) : mu[idx];
-        return tgt && isFinite(tgt) && Math.abs(tgt) > 1e-9 ? tgt : (mu[idx] || 1);
-      });
-      const bMap = new Map();
-      for (const r of pts) {
-        let e = bMap.get(r.board);
-        if (!e) { e = { label: r.board, sums: [0, 0, 0], n: 0 }; bMap.set(r.board, e); }
-        for (let j = 0; j < p; j++) e.sums[j] += r[dims[j]];
-        e.n++;
-      }
-      const boardList = [...bMap.values()];
-      const useBoards = boardList.length >= 2;
-      const entities = useBoards
-        ? boardList.filter((_, i) => i % Math.max(1, Math.ceil(boardList.length / 6)) === 0).slice(0, 6).map(e => ({ label: e.label, raw: e.sums.map((s, j) => s / e.n) }))
-        : pts.filter((_, i) => i % Math.max(1, Math.ceil(pts.length / 6)) === 0).slice(0, 6).map(r => ({ label: r.pad, raw: dims.map(k => r[k]) }));
-
-      showChart("體積／面積／高度", `以目標／均值為 100% 標準化 · 顯示 ${entities.length} ${useBoards ? "片板" : "個焊墊"}${hNote}`);
+      showChart(D.sub, D.msg);
       mk("cRelChart", {
         type: "radar",
         data: {
           labels: dimLabels,
-          datasets: entities.map((e, i) => ({
+          datasets: D.series.map((e, i) => ({
             label: e.label,
-            data: e.raw.map((v, j) => (v / refs[j]) * 100),
+            data: e.data,
             rawVals: e.raw,
             borderColor: ZCOL[i % ZCOL.length],
             backgroundColor: ZCOL[i % ZCOL.length] + "28",
@@ -892,34 +825,17 @@ function renderRelChartUI(){
     }
 
     // 平行座標（各軸依樣本範圍標準化 0–100%）
-    const bounds = dims.map(k => {
-      let lo = Infinity, hi = -Infinity;
-      for (const r of pts) { const v = r[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
-      return { lo, span: hi - lo };
-    });
-    const cl = clsOf(S), badSample = [], okSample = [];
-    for (const r of pts) (cl(r).length ? badSample : okSample).push(r);
-    const pickEven = (arr, limit) => {
-      if (arr.length <= limit) return arr;
-      const st = arr.length / limit, out = [];
-      for (let i = 0; i < limit; i++) out.push(arr[Math.floor(i * st)]);
-      return out;
-    };
-    const badPick = pickEven(badSample, 16);
-    const okPick = pickEven(okSample, 40 - badPick.length);
-    const sample = [...okPick, ...badPick];
-
-    showChart("體積 × 面積 × 高度", `各軸依樣本範圍標準化（0–100%）· 顯示 ${sample.length} / ${pts.length} 筆${hNote}`);
+    showChart(D.sub, D.msg);
     mk("cRelChart", {
       type: "line",
       data: {
         labels: dimLabels,
-        datasets: sample.map(r => {
-          const isBad = cl(r).length > 0;
+        datasets: D.series.map(e => {
+          const isBad = e.bad;
           return {
-            label: `${r.board} ${r.pad}`,
-            data: dims.map((k, j) => bounds[j].span > 0 ? ((r[k] - bounds[j].lo) / bounds[j].span) * 100 : 50),
-            rawVals: dims.map(k => r[k]),
+            label: e.label,
+            data: e.data,
+            rawVals: e.raw,
             borderColor: isBad ? css("--ng") + "CC" : css("--series2") + "55",
             borderWidth: isBad ? 1.8 : 1.1,
             pointRadius: isBad ? 3 : 2,
