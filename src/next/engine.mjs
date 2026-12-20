@@ -9,6 +9,11 @@ import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
+import { aiAnalyzeStream, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, effectiveModelOf, loadAiCfg, mdLite } from "../ui/ai.mjs";
+import AI_PROVIDERS_META from "virtual:ai-providers-meta";
+import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
+import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
+import { pdfFileName } from "../render/print.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
@@ -422,11 +427,33 @@ export function computeGrr(run, grr, metric) {
  *  kind：iss-md／iss-csv／iss-xlsx／stats-csv／board-csv／def-csv／rep-md 隨分析範圍；dfm-csv／dfm-md／correction-json 為全板；cmp-md 用 opts.cmp 的兩個回合（全板）。
  *  opts：{ metric, src（來源紀錄的工單）, place（已套用的座標檔 {part, rev}）, runName, cmp: {a, b, metric} } */
 export async function exportFile(run, scope, kind, opts = {}) {
+  S.ai = opts.ai || ""; // 報告的 AI 段落與 AI 診斷報告用這個回合在新版面得到的 AI 結果
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
   const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
   S.A = analyze(S);
   S.F = issuesOf(rows);
+  // 現行版一定有目前的板（預設最差板）：PDF 的 3D 快照與 3D 快照檔都畫這一片
+  const bs = S.A.boards || [];
+  S.board = opts.board && bs.includes(opts.board) ? opts.board : S.A.worst ? S.A.worst.board : bs[0] || null;
+  if (kind === "rep-pdf" || kind === "rep-pdf-lite") {
+    // PDF 的圖表用 Chart.js 畫在畫面外；新版面平常不載入它，第一次匯出 PDF 時才載
+    if (typeof window !== "undefined" && !window.Chart) {
+      try { await loadScript("vendor/chart-4.4.1.umd.min.js"); } catch { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"); }
+    }
+    const src = opts.src || null;
+    const res = await generateReportPdfBlob({ ...(kind === "rep-pdf-lite" ? { lite: true } : {}), ctx: { src, place: opts.place || null, sha: src && src.sha256 } });
+    const base = pdfFileName(src);
+    return { filename: kind === "rep-pdf-lite" ? base.replace(/\.pdf$/i, "_lite.pdf") : base, data: res.blob };
+  }
+  if (kind === "snap-3d") {
+    const res = await snap3dFile(run.name);
+    if (!res.ok) throw new Error("無法匯出 3D 快照：" + (res.reason || "未知錯誤"));
+    const bin = atob(res.dataUrl.split(",")[1] || "");
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return { filename: res.filename, data: new Blob([u8], { type: "image/png" }) };
+  }
   switch (kind) {
     case "iss-md": return XP.issuesMdFile();
     case "iss-csv": return XP.issuesCsvFile();
@@ -438,6 +465,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
     case "dfm-md": return XP.dfmMdFile(opts.runName || run.name, dfmTable(S));
     case "correction-json": return XP.correctionJsonFile();
     case "rep-md": return reportMdFile(opts.place || null, run.name);
+    case "ai-md": return aiMdFile(run.name);
     default: throw new Error("未知匯出項目：" + kind);
   }
 }
@@ -450,3 +478,76 @@ export function sharePackOf(run, aoi, view) {
   const el = typeof document !== "undefined" ? document.querySelector("#appVer") : null;
   return { kind: "spi-share", v: 1, created: Date.now(), app: el ? el.textContent : "", runs: [{ name: run.name, rows: run.rows, metrics: run.metrics, cfg, info: null, aoi: aoi || null }], view: { metric: view.metric, group: view.group, comp: view.comp || null, board: null, cur: 0, cmp: false } };
 }
+
+/* ---------- 3D 錫膏模擬：繪圖與側欄沿用現行版 render/view3d.mjs（同一份程式），這裡只設定狀態與板序 ---------- */
+const SIM_KEYS = ["colorMode", "sim3dMode", "comp3dMode", "exag", "ghost", "bridgeWarn", "csAxis"];
+function prep3d(run, scope, o) {
+  const { rows } = setScope(run, scope, { metric: o.metric || "volume" });
+  S.A = analyze(S);
+  S.F = issuesOf(rows);
+  for (const k of SIM_KEYS) if (o[k] !== undefined) S[k] = o[k];
+  S.tab = "sim3d";
+  const boards = S.A.boards || [];
+  S.board = o.board && boards.includes(o.board) ? o.board : S.A.worst ? S.A.worst.board : boards[0] || null;
+  if (S.selectedPad && S.selectedPad.board !== S.board) S.selectedPad = null;
+  return { board: S.board, boards: [...boards], worst: S.A.worst ? S.A.worst.board : null };
+}
+/** 第一次顯示：載入 three.js、建立場景並畫出目前板（與現行版切到「3D 模擬」頁相同） */
+export async function show3d(run, scope, o) {
+  try { await ensureThree(); } catch { /* 載不到時由 render3D 顯示原因 */ }
+  const r = prep3d(run, scope, o); // 載入期間其他畫面可能改過共用狀態，載完再設一次
+  await render3D();
+  return { ...r, ok: Boolean(T3.ok) };
+}
+/** 換板、著色、外觀等設定改變：只重建場景 */
+export function rebuild3d(run, scope, o) {
+  const r = prep3d(run, scope, o);
+  if (T3.ok) build3D();
+  return { ...r, ok: Boolean(T3.ok) };
+}
+/** 剖面切換 X／Y 軸：只重畫剖面圖 */
+export function redrawProfile(axis) {
+  S.csAxis = axis;
+  drawCrossSectionProfile(S.selectedPad);
+}
+/** 離開畫面時釋放 WebGL；下次進來重新掛上滑鼠與觸控操作 */
+export function dispose3d() {
+  dispose3D();
+  T3._eventsBound = false;
+}
+/** 本板 vs 全體：各元件群組在全部板與本板的平均（與現行版「本板 vs 全體」圖同一算法） */
+export function boardVsAll(run, scope, metric, board) {
+  const { rows } = setScope(run, scope, { metric });
+  const A = analyze(S), m = A.m;
+  const groups = [...new Set(rows.map((r) => r.group))];
+  const avg = (f) => { const v = rows.filter((r) => f(r) && r[m] != null).map((r) => r[m]); return v.length ? mean(v) : null; };
+  return { metric: m, groups, all: groups.map((g) => avg((r) => r.group === g)), board: groups.map((g) => avg((r) => r.group === g && r.board === board)) };
+}
+
+/* ---------- AI 診斷：請求、串流與去識別化沿用現行版 ui/ai.mjs（aiAnalyzeStream，同一份程式） ---------- */
+function prepAi(run, scope, metric) {
+  const { rows } = setScope(run, scope, { metric });
+  S.A = analyze(S);
+  S.F = issuesOf(rows);
+}
+/** 目前的 AI 設定（服務商與模型，存在瀏覽器，與現行版共用） */
+export function aiSetup() {
+  const cfg = loadAiCfg(), act = cfg.activeProvider, meta = AI_PROVIDERS_META[act] || AI_PROVIDERS_META.openai;
+  return { provider: act, label: meta.label, model: effectiveModelOf(cfg.providers[act], act) };
+}
+/** 經網站的 AI 服務分析：送出範圍內的統計摘要（不含原始量測值），串流回傳 */
+export function runAi(run, scope, o) {
+  prepAi(run, scope, o.metric);
+  return aiAnalyzeStream({ anon: o.anon, runName: run.name, signal: o.signal, onStatus: o.onStatus, onText: o.onText });
+}
+/** 在 claude.ai 頁面內請 Claude 分析時的提示詞（與現行版相同） */
+export function aiPromptOf(run, scope, metric) {
+  prepAi(run, scope, metric);
+  return aiSamplePrompt(run.name);
+}
+/** 送出內容預覽（與實際送出的統計摘要相同） */
+export function aiPreview(run, scope, metric, anon) {
+  prepAi(run, scope, metric);
+  return JSON.stringify(apiPayload(anon, run.name), null, 2);
+}
+export { aiServerInfo, mdLite };

@@ -11,7 +11,7 @@ import { drawHeat, drawPareto } from "../render/pareto-cross.mjs";
 import { initHash, pdfFileName, setupExportCenter, specDownloadInfo } from "../render/print.mjs";
 import { PHONE_MQ, TABLET_MQ, afterPrint, anonCheck, applyChartFontDefaults, applyTheme, beforePrint, buildMailSummary, buildMailtoUrl, buildPrintHeadHtml, buildReportChapterCheckboxes, capture3DImage, changeDuoBoard, closeExportCenterModal, closeRecPickerModal, cycleDuoRightTab, downloadDeliverablesQueue, ensureJsPdf, ensurePdfFonts, generateReportPdfBlob, getMailChapters, getReportChapters, initMailPage, isAppleDevice, mailFile, moreSheetCtrl, openExportCenterModal, openLayoutUploadDialog, openPlaceUploadDialog, openRecord, pmapLayout, renderMailChapterSummary, renderOffscreenChart, renderReport, setDuoPosture, setDuoTab, setupDuoEventBus, setupDuoPostureDetector, suspendDuoSim3D, swapDuoPanes, switchPickerTab, syncMailLength, toggleDuoMode, toggleTheme, triggerAppPrint, triggerDuoHaptic, triggerExportByType, updateLayout, updateMailPdf, updatePrint3D, updateRailSummary, usePlaceRec, validateEmailList, wrapCanvasText } from "../render/problem-map.mjs";
 import { T, __set_playT, build3D, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, check3DRender, createSolderPasteGeometry, diag3D, dispose3D, drawCrossSectionProfile, ext3D, fit3D, focusPad3D, getRealPasteMat, getSolderGrainTexture, highlightSelectedPad3D, init3D, pick, playT, pos3D, pos3DNote, render3D, renderBoard2D, resolveComponentSpec, safeBoard2D, selectPadForProfile, size3DNote, spreadOffset, stopPlay } from "../render/view3d.mjs";
-import { AI_EVIDENCE_RULE, AI_SERVER_META, __set_AI_LAST_USAGE, __set_aiAbort, aiAbort, aiFallbackModels, aiPayload, analyzeViaApi, apiPayload, loadAiCfg, maybeAutoRefreshAiModels, mdLite, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels } from "./ai.mjs";
+import { AI_EVIDENCE_RULE, AI_SERVER_META, __set_AI_LAST_USAGE, __set_aiAbort, aiAbort, aiFallbackModels, aiPayload, aiSamplePrompt, analyzeViaApi, apiPayload, loadAiCfg, maybeAutoRefreshAiModels, mdLite, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels } from "./ai.mjs";
 import { HAS_API, HOLD, USER_MENU_ACTIONS, __set_COLLAPSED, __set_csRsT, __set_enhT, __set_lastY, closeMore, confirmCreateShare, createShare, csRsT, enhT, enhancePanel, enhancing, lastY, limitTables, loadMyShares, meP, openShareFromUrl, railH, revokeCurrentShare, scrollSettingsAnchor, setSub, sharePack, sheetData, sheetTools, syncMoreTools, updateMore, updateSettingsUi, updateVars } from "./boot-share.mjs";
 import { COMP_ACT, COMP_OPTS, __set_COMP_ACT, applyScope, closeCompList, compActive, compCandidates, compSearch, renderCompList, setComp, setCompFromShortcut, setTab, syncMobileTabs, syncScopeUI, tabFade } from "./comp-scope.mjs";
 import { IMP, IMPORT_FLOW_ERROR_TARGET, PLACE, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askDiscard, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, closeModal, convertImp, curRun, defaultSpecFor, drop, esc, gotoSpecCard, impFlowHost, impOpts, impThk, importSearchMatch, initRuns, loadSample, loadSpecRec, newRunCfg, openModal, parsePlacement, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, readImportFile, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderSpecTbl, renderSpecVers, runMetrics, runPart, sampleCfg, savePartSpec, saveProfiles, saveRunsSoon, showImportFieldError, showImportValidationError, showSideAuto, specDirty, specDraft, specEdit, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, updateImportWorkflow, useSpec, vendorUI } from "./data-import.mjs";
@@ -242,19 +242,7 @@ $("#btnAI").onclick=async()=>{const out=$("#aiOut"),st=$("#aiState");
   let sample=null;try{sample=window.claude&&await window.claude.use("sample")}catch(e){}
   if(!sample)return analyzeViaApi(out,st);
   __set_aiAbort(new AbortController());$("#btnAI").disabled=true;$("#btnAIStop").hidden=false;st.textContent="分析中…";out.innerHTML="";
-  const prompt=`你是資深 SQE／SMT 製程工程師，熟悉錫膏印刷（SPI）、SPC 與 8D。以下是 SPI 統計分析結果（JSON，全部為計算出的事實）。請用繁體中文、條列式回覆，總長約 600–900 字，並嚴格區分「事實」（直接來自數據）與「推論」（需驗證，標註信心 高/中/低）。
-${AI_EVIDENCE_RULE}
-
-輸出段落（使用 ### 標題）：
-### 結論摘要（最該先處理的 3 個問題）
-### 審查系統偵測清單（逐項判斷：同意 / 存疑 / 可能是假訊號，並說明理由；相互佐證的項目是否其實是同一根因）
-### 系統可能漏抓的問題（從資料中找出清單沒列、但值得追查的訊號）
-### 推論：可能原因（依錫膏印刷 4M1E：鋼板開孔/張力/堵孔、刮刀壓力速度角度、PCB 支撐與對位、錫膏黏度與回溫/放置時間、擦拭頻率、環境溫濕度；每項標信心）
-### 驗證實驗（每個主要問題給一個最快能確認或排除根因的現場驗證方法，例如換鋼板對照、單板重印、調整擦拭頻率）
-### 試產 / DFM 建議（開孔、鋼板厚度、參數的具體修改方向）
-
-資料：
-${JSON.stringify(aiPayload())}`;
+  const prompt=aiSamplePrompt();
   try{const res=await sample(prompt,{modelTier:"complex",signal:aiAbort.signal,onText:({text})=>{out.innerHTML=mdLite(text)}});S.ai=res.text;out.innerHTML=mdLite(res.text);st.textContent=res.truncated?"回覆因長度上限被截斷":"完成 · 可至「分析報告」或「匯出」匯出含 AI 段落的報告"}
   catch(e){st.textContent=e&&e.name==="AbortError"?"已停止":e&&e.code==="rate_limited"?"請求過於頻繁，請稍後再試":e&&e.code==="not_granted"?"未授權呼叫 Claude":"分析失敗："+(e&&e.message||e);if(e&&e.text){S.ai=e.text;out.innerHTML=mdLite(e.text)}}
   finally{$("#btnAI").disabled=false;$("#btnAIStop").hidden=true;__set_aiAbort(null)}};

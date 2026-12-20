@@ -21,6 +21,8 @@ import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
+import { Sim3dCard } from "./sim3d.tsx";
+import { AiPanel } from "./ai.tsx";
 import type { RunSource } from "./exports.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
@@ -150,7 +152,7 @@ export function App() {
   function onOpened(o: Opened) {
     const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
     const pre = traceFromRecord(o.rec, stencil);
-    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo }, place: o.place });
+    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo, lot: o.rec.lot, part: o.rec.part, side: o.rec.side, sha256: o.rec.sha256 }, place: o.place });
   }
 
   function readyRun(r: Run) {
@@ -160,6 +162,7 @@ export function App() {
 
   const [aoiMap, setAoiMap] = useState<Record<number, AoiRow[] | null>>({});
   const [grr, setGrr] = useState<GrrData | null>(null);
+  const [aiMap, setAiMap] = useState<Record<number, string>>({});
 
   /** 加入（或切換到）DOE 範例回合；製程資料沿用目前回合，留在「比較與報告」 */
   function addDoeSample() {
@@ -370,11 +373,11 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
+                <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -887,7 +890,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean }
+interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -901,7 +904,7 @@ function pickCompare(runs: Run[], sel: CmpSel) {
 }
 
 function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void; lab: LabProps; out: OutProps }) {
-  const [tab, setTab] = useState<"compare" | "report" | "dfm" | "lab" | "export">("compare");
+  const [tab, setTab] = useState<"compare" | "report" | "dfm" | "lab" | "ai" | "export">("compare");
   const [sel, setSel] = useState<CmpSel>({ a: null, b: null, m: "volume" });
   const pc = pickCompare(props.runs, sel);
   return (
@@ -914,6 +917,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
             ["dfm", "開孔建議"],
             ["lab", "實驗驗證"],
             ["report", "分析報告"],
+            ["ai", "AI 診斷"],
             ["export", "匯出與分享"],
           ] as const
         ).map(([k, label]) => (
@@ -928,8 +932,10 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
         <DfmPanel run={props.run} />
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
+      ) : tab === "ai" ? (
+        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} />
       ) : tab === "export" ? (
-        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} {...props.out} />
+        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (
         <ReportDoc {...props} />
       )}
@@ -2178,6 +2184,8 @@ function DetailPage(props: {
   diagSel: DiagSel;
   setDiagSel: (d: DiagSel) => void;
   stats: StatsList | null;
+  run: Run;
+  scope: Scope;
 }) {
   const { detail: d } = props;
   return (
@@ -2253,7 +2261,7 @@ function DetailPage(props: {
       </div>
 
       <RawTable detail={d} onSpot={props.setSpot} />
-      <p className="mute small">3D 錫膏模擬在之後的 PR 搬進來。</p>
+      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} />
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} />}
       {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
     </section>

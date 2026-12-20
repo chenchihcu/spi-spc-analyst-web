@@ -141,8 +141,7 @@ function setupExportCenter() {
 
 
 
-function pdfFileName(){
-  const src=runSrc(curRun());
+function pdfFileName(src=runSrc(curRun())){
   const part=safeFn((src&&src.part)||S.part||"SAMPLE");
   const lot=safeFn((src&&src.lot)||S.lot||S.source||"LOT");
   const ts=formatUtc8Date(new Date(),"YYYYMMDD-HHmm");

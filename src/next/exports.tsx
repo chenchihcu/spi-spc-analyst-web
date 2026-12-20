@@ -11,6 +11,10 @@ export interface RunSource {
   id: string;
   supplierWo: string;
   outsourceWo: string;
+  lot: string;
+  part: string;
+  side: string;
+  sha256: string;
 }
 
 /** 比較用的兩個回合（與「回合比較」分頁同一組選擇） */
@@ -32,13 +36,17 @@ const GROUPS: readonly { title: string; note: string; items: readonly Item[] }[]
     title: "報告與問題清單",
     note: "隨分析範圍",
     items: [
+      { kind: "rep-pdf", title: "完整 SPC 分析報告", ext: ".pdf", desc: "包含圖表、製程能力與判定總結" },
+      { kind: "rep-pdf-lite", title: "精簡版分析報告", ext: ".pdf", desc: "壓縮圖檔小於 5MB，便於 Email 寄送" },
       { kind: "rep-md", title: "完整分析報告", ext: ".md", desc: "結構化純文字完整分析結論" },
+      { kind: "ai-md", title: "AI 診斷報告", ext: ".md", desc: "「AI 診斷」分頁的分析結果" },
       { kind: "iss-xlsx", title: "問題偵測缺陷清單", ext: ".xlsx", desc: "完整問題統計與 Excel 試算表" },
       { kind: "iss-csv", title: "問題清單資料庫", ext: ".csv", desc: "輕量化 CSV 缺陷數據與指標" },
       { kind: "iss-md", title: "問題清單", ext: ".md", desc: "問題、證據與建議動作" },
       { kind: "stats-csv", title: "管制圖異常焊墊清單", ext: ".csv", desc: "偏離 ±3σ 管制界限之焊墊統計清單" },
       { kind: "board-csv", title: "各板統計彙總表", ext: ".csv", desc: "每塊基板之均值、標準差與合格率" },
       { kind: "def-csv", title: "不良焊墊明細表", ext: ".csv", desc: "違反規格上下限之焊墊明細數值" },
+      { kind: "snap-3d", title: "3D 錫膏模擬快照", ext: ".png", desc: "最差板的 3D 錫膏模擬截圖" },
     ],
   },
   {
@@ -62,7 +70,16 @@ async function deliver(filename: string, data: string | Uint8Array | Blob): Prom
   const c = (globalThis as { claude?: Claude }).claude;
   const d = c && c.use ? await c.use("downloads") : null;
   if (!d) {
-    browserDownload(filename, data);
+    if (data instanceof Blob) {
+      // PDF 與圖片：直接下載（文字檔才加 BOM，見 browserDownload）
+      const url = URL.createObjectURL(data), a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } else browserDownload(filename, data);
     return "已下載 " + filename;
   }
   await d.save({ filename, data });
@@ -79,6 +96,7 @@ export function ExportPanel(props: {
   aoi: AoiRow[] | null;
   cmp: CmpPick | null;
   canShare: boolean;
+  ai: string;
 }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
@@ -88,9 +106,9 @@ export function ExportPanel(props: {
     setMsg("");
     setBusy(it.kind);
     try {
-      const file = await exportFile(props.run, props.scope, it.kind, { metric: props.metric, src: props.src, place: props.place, runName: props.run.name, cmp: props.cmp });
+      const file = await exportFile(props.run, props.scope, it.kind, { metric: props.metric, src: props.src, place: props.place, runName: props.run.name, cmp: props.cmp, ai: props.ai });
       if (!file) {
-        setMsg(it.kind === "cmp-md" ? "需要至少兩個有規格的回合才能匯出比較報告" : "資料不足，無法匯出印刷機補償參數");
+        setMsg(it.kind === "cmp-md" ? "需要至少兩個有規格的回合才能匯出比較報告" : it.kind === "ai-md" ? "尚未執行 AI 診斷，請到「AI 診斷」分頁產生" : "資料不足，無法匯出印刷機補償參數");
         return;
       }
       let filename = file.filename;
@@ -143,14 +161,14 @@ export function ExportPanel(props: {
               </div>
               <ul className="exp-list">
                 {g.items.map((it) => {
-                  const off = it.kind === "cmp-md" && !props.cmp;
+                  const off = (it.kind === "cmp-md" && !props.cmp) || (it.kind === "ai-md" && !props.ai);
                   return (
                     <li key={it.kind}>
                       <span className="exp-info">
                         <b>
                           {it.title} <span className="pill na">{it.ext}</span>
                         </b>
-                        <span className="mute small">{off ? "需要至少兩個有規格的回合" : it.desc}</span>
+                        <span className="mute small">{off ? (it.kind === "ai-md" ? "到「AI 診斷」分頁分析後才能匯出" : "需要至少兩個有規格的回合") : it.desc}</span>
                       </span>
                       <button type="button" className="btn" disabled={off || Boolean(busy)} onClick={() => run(it)} data-testid={"exp-" + it.kind} aria-label={"匯出" + it.title + it.ext}>
                         {busy === it.kind ? "匯出中…" : "匯出"}

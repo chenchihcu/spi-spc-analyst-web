@@ -449,7 +449,7 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同
       "dfm-csv": hook.exportDfmCsv, "dfm-md": hook.exportDfmMd, "cmp-md": hook.exportCompareMd, "correction-json": hook.exportCorrectionJson,
     };
     const kinds = Object.keys(classicRun);
-    assert.equal(d.querySelectorAll("[data-testid^=exp-]").length - d.querySelectorAll("[data-testid=exp-msg],[data-testid=exp-src],[data-testid=exp-none]").length, kinds.length, "每一項都有按鈕");
+    for (const k of kinds) assert.ok(d.querySelector(`[data-testid=exp-${k}]`), k + " 有按鈕");
     for (const k of kinds) {
       const n0 = cGot.length, m0 = nGot.length;
       await classicRun[k]();
@@ -483,6 +483,45 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同
       if (k === "iss-csv") assert.notEqual(await body(n), allIss, "範圍改變後問題清單跟著變");
       await until(() => /^已下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
     }
+  } finally {
+    dom.window.close();
+    classic.window.close();
+  }
+});
+
+test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本板 vs 全體和現行版同一板相同；沒有 WebGL 時照實說明", async () => {
+  const classic = classicPage();
+  const dom = await nextAtLevel1();
+  const w = dom.window, d = w.document;
+  const q = (id) => d.querySelector(`[data-testid=${id}]`);
+  try {
+    const hook = classic.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    btn(d, "3 細節").click();
+    (await until(() => q("sim3d-open"), "3D 卡")).click();
+    // jsdom 沒有 WebGL：載不到 3D 元件時要說明原因，側欄仍照常顯示
+    await until(() => d.querySelector("#view3d") && /無法啟用 WebGL/.test(d.querySelector("#view3d").textContent), "沒有 WebGL 的說明", 15000).catch((e) => { throw new Error(e.message + "：" + d.body.textContent.slice(0, 300)); });
+    const sel = await until(() => { const s = d.querySelector("select[aria-label='3D 模擬的板']"); return s && s.options.length && s.value && s; }, "板選單");
+    const board = sel.value;
+    assert.equal(board, hook.S.A.worst.board, "預設最差板（與現行版相同）");
+    hook.S.board = board; hook.S.selectedPad = null; hook.renderBoard2D();
+    const norm = (s) => s.replace(/\s+/g, " ").trim();
+    const cd = classic.window.document;
+    assert.equal(norm(d.querySelector("#hud").textContent.replace(/此裝置.*$/, "")), norm(cd.querySelector("#hud").textContent));
+    assert.equal(d.querySelector("#boardDefTbl").innerHTML, cd.querySelector("#boardDefTbl").innerHTML, "本板不良表");
+    assert.equal(d.querySelector("#boardDefSub").textContent, cd.querySelector("#boardDefSub").textContent);
+    const noHex = (h) => h.replace(/#[0-9a-fA-F]{6}\b/g, "#色"); // 主題色值兩版不同，只比項目與文字
+    assert.equal(noHex(d.querySelector("#leg3d").innerHTML), noHex(cd.querySelector("#leg3d").innerHTML), "圖例");
+    assert.equal(d.querySelector("#csPadTitle").textContent, cd.querySelector("#csPadTitle").textContent, "預設剖面焊墊");
+    // 本板 vs 全體：各群組全體與本板平均
+    const m = hook.S.A.m, G = [...new Set(hook.S.rows.map((r) => r.group))];
+    const avg = (f) => { const v = hook.S.rows.filter((r) => f(r) && r[m] != null).map((r) => r[m]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const trs = [...q("sim3d-cmp").querySelectorAll("tbody tr")];
+    assert.deepEqual(trs.map((tr) => tr.querySelector("th").textContent), G);
+    trs.forEach((tr, i) => {
+      assert.equal(tr.children[1].textContent, fmt(avg((r) => r.group === G[i]), 1), G[i] + " 全體");
+      assert.equal(tr.children[2].textContent, fmt(avg((r) => r.group === G[i] && r.board === board), 1), G[i] + " 本板");
+    });
   } finally {
     dom.window.close();
     classic.window.close();
