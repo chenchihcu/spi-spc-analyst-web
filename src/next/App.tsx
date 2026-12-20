@@ -10,11 +10,12 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { CapExt, ControlExt, DeepExt, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
+import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
 import { DeepCards, StatsCards } from "./deep.tsx";
+import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
 import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
@@ -150,6 +151,24 @@ export function App() {
   function readyRun(r: Run) {
     const t = (meta[r.id] || NO_META).trace;
     return r.cfg.specSrc !== "none" && checkTrace(t, runFacts(r).boards.length).ready;
+  }
+
+  const [aoiMap, setAoiMap] = useState<Record<number, AoiRow[] | null>>({});
+  const [grr, setGrr] = useState<GrrData | null>(null);
+
+  /** 加入（或切換到）DOE 範例回合；製程資料沿用目前回合，留在「比較與報告」 */
+  function addDoeSample() {
+    const ex = runs.find((r) => r.name.startsWith("DOE"));
+    if (ex) {
+      setRunId(ex.id);
+      setScope({ group: "ALL", comp: null, from: 1, to: 0 });
+      return;
+    }
+    const doe = doeSampleRun();
+    setRuns((old) => [...old, doe].slice(-MAX_RUNS));
+    setMeta((m) => ({ ...m, [doe.id]: { ...NO_META, trace: { ...trace } } }));
+    setRunId(doe.id);
+    setScope({ group: "ALL", comp: null, from: 1, to: 0 });
   }
 
   function switchRun(id: number) {
@@ -350,7 +369,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -862,8 +881,9 @@ const fmtPpm = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString
 const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFinite(b) ? `${fmt(a, d)} → ${fmt(b, d)}` : "—");
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
-function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void }) {
-  const [tab, setTab] = useState<"compare" | "report">("compare");
+interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
+function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string; setMetric: (m: string) => void; lab: LabProps }) {
+  const [tab, setTab] = useState<"compare" | "report" | "dfm" | "lab">("compare");
   return (
     <section className="page rp" aria-labelledby="h-rp">
       <h1 id="h-rp" className="sr">比較與報告</h1>
@@ -871,6 +891,8 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
         {(
           [
             ["compare", "回合比較"],
+            ["dfm", "開孔建議"],
+            ["lab", "實驗驗證"],
             ["report", "分析報告"],
           ] as const
         ).map(([k, label]) => (
@@ -879,7 +901,15 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
           </button>
         ))}
       </div>
-      {tab === "compare" ? <ComparePanel runs={props.runs} current={props.run} /> : <ReportDoc {...props} />}
+      {tab === "compare" ? (
+        <ComparePanel runs={props.runs} current={props.run} />
+      ) : tab === "dfm" ? (
+        <DfmPanel run={props.run} />
+      ) : tab === "lab" ? (
+        <LabPanel run={props.run} runs={props.runs} {...props.lab} />
+      ) : (
+        <ReportDoc {...props} />
+      )}
     </section>
   );
 }

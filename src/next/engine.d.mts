@@ -101,3 +101,34 @@ export interface StatsList {
   pfm: { groups: string[]; totalN: number; totalD: number; rate: number; boards: { board: string; total: number; defects: number; rate: number; cells: { d: number; n: number }[] }[]; groupTotals: { d: number; n: number; rate: number }[] };
 }
 export function computeStatsList(run: Run, scope: Scope, pick: { metric: string }): StatsList;
+export interface DfmView {
+  stencil: number; step: boolean;
+  rows: { g: string; geomAssumed: boolean; apDim: string; apSrc: string; thk: number; ar: number; asp: number; te: number; cv: number; cpk: number; ppm: number; lvl: string; score: number; sc: Record<"ar" | "asp" | "te" | "cv" | "cpk" | "d", number>; acts: { act: string; why: string; exp: string }[] }[];
+  pads: { title: string; facts: string[] }[];
+  pc: { valid: false } | { valid: true; boards: string[]; damping: number; dx: number; dy: number; dt: number; clean: boolean; apply: boolean };
+}
+export function computeDfm(run: Run): DfmView;
+export type AoiRow = { board: string; pad?: string; comp?: string; ng: boolean; code?: string };
+export function aoiFromText(text: string): AoiRow[];
+export function aoiSample(run: Run): AoiRow[];
+export interface AoiView {
+  metric: string; metrics: string[]; bw: number; aoiN: number; spec: string; sampleA: string[]; sampleS: string[];
+  n: number; boardsAOI: number; boardsMatched: number; padsMatched: number; spiPadsInMatchedBoards: number;
+  bins?: { lo: number; hi: number; n: number; k: number; rate: number | null; ci: [number, number] }[];
+  base?: number; thr?: number; win?: [number, number] | null; nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
+}
+export function computeAoi(run: Run, aoi: AoiRow[], metric: string, bw: number): AoiView;
+export interface DoeView {
+  resp: string; resps: [string, string][]; none: boolean; n?: number; respLabel?: string;
+  facs?: { k: string; label: string; unit: string }[];
+  eff?: { k: string; label: string; unit: string; lv: number[]; means: number[]; effect: number; p: number }[];
+  combos?: { fv: string; n: number; vol: number; cv: number; def: number }[];
+  inter?: { insufficient: true; reason: string } | { insufficient: false; pairs: { a: string; ua: string; b: string; ub: string; levelsA: number[]; series: { levelB: number; means: (number | null)[] }[]; F: number; p: number; significant: boolean; noTestReason: string }[] };
+}
+export function computeDoe(run: Run, resp: string): DoeView;
+export function doeSampleRun(): Run;
+export type GrrData = { rows: unknown[]; metrics: string[] };
+export function grrFromText(text: string): GrrData;
+export function grrSample(run: Run): GrrData;
+export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
+export function computeGrr(run: Run, grr: GrrData, metric: string): GrrView;
