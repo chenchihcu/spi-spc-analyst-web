@@ -1,6 +1,6 @@
 /* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 相互關係」五頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
@@ -10,8 +10,8 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
-import type { LegacyRecord } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -19,7 +19,7 @@ import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
-import { listMeasurements, matchRecord, openRecord, openShare } from "./cloud.mts";
+import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
 import { Sim3dCard } from "./sim3d.tsx";
@@ -50,6 +50,10 @@ interface RunMeta {
   place?: { part: string; rev: string } | null;
 }
 const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
+/** 本機量測檔要套用的受控座標檔（與現行版匯入時「受控座標檔」相同：只能選雲端已驗證的座標檔） */
+interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
+type FileOpt = { stencil?: number; heightUnit?: "um" | "mm" };
+const placeNote = (p: LocalPlace) => `座標檔：${p.rec.part} ${p.rec.rev} ${p.side}（受控座標檔，位置與封裝群組依位號對應）`;
 const MAX_RUNS = 6;
 
 const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", stencil: "120", workOrder: "W-0001", lot: "L-0001", date: "2026-12-18", time: "14:30", qty: "25" };
@@ -173,7 +177,10 @@ export function App() {
   const [showUpload, setShowUpload] = useState(false);
   const [showSpec, setShowSpec] = useState(false);
   const [showStencil, setShowStencil] = useState(false);
-  const [showRecords, setShowRecords] = useState(false);
+  const [showRecords, setShowRecords] = useState<false | "spi" | "place">(false);
+  const [localPlace, setLocalPlace] = useState<LocalPlace | null>(null);
+  /** 本機檔案開的回合留著原始位元組，換座標檔時可以重新讀取 */
+  const localSrc = useRef(new Map<number, { name: string; bytes: Uint8Array; opt: FileOpt }>());
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
   const [settingsTick, setSettingsTick] = useState(0);
@@ -230,6 +237,7 @@ export function App() {
   }
 
   function removeRun(id: number) {
+    localSrc.current.delete(id);
     const next = runs.filter((r) => r.id !== id);
     setRuns(next);
     if (id === runId) {
@@ -238,16 +246,37 @@ export function App() {
     }
   }
 
-  async function openFile(name: string, bytes: Uint8Array, opt: { stencil?: number; heightUnit?: "um" | "mm" }) {
+  async function openFile(name: string, bytes: Uint8Array, opt: FileOpt, place: LocalPlace | null = localPlace, replaceId: number | null = null) {
     setLoadError("");
     setFileAsk(null);
     try {
-      loadRuns([await runFromFile(name, bytes, opt)], false);
+      const r = await runFromFile(name, bytes, place ? { ...opt, place: place.parsed, side: place.side } : opt);
+      localSrc.current.set(r.id, { name, bytes, opt });
+      const extra = place ? { notes: [placeNote(place)], place: { part: place.rec.part, rev: place.rec.rev } } : { notes: [] as string[], place: null };
+      if (replaceId != null && runs.some((x) => x.id === replaceId)) {
+        // 換座標檔：同一個本機檔重新讀取，取代原回合，製程資料保留
+        setRuns((old) => old.map((x) => (x.id === replaceId ? r : x)));
+        setMeta((m) => {
+          const out = { ...m, [r.id]: { ...(m[replaceId] || NO_META), ...extra } };
+          delete out[replaceId];
+          return out;
+        });
+        localSrc.current.delete(replaceId);
+        setRunId(r.id);
+        resetView();
+      } else loadRuns([r], false, { ...NO_META, ...extra });
     } catch (err) {
       const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
       if (code === "stencil" || code === "height_unit") setFileAsk({ name, bytes, need: code, opt });
       else setLoadError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  /** 選定或取消受控座標檔；目前回合是本機檔案開的就用新座標檔重新讀取 */
+  function pickLocalPlace(p: LocalPlace | null) {
+    setLocalPlace(p);
+    const src = run ? localSrc.current.get(run.id) : undefined;
+    if (run && src) openFile(src.name, src.bytes, src.opt, p, run.id);
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -292,7 +321,7 @@ export function App() {
         </nav>
         {ON_SITE && (
           <nav className="site" aria-label="網站">
-            <button type="button" className="btn ghost" onClick={() => setShowRecords(true)}>
+            <button type="button" className="btn ghost" onClick={() => setShowRecords("spi")}>
               記錄庫
             </button>
             <button type="button" className="btn ghost" onClick={() => setShowSettings(true)}>
@@ -386,6 +415,9 @@ export function App() {
               onOpenUpload={() => setShowUpload(true)}
               onOpenSpec={() => setShowSpec(true)}
               onOpenStencil={() => setShowStencil(true)}
+              localPlace={localPlace}
+              onPickPlace={pickLocalPlace}
+              onRegisterPlace={() => setShowRecords("place")}
               cloudGen={cloudGen}
               onStart={() => {
                 setStarted(true);
@@ -458,7 +490,7 @@ export function App() {
           onSaved={() => setCloudGen((g) => g + 1)}
         />
       )}
-      {showRecords && <RecordsModal onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />}
+      {showRecords && <RecordsModal initialTab={showRecords} onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />}
       {showStencil && run && (
         <StencilModal
           run={run}
@@ -661,6 +693,9 @@ function LoadPage(props: {
   onOpenUpload?: () => void;
   onOpenSpec?: () => void;
   onOpenStencil?: () => void;
+  localPlace: LocalPlace | null;
+  onPickPlace: (p: LocalPlace | null) => void;
+  onRegisterPlace: () => void;
   cloudGen?: number;
   onStart: () => void;
 }) {
@@ -683,6 +718,7 @@ function LoadPage(props: {
               載入範例資料（2 個回合）
             </button>
           </div>
+          {ON_SITE && <LocalPlacePanel value={props.localPlace} onPick={props.onPickPlace} onRegister={props.onRegisterPlace} cloudGen={props.cloudGen} />}
           {ON_SITE ? (
             <CloudPanel onOpened={props.onOpened} onOpenUpload={props.onOpenUpload} onOpenSpec={props.onOpenSpec} cloudGen={props.cloudGen} />
           ) : (
@@ -785,6 +821,88 @@ const LIFE: Record<string, { text: string; tone: "ok" | "warn" | "ng" }> = {
 };
 const SHOW_MAX = 50;
 const fmtWhen = (t: number) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—");
+
+/**
+ * 本機量測檔用的受控座標檔：依料號、版次、面別列出雲端已驗證的座標檔（與現行版匯入的「受控座標檔」同一份清單），
+ * 取回時核對指紋並解析。座標檔只能由管理者在「記錄庫 → 座標檔」登錄。
+ */
+function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPlace | null) => void; onRegister: () => void; cloudGen?: number }) {
+  const [part, setPart] = useState("");
+  const [rev, setRev] = useState("");
+  const [side, setSide] = useState<"TOP" | "BOT">("TOP");
+  const [list, setList] = useState<CloudRecord[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    const f = typeof fetch === "function" ? fetch.bind(globalThis) : null;
+    if (!f || !part.trim()) { setList(null); return; }
+    let live = true;
+    const t = setTimeout(() => {
+      listPlaces(f, part, side, rev)
+        .then((l) => live && (setList(l), setErr("")))
+        .catch((e) => live && (setList([]), setErr(e instanceof Error ? e.message : String(e))));
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [part, rev, side, props.cloudGen]);
+
+  async function use(rec: CloudRecord) {
+    setBusy(rec.id);
+    setErr("");
+    try {
+      const parsed = await placeFromRecord(rec, await fetchBytes(fetch.bind(globalThis), rec, "座標檔"));
+      props.onPick({ rec, parsed, side: rec.side === "BOT" ? "BOT" : rec.side === "TOP" ? "TOP" : side });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const v = props.value;
+  return (
+    <div className="drop" data-testid="local-place">
+      <b>受控座標檔（本機量測檔用）</b>
+      <span className="mute small">選了之後，本機量測檔依位號套用實際位置與封裝群組；目前已載入的本機回合會用它重新讀取。雲端紀錄沿用上傳時連結的座標檔。</span>
+      {v ? (
+        <p className="note" role="status">
+          使用中：{v.rec.part} {v.rec.rev} {v.side}（{v.rec.name}）{" "}
+          <button type="button" className="btn ghost" onClick={() => props.onPick(null)}>不用座標檔</button>
+        </p>
+      ) : null}
+      <div className="cloud-bar">
+        <input aria-label="座標檔料號" placeholder="產品料號" value={part} onChange={(e) => setPart(e.target.value)} />
+        <input aria-label="座標檔版次" placeholder="版次（選填）" value={rev} onChange={(e) => setRev(e.target.value)} />
+        <select aria-label="座標檔面別" value={side} onChange={(e) => setSide(e.target.value === "BOT" ? "BOT" : "TOP")}>
+          <option value="TOP">TOP</option>
+          <option value="BOT">BOT</option>
+        </select>
+      </div>
+      {list && list.length > 0 && (
+        <ul className="recs" aria-label="符合的座標檔">
+          {list.map((p) => (
+            <li key={p.id}>
+              <div className="rec-main">
+                <b>{p.part} {p.rev} {p.side === "BOTH" ? "TOP＋BOT" : p.side}</b>
+                {p.isDefault && <span className="pill ok">預設</span>}
+                <span className="mute small"> · {p.name}</span>
+              </div>
+              <button type="button" className="btn" disabled={!!busy || (v ? v.rec.id === p.id : false)} onClick={() => use(p)}>
+                {busy === p.id ? "取回中…" : v && v.rec.id === p.id ? "使用中" : "使用"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list && list.length === 0 && !err && <p className="mute small">沒有符合 {part.trim()} {side} 的有效座標檔。</p>}
+      {err && <p className="err">{err}</p>}
+      <span className="mute small">
+        還沒有座標檔？管理者可在「記錄庫 → 座標檔」登錄。{" "}
+        <button type="button" className="btn ghost" onClick={props.onRegister}>登錄座標檔</button>
+      </span>
+    </div>
+  );
+}
 
 /** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與料號預設規格。 */
 function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () => void; onOpenSpec?: () => void; cloudGen?: number }) {
@@ -991,7 +1109,8 @@ function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) 
 
       <MetricTable metrics={overview.metrics} onMetric={props.onMetric} />
 
-      <div className="two">
+      {/* 依使用者要求上下排列，不併排：熱圖欄位多，全寬較好讀 */}
+      <div className="vstack" data-testid="l1-heat-pareto">
         <Heatmap overview={overview} onGroup={props.onGroup} />
         <Pareto overview={overview} />
       </div>
@@ -1713,7 +1832,7 @@ function ItemPage(props: {
       {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} />}
 
       {props.ext && (
-        <div className="two">
+        <div className="vstack">
           <AcfCard ext={props.ext} label={item.label} />
           <T2Card ext={props.ext} dims={props.dims} setDims={props.setDims} onBoard={props.onBoard} />
         </div>
@@ -1741,7 +1860,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
   const roll = x.roll;
   return (
     <>
-      <div className="two">
+      <div className="vstack">
         <div className="card" data-testid="qq">
           <div className="card-head">
             <h2>常態機率圖</h2>
@@ -1773,7 +1892,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           <Legend>{x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}</Legend>
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
         <div className="card" data-testid="padcpk">
           <div className="card-head">
             <h2>焊墊 Cpk 排行</h2>
@@ -1796,7 +1915,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           {x.sided.note && <p className="mute small">{x.sided.note}</p>}
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
         <div className="card" data-testid="cacp">
           <div className="card-head">
             <h2>製程能力四象限圖</h2>

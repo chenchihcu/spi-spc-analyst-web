@@ -101,7 +101,7 @@ export function placeFromRecord(rec: { name: string; unit: string; side: string 
 export function specFromRecord(rec: { part: string }, bytes: Uint8Array): SpecPick["spec"];
 export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null; heightUnit?: "um" | "mm"; stencil?: number }): Promise<Run>;
 /** 本機 CSV／TXT／TSV／XLSX；橫排缺鋼板厚度拋 code="stencil"，高度欄沒標單位拋 code="height_unit" */
-export function runFromFile(name: string, bytes: Uint8Array, opt?: { stencil?: number; heightUnit?: "um" | "mm" }): Promise<Run>;
+export function runFromFile(name: string, bytes: Uint8Array, opt?: { stencil?: number; heightUnit?: "um" | "mm"; place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;
 export function computeView(run: Run, scope: Scope): View;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
 export function computeItem(run: Run, scope: Scope, pick: ItemPick): ItemView;

@@ -25,9 +25,9 @@ const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12:
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存" };
 
-export function RecordsModal(props: { onClose: () => void; onChanged?: () => void }) {
+export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
   const db = recordsDb();
-  const [tab, setTab] = useState<Tab>("spi");
+  const [tab, setTab] = useState<Tab>(props.initialTab || "spi");
   const [all, setAll] = useState<DbRecord[] | null>(null);
   const [gen, setGen] = useState(0);
   const [q, setQ] = useState("");
