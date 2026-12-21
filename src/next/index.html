@@ -79,7 +79,7 @@ h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .card-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}.vstack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable::after{content:"↕";opacity:.35;margin-left:4px;font-size:11px}th[aria-sort=ascending]::after{content:"↑";opacity:1;color:var(--acc)}th[aria-sort=descending]::after{content:"↓";opacity:1;color:var(--acc)}@media(pointer:coarse){th.sortable{height:44px;min-width:44px;box-sizing:border-box}}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 thead th{font-size:13px;color:var(--mute);font-weight:600}
 .num{text-align:right;font-variant-numeric:tabular-nums}
@@ -159,7 +159,7 @@ details.fm{border-top:1px solid var(--line);padding:6px 0}details.fm summary{cur
 .svgc .rs{fill-opacity:.12;stroke-width:1.8}.svgc .rs0{fill:var(--acc);stroke:var(--acc)}.svgc .rs1{fill:var(--warn);stroke:var(--warn)}.svgc .rs2{fill:var(--ok);stroke:var(--ok)}.svgc .rs3{fill:var(--bad);stroke:var(--bad)}.svgc .rs4{fill:var(--ink);stroke:var(--ink)}.svgc .rs5{fill:var(--mute);stroke:var(--mute)}
 h2.sect{margin:28px 0 10px;font-size:1.1rem;border-top:1px solid var(--line);padding-top:16px}
 td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2px 0}tr.sum th,tr.sum td{font-weight:700}.card h3{margin:14px 0 6px}
-.svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad)}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
+.svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
 .ctl .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.ctl .rlab{font-size:11px;fill:var(--bad)}.ctl .flag2{fill:var(--bad)}
 /* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
 .svgc,.ctl,.hist,.legend,svg.bars{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a)}

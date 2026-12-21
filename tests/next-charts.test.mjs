@@ -52,7 +52,7 @@ test("第 1 批 管制圖：自相關／偏自相關與 Hotelling T² 與現行�
   try {
     const hook = classic.window.SPI_MODULES;
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "現行版範例");
-    btn(d, "2 項目").click();
+    btn(d, "2 單項分析").click();
     const acf = await until(() => d.querySelector("[data-testid=acf]"), "自相關卡");
     // 現行版：板序 X̄ 點 → calcAcfPacf
     const ref = hook.calcAcfPacf(hook.analyze({ ...hook.S, metric: "volume", group: "ALL" }).xs.pts.map((p) => p.v));
@@ -104,7 +104,7 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "現行版範例");
     const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
     const A = hook.analyze(st);
-    btn(d, "2 項目").click();
+    btn(d, "2 單項分析").click();
     await until(() => d.querySelector("[data-testid=qq]"), "常態機率圖");
 
     // 常態機率圖：點數（最多約 500）與 AD 檢定
@@ -175,16 +175,16 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
     const A = hook.analyze(st);
 
-    // 2 項目：X̄ 與 P′ 越界板
-    btn(d, "2 項目").click();
+    // 2 單項分析：X̄ 與 P′ 越界板
+    btn(d, "2 單項分析").click();
     await until(() => d.querySelector("[data-testid=overlap]"), "越界板對照");
     const xo = [...A.xOut];
     assert.deepEqual(chips("ov-both"), xo.filter((b) => A.pOut.has(b)));
     assert.deepEqual(chips("ov-x"), xo.filter((b) => !A.pOut.has(b)));
     assert.deepEqual(chips("ov-p"), [...A.pOut].filter((b) => !A.xOut.has(b)));
 
-    // 4 相互關係：散佈圖與失效模式
-    btn(d, "4 相互關係").click();
+    // 4 關聯分析：散佈圖與失效模式
+    btn(d, "4 關聯分析").click();
     const sc = await until(() => d.querySelector("[data-testid=scatter-ha-chart]"), "散佈圖");
     const hv = hook.S.rows.filter((r) => r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500)), cl = hook.clsOf(st);
     let shown = 0;
@@ -196,8 +196,8 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     const none = modes.filter((m) => m.verdict === "未見跡象").map((m) => m.name.split("（")[0]);
     if (none.length) assert.ok(txt(d.querySelector("[data-testid=fm-rest]")).startsWith("未見跡象：" + none.join("、")));
 
-    // 3 細節：多視角診斷（三種矩陣分組、刮刀方向分層）
-    btn(d, "3 細節").click();
+    // 3 板與焊墊細節：多視角診斷（三種矩陣分組、刮刀方向分層）
+    btn(d, "3 板與焊墊細節").click();
     await until(() => d.querySelector("[data-testid=diag-matrix]"), "多視角診斷");
     for (const by of ["comp", "group", "figure"]) {
       if (by !== "comp") await pick("矩陣分組", by);
@@ -240,7 +240,7 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     hook.renderBoardProfileXYUI();
     hook.renderOrientationUI();
 
-    btn(d, "4 相互關係").click();
+    btn(d, "4 關聯分析").click();
     await until(() => q("ar"), "製程跡象");
 
     // 面積比：群組表的判讀與現行版畫面相同；圖上只畫有真實開孔尺寸的焊墊
@@ -315,8 +315,8 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     const pd = A.pauseDecay || hook.analyzePauseDecay(hook.S.rows, 15);
     assert.ok(txt(q("pause-na")).endsWith(pd.reason || "無足夠時間戳記資料"));
 
-    // 3 細節：統計異常點清單與不良矩陣
-    btn(d, "3 細節").click();
+    // 3 板與焊墊細節：統計異常點清單與不良矩陣
+    btn(d, "3 板與焊墊細節").click();
     await until(() => q("stats"), "統計異常點");
     const data = hook.buildStatsData(hook.S), pfm = hook.passFailMatrix(hook.S);
     assert.match(txt(q("stats")), new RegExp(`共 ${data.length} 個`));
@@ -500,7 +500,7 @@ test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本
   try {
     const hook = classic.window.SPI_MODULES;
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
-    btn(d, "3 細節").click();
+    btn(d, "3 板與焊墊細節").click();
     (await until(() => q("sim3d-open"), "3D 卡")).click();
     // jsdom 沒有 WebGL：載不到 3D 元件時要說明原因，側欄仍照常顯示
     await until(() => d.querySelector("#view3d") && /無法啟用 WebGL/.test(d.querySelector("#view3d").textContent), "沒有 WebGL 的說明", 15000).catch((e) => { throw new Error(e.message + "：" + d.body.textContent.slice(0, 300)); });
@@ -511,7 +511,10 @@ test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本
     const norm = (s) => s.replace(/\s+/g, " ").trim();
     const cd = classic.window.document;
     assert.equal(norm(d.querySelector("#hud").textContent.replace(/此裝置.*$/, "")), norm(cd.querySelector("#hud").textContent));
-    assert.equal(d.querySelector("#boardDefTbl").innerHTML, cd.querySelector("#boardDefTbl").innerHTML, "本板不良表");
+    // 新版面的一覽表都可點欄名排序，表頭多了 sortable 標記與 tabindex；比對時去掉這兩個屬性，內容與現行版逐字相同
+    const unSort = (h) => h.replace(/ tabindex="0"/g, "").replace(/ class="sortable"/g, "").replace(/ sortable"/g, '"');
+    assert.equal(unSort(d.querySelector("#boardDefTbl").innerHTML), cd.querySelector("#boardDefTbl").innerHTML, "本板不良表");
+    assert.ok(d.querySelector("#boardDefTbl th.sortable"), "本板不良表可排序");
     assert.equal(d.querySelector("#boardDefSub").textContent, cd.querySelector("#boardDefSub").textContent);
     const noHex = (h) => h.replace(/#[0-9a-fA-F]{6}\b/g, "#色"); // 主題色值兩版不同，只比項目與文字
     assert.equal(noHex(d.querySelector("#leg3d").innerHTML), noHex(cd.querySelector("#leg3d").innerHTML), "圖例");

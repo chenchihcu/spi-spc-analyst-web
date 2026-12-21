@@ -1,4 +1,4 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 相互關係」五頁。
+/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 關聯分析」五頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
@@ -18,7 +18,7 @@ import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMod
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
-import { Bars, Boxes, Legend, LineLimit, Scatter, niceTicks } from "./charts.tsx";
+import { Bars, Boxes, Legend, LineLimit, Scatter, niceTicks, tickPlan } from "./charts.tsx";
 import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
@@ -33,11 +33,11 @@ import { RecordsModal } from "./records.tsx";
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
 const LAYERS: readonly { key: Layer; label: string }[] = [
-  { key: "load", label: "載入" },
-  { key: "l1", label: "1 大方向" },
-  { key: "l2", label: "2 項目" },
-  { key: "l3", label: "3 細節" },
-  { key: "l4", label: "4 相互關係" },
+  { key: "load", label: "載入資料" },
+  { key: "l1", label: "1 總覽" },
+  { key: "l2", label: "2 單項分析" },
+  { key: "l3", label: "3 板與焊墊細節" },
+  { key: "l4", label: "4 關聯分析" },
   { key: "report", label: "比較與報告" },
 ];
 
@@ -1090,7 +1090,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) 
   const verdict = result.verdict;
   return (
     <section className="page l1" aria-labelledby="h-l1">
-      <h1 id="h-l1" className="sr">1 大方向</h1>
+      <h1 id="h-l1" className="sr">1 總覽</h1>
       <p className="headline" data-testid="headline">
         {result.headline}
       </p>
@@ -1135,7 +1135,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) 
           ))}
         </ul>
       </div>
-      <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 項目」。</p>
+      <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 單項分析」。</p>
     </section>
   );
 }
@@ -1523,7 +1523,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
 function PairBars(props: { title: string; labels: string[]; a: number[]; b: number[]; names: [string, string]; d: number }) {
   const W = 520, H = 220, L = 46, B = 54, T = 22;
   const max = Math.max(1e-9, ...props.a.filter(Number.isFinite), ...props.b.filter(Number.isFinite));
-  const n = props.labels.length, bw = (W - L - 8) / n;
+  const n = props.labels.length, bw = (W - L - 8) / n, { step, txt } = tickPlan(props.labels, bw, 10);
   const y = (v: number) => T + (H - T - B) * (1 - (Number.isFinite(v) ? v : 0) / max);
   return (
     <div className="card">
@@ -1549,9 +1549,11 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
               {/* 長條上直接標數值；0 的長條看不到，數值仍會寫出 */}
               <text x={x + w / 2} y={y(props.a[i]) - 3} className="vlab" textAnchor="middle">{fmt(props.a[i], props.d)}</text>
               <text x={x + w * 1.5} y={y(props.b[i]) - 3} className="vlab" textAnchor="middle">{fmt(props.b[i], props.d)}</text>
-              <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
-                {g.length > 10 ? g.slice(0, 9) + "…" : g}
-              </text>
+              {i % step === 0 && (
+                <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
+                  {txt[i]}
+                </text>
+              )}
             </g>
           );
         })}
@@ -1748,7 +1750,7 @@ function ItemPage(props: {
   return (
     <section className="page l2" aria-labelledby="h-l2">
       <h1 id="h-l2" className="sr">
-        2 項目
+        2 單項分析
       </h1>
       <div className="tabs" role="tablist" aria-label="量測項目">
         {props.metrics.map((m) => (
@@ -2348,7 +2350,7 @@ function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: string) => 
             <span className={"pill " + (n ? "ng" : "ok")}>{n ? `異常 ${n} 片板` : "全數受控"}</span> 維度 {t.p} 個，{t.m} 片板，UCL＝{fmt(t.uclPhase1, 3)}
           </p>
           <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} />
-          <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 細節」</Legend>
+          <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 板與焊墊細節」</Legend>
         </>
       )}
     </div>
@@ -2663,7 +2665,7 @@ function DetailPage(props: {
   return (
     <section className="page l3" aria-labelledby="h-l3">
       <h1 id="h-l3" className="sr">
-        3 細節
+        3 板與焊墊細節
       </h1>
       <div className="tabs" role="tablist" aria-label="量測項目">
         {props.metrics.map((m) => (
@@ -2743,7 +2745,7 @@ function DetailPage(props: {
 function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
   const { detail: d } = props;
   const { points, box, level } = d.map;
-  const title = d.board ? `板面位置圖（${d.board}）` : "板面位置圖（各板平均）";
+  const title = d.board ? `板面位置圖：${d.label}（${d.board}）` : `板面位置圖：${d.label}（各板平均）`;
   if (level === "none" || !points.length) {
     return (
       <div className="card">
@@ -2779,7 +2781,7 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "");
-          const tip = `${p.key}（${p.group}）：${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`;
+          const tip = `${p.key}（${p.group}）：${d.label} ${fmt(p.v, 1)} ${d.unit}，比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "，這片板在此判為不良" : `，${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}`;
           return p.round ? (
             <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} onClick={() => props.onSpot(p.key)}>
               <title>{tip}</title>
@@ -2791,9 +2793,13 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
           );
         })}
       </svg>
+      <p className="small" data-testid="bmap-how">
+        怎麼看：每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
+        紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
+      </p>
       <p className="legend">
-        <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（高）{" "}
-        <span className="sw badline" /> 有不良 · 單位 {d.unit}
+        <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}
+        <span className="sw badline" /> {d.board ? "此板判為不良" : "曾判為不良"} · {d.label}，單位 {d.unit}
       </p>
     </div>
   );
@@ -2905,7 +2911,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
   );
 }
 
-/* ── 第 4 層「相互關係」 ─────────────────────────────────────── */
+/* ── 第 4 層「關聯分析」 ─────────────────────────────────────── */
 
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
@@ -2915,7 +2921,7 @@ function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; se
   return (
     <section className="page l4" aria-labelledby="h-l4">
       <h1 id="h-l4" className="sr">
-        4 相互關係
+        4 關聯分析
       </h1>
       <div className="tabs" role="tablist" aria-label="量測項目">
         {props.metrics.map((m) => (
@@ -3005,7 +3011,7 @@ function CorrCard(props: { rel: RelationsView }) {
         <p className="mute">量測項目不足</p>
       ) : (
         <div className="scroll">
-          <table className="corr" aria-label="量測項目相關矩陣" data-testid="corr">
+          <table className="corr" aria-label="量測項目相關矩陣" data-testid="corr" data-nosort>
             <thead>
               <tr>
                 <th />
