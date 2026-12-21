@@ -28,6 +28,7 @@ import type { RunSource } from "./exports.tsx";
 import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
+import { RecordsModal } from "./records.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -171,6 +172,7 @@ export function App() {
   const [showUpload, setShowUpload] = useState(false);
   const [showSpec, setShowSpec] = useState(false);
   const [showStencil, setShowStencil] = useState(false);
+  const [showRecords, setShowRecords] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
   const [settingsTick, setSettingsTick] = useState(0);
@@ -289,6 +291,9 @@ export function App() {
         </nav>
         {ON_SITE && (
           <nav className="site" aria-label="網站">
+            <button type="button" className="btn ghost" onClick={() => setShowRecords(true)}>
+              記錄庫
+            </button>
             <button type="button" className="btn ghost" onClick={() => setShowSettings(true)}>
               設定
             </button>
@@ -454,6 +459,7 @@ export function App() {
           onSaved={() => setCloudGen((g) => g + 1)}
         />
       )}
+      {showRecords && <RecordsModal onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />}
       {showStencil && run && (
         <StencilModal
           run={run}

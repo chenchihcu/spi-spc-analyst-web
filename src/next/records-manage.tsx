@@ -143,7 +143,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
           </div>
           {places.length === 0 && part.trim() && (
             <p className="mute small">
-              尚未登錄此料號的有效受控座標檔？請由管理者在 <a href="/classic" target="_blank" rel="noopener">舊版畫面「記錄庫」</a> 登錄座標檔。
+              尚未登錄此料號的有效受控座標檔？請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔。
             </p>
           )}
           {missingRefs && (

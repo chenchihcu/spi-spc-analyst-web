@@ -1,0 +1,500 @@
+/* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。
+   讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
+import { useEffect, useMemo, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
+import type { AuditEntry, DbRecord } from "./engine.mjs";
+import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
+
+type Tab = "spi" | "place" | "layout" | "audit";
+const TABS: [Tab, string][] = [
+  ["spi", "量測紀錄"],
+  ["place", "座標檔"],
+  ["layout", "板面圖檔"],
+  ["audit", "稽核紀錄"],
+];
+const LIFE: Record<string, [string, string]> = {
+  active: ["有效", "ok"],
+  pending_review: ["待判定", "warn"],
+  superseded: ["已修正", "mute"],
+  archived: ["已封存", "mute"],
+  legacy: ["舊資料", "mute"],
+};
+const sideTxt = (s: string) => (s === "BOTH" ? "TOP＋BOT" : s || "—");
+const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12: false }) : "—");
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存" };
+
+export function RecordsModal(props: { onClose: () => void; onChanged?: () => void }) {
+  const db = recordsDb();
+  const [tab, setTab] = useState<Tab>("spi");
+  const [all, setAll] = useState<DbRecord[] | null>(null);
+  const [gen, setGen] = useState(0);
+  const [q, setQ] = useState("");
+  const [life, setLife] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [dialog, setDialog] = useState<null | { mode: "rename" | "new-batch" | "correct"; rec: DbRecord }>(null);
+
+  useEffect(() => {
+    let live = true;
+    setAll(null);
+    (async () => {
+      try {
+        await db.ready;
+        const l = await db.list();
+        if (live) setAll(l);
+      } catch (e) {
+        if (live) {
+          setAll([]);
+          setErr(errText(e));
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [gen]);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { spi: 0, place: 0, layout: 0 };
+    for (const r of all || []) c[r.kind] = (c[r.kind] || 0) + 1;
+    return c;
+  }, [all]);
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (all || []).filter((r) => r.kind === tab && (!life || (r.lifecycle || "legacy") === life) && (!s || [r.part, r.rev, r.side, r.lot, r.workOrder, r.name, r.user].some((v) => String(v || "").toLowerCase().includes(s))));
+  }, [all, tab, q, life]);
+
+  async function act(label: string, fn: () => Promise<unknown>) {
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      await fn();
+      setMsg(label);
+      setSel(new Set());
+      setGen((g) => g + 1);
+      if (props.onChanged) props.onChanged();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggle(id: string) {
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+
+  const canUse = db.mode === "cloud";
+  return (
+    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-records-modal">
+      <div className="modal wide">
+        <div className="modal-head">
+          <h2 id="h-records-modal">記錄庫</h2>
+          <button type="button" className="btn ghost" onClick={props.onClose} aria-label="關閉">關閉</button>
+        </div>
+        <div className="modal-body">
+          <div className="charts" role="tablist" aria-label="記錄類型">
+            {TABS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); }}>
+                {label}
+                {k !== "audit" && all ? ` ${counts[k] || 0}` : ""}
+              </button>
+            ))}
+          </div>
+          {all !== null && !canUse && <p className="err">記錄庫需要登入雲端資料庫。</p>}
+          {err && <p className="err" role="alert">{err}</p>}
+          {msg && !err && <p className="note" role="status" data-testid="rec-msg">{msg}</p>}
+          {tab === "audit" ? (
+            <AuditPane admin={db.isAdmin} />
+          ) : (
+            <>
+              <div className="cloud-bar">
+                <input type="search" placeholder="搜尋料號、版次、批號、工單、檔名、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋記錄庫" />
+                <select value={life} onChange={(e) => setLife(e.target.value)} aria-label="狀態">
+                  <option value="">全部狀態</option>
+                  {Object.entries(LIFE).map(([k, [t]]) => (
+                    <option key={k} value={k}>{t}</option>
+                  ))}
+                </select>
+                <button type="button" className="btn" onClick={() => setGen((g) => g + 1)} disabled={busy}>重新整理</button>
+              </div>
+              {tab === "place" && canUse && db.isAdmin && <PlaceRegister onSaved={(r) => act(`已存入座標檔 ${r.part} ${r.rev}（${sideTxt(r.side)}）`, async () => {})} />}
+              {tab === "layout" && canUse && <LayoutRegister onSaved={(n) => act(`已存入 ${n} 份板面圖檔`, async () => {})} />}
+              {all === null ? (
+                <p className="mute small">讀取中…</p>
+              ) : shown.length === 0 ? (
+                <p className="mute small">沒有符合的紀錄</p>
+              ) : (
+                <ul className="recs" aria-label="紀錄清單" data-testid="rec-list">
+                  {shown.map((r) => {
+                    const lf = LIFE[r.lifecycle || "legacy"] || LIFE.legacy;
+                    return (
+                      <li key={r.id}>
+                        <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} aria-label={"選取 " + (r.name || r.id)} />
+                        <div className="rec-main">
+                          <b>{[r.part, r.rev, r.kind === "spi" ? r.side : sideTxt(r.side)].filter(Boolean).join(" ") || r.name}</b> <span className={"pill " + lf[1]}>{lf[0]}</span>
+                          {r.isDefault && <span className="pill ok">預設</span>}
+                          {r.kind === "layout" && <span className="pill">{LAYOUT_LAYER_NAME[String(r.layer || "")] || "未知圖層"}</span>}
+                          <div className="mute small">
+                            {[r.lot && `批號 ${r.lot}`, r.workOrder && `工單 ${r.workOrder}`, r.measuredDate && `量測 ${r.measuredDate}`, r.kind === "place" && r.unit ? `單位 ${r.unit}` : "", r.kind === "place" && r.comps ? `${r.comps} 個元件` : "", r.name].filter(Boolean).join(" · ")}
+                          </div>
+                          <div className="mute small">{r.user} · {when(r.created)}{r.note ? ` · ${r.note}` : ""}</div>
+                        </div>
+                        <div className="charts">
+                          <button type="button" className="btn" disabled={busy} onClick={() => act(`已下載 ${r.name}`, async () => { if (!(await downloadRecord(r))) throw new Error("注意：檔案指紋與上傳時不同"); })}>下載</button>
+                          {db.isAdmin && <button type="button" className="btn ghost" disabled={busy} onClick={() => setDialog({ mode: "rename", rec: r })}>重新命名</button>}
+                          {r.kind === "place" && r.lifecycle !== "archived" && !r.isDefault && <button type="button" className="btn ghost" disabled={busy} onClick={() => act(`已設為預設座標檔`, () => db.setDefaultPlace(r.id))}>設為預設</button>}
+                          {r.kind === "place" && db.isAdmin && r.lifecycle !== "archived" && <button type="button" className="btn ghost" disabled={busy} onClick={() => window.confirm(`確定封存 ${r.part} ${r.rev} ${r.side}？歷史量測的對應證明與讀取不受影響，封存後不可再用於新的量測匯入。`) && act("座標檔已封存", () => db.manage(r.id, "archive_place"))}>封存</button>}
+                          {r.kind === "spi" && db.isAdmin && r.lifecycle === "pending_review" && (
+                            <>
+                              <button type="button" className="btn" disabled={busy} onClick={() => setDialog({ mode: "new-batch", rec: r })}>新一批</button>
+                              <button type="button" className="btn" disabled={busy} onClick={() => (correctionChoices(all || [], r).length ? setDialog({ mode: "correct", rec: r }) : setErr("沒有可修正的有效紀錄"))}>修正既有</button>
+                            </>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {sel.size > 0 && (
+                <div className="charts">
+                  <span className="mute small">已選 {sel.size} 筆</span>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={busy}
+                    onClick={() =>
+                      window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後無法復原（稽核紀錄會保留）。`) &&
+                      act(`已處理刪除 ${sel.size} 筆`, async () => {
+                        const res = await db.batchDelete([...sel]);
+                        const failed = (res && res.failed) || [];
+                        if (failed.length) throw new Error(`有 ${failed.length} 筆沒有刪除：${failed.map((x) => x.error).join("；")}`);
+                      })
+                    }
+                  >
+                    刪除選取
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {dialog && (
+            <RecDialog
+              mode={dialog.mode}
+              rec={dialog.rec}
+              choices={dialog.mode === "correct" ? correctionChoices(all || [], dialog.rec) : []}
+              onCancel={() => setDialog(null)}
+              onDone={(label, fn) => {
+                setDialog(null);
+                act(label, fn);
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 重新命名、標記新批次（可附說明，併入備註）、以此修正取代既有有效紀錄；與現行版相同的呼叫 */
+function RecDialog(props: { mode: "rename" | "new-batch" | "correct"; rec: DbRecord; choices: DbRecord[]; onCancel: () => void; onDone: (label: string, fn: () => Promise<unknown>) => void }) {
+  const db = recordsDb();
+  const r = props.rec;
+  const [text, setText] = useState(props.mode === "rename" ? r.name : "");
+  const [pick, setPick] = useState("");
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (props.mode === "rename") props.onDone("已重新命名", () => db.updateMeta(r.id, { name: text }));
+    else if (props.mode === "new-batch")
+      props.onDone("已標記為新批次", async () => {
+        await db.manage(r.id, "new_batch", "");
+        const reason = text.trim();
+        if (reason) await db.updateMeta(r.id, { note: [r.note, `新批次說明：${reason}`].filter(Boolean).join("｜") }).catch(() => {});
+      });
+    else if (pick) props.onDone("已修正並取代舊檔", () => db.manage(r.id, "correct", pick));
+  }
+  const title = props.mode === "rename" ? "重新命名" : props.mode === "new-batch" ? "標記為新批次" : "以此修正取代舊檔";
+  return (
+    <form className="ask" onSubmit={submit} aria-label={title} data-testid="rec-dialog">
+      <p>
+        <b>{title}</b>：{r.part} {r.rev} · {sideTxt(r.side)}（{r.lot || r.name}）
+      </p>
+      {props.mode === "rename" && (
+        <label className="field">
+          <span>顯示檔名</span>
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={160} />
+        </label>
+      )}
+      {props.mode === "new-batch" && (
+        <label className="field">
+          <span>新批次說明（選填，會併入備註）</span>
+          <input value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+      )}
+      {props.mode === "correct" && (
+        <fieldset>
+          <legend>要取代的既有有效紀錄</legend>
+          {props.choices.map((c) => (
+            <label key={c.id} className="row">
+              <input type="radio" name="rec-correct" value={c.id} checked={pick === c.id} onChange={() => setPick(c.id)} /> {c.lot || c.name} · {c.user} · {when(c.created)}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div className="charts">
+        <button type="submit" className="btn primary" disabled={props.mode === "correct" ? !pick : props.mode === "rename" ? !text.trim() : false}>
+          {props.mode === "rename" ? "儲存" : props.mode === "new-batch" ? "確定標記為新批次" : "確認取代並修正"}
+        </button>
+        <button type="button" className="btn" onClick={props.onCancel}>取消</button>
+      </div>
+    </form>
+  );
+}
+
+/** 登錄受控座標檔（管理者）：CSV、正式料號、版次、面別、單位；檢查與現行版相同（saveControlledPlacement） */
+function PlaceRegister(props: { onSaved: (r: DbRecord) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [part, setPart] = useState("");
+  const [rev, setRev] = useState("");
+  const [side, setSide] = useState("");
+  const [unit, setUnit] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!file) return setErr("請先選取座標檔案");
+    if (!part.trim() || !rev.trim() || !side || !unit) return setErr("請填寫正式料號、版次，並選擇面別與單位");
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await savePlacement(file, part.trim(), rev.trim(), side, unit);
+      setFile(null);
+      props.onSaved(r);
+    } catch (x) {
+      setErr(errText(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="drop dim">
+      <summary><b>＋ 登錄座標檔</b> <span className="mute small">（管理者；受控 CSV）</span></summary>
+      <form className="form" onSubmit={submit} aria-label="登錄座標檔">
+        <label className="btn">
+          {file ? file.name : "選擇座標檔 CSV"}
+          <input type="file" accept=".csv" className="sr" onChange={(e: ChangeEvent<HTMLInputElement>) => setFile((e.target.files && e.target.files[0]) || null)} aria-label="選擇座標檔 CSV" />
+        </label>
+        <label className="field"><span>產品料號＊</span><input value={part} onChange={(e) => setPart(e.target.value)} /></label>
+        <label className="field"><span>版次＊</span><input value={rev} onChange={(e) => setRev(e.target.value)} /></label>
+        <label className="field">
+          <span>面別＊</span>
+          <select value={side} onChange={(e) => setSide(e.target.value)}>
+            <option value="">請選擇</option>
+            <option value="TOP">TOP</option>
+            <option value="BOT">BOT</option>
+            <option value="BOTH">TOP＋BOT</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>座標單位＊</span>
+          <select value={unit} onChange={(e) => setUnit(e.target.value)}>
+            <option value="">請選擇</option>
+            <option value="mm">mm</option>
+            <option value="mil">mil</option>
+            <option value="inch">inch</option>
+          </select>
+        </label>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? "存入中…" : "存入資料庫"}</button>
+        {err && <p className="err">{err}</p>}
+      </form>
+    </details>
+  );
+}
+
+interface LayItem { file: { name: string }; bytes: Uint8Array; parsed?: { padCount: number; draws: unknown[] }; layer: string; error?: string; info?: string }
+
+/** 登錄板面圖檔（Gerber 錫膏層、銅箔層、板框）：可一次多檔，各檔圖層自動預選；檢查與現行版批次存入相同 */
+function LayoutRegister(props: { onSaved: (n: number) => void }) {
+  const [items, setItems] = useState<LayItem[]>([]);
+  const [part, setPart] = useState("");
+  const [rev, setRev] = useState("");
+  const [side, setSide] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function onFiles(e: ChangeEvent<HTMLInputElement>) {
+    const fs = Array.from(e.target.files || []);
+    e.target.value = "";
+    const out: LayItem[] = [];
+    for (const f of fs) {
+      const u8 = new Uint8Array(await f.arrayBuffer());
+      const p = parseGerberFile(f.name, u8);
+      if (p.error) out.push({ file: f, bytes: u8, layer: "", error: p.error });
+      else {
+        out.push({ file: f, bytes: u8, parsed: p.parsed, layer: p.layer || "", info: p.info });
+        if (p.side && !side) setSide(p.side);
+      }
+    }
+    setItems(out);
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!part.trim() || !rev.trim() || !side) return setErr("請填寫料號、版次與面別");
+    if (!items.length) return setErr("請先選取 Gerber 檔");
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await saveLayouts(part.trim(), rev.trim(), side, items);
+      if (res.errs.length) setErr(`部分上傳失敗（成功 ${res.saved.length}）：${res.errs.join("；")}`);
+      else setItems([]);
+      if (res.saved.length) props.onSaved(res.saved.length);
+    } catch (x) {
+      setErr(errText(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="drop dim">
+      <summary><b>＋ 登錄板面圖檔</b> <span className="mute small">（Gerber 錫膏層、銅箔層、板框）</span></summary>
+      <form className="form" onSubmit={submit} aria-label="登錄板面圖檔">
+        <label className="btn">
+          選擇 Gerber 檔（可多選）
+          <input type="file" multiple accept=".gtp,.gbp,.gtl,.gbl,.gko,.gm1,.gml,.gbr,.ger,.art,.pho,.txt" className="sr" onChange={onFiles} aria-label="選擇 Gerber 檔" />
+        </label>
+        {items.map((it, i) => (
+          <div key={i} className="row">
+            <span className="mono small">{it.file.name}</span>
+            {it.error ? (
+              <span className="err small">{it.error}</span>
+            ) : (
+              <>
+                <select value={it.layer} onChange={(e) => setItems((old) => old.map((x, j) => (j === i ? { ...x, layer: e.target.value } : x)))} aria-label={it.file.name + " 圖層"}>
+                  <option value="">選擇圖層</option>
+                  {Object.entries(LAYOUT_LAYER_NAME).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+                <span className="mute small">{it.info}</span>
+              </>
+            )}
+          </div>
+        ))}
+        <label className="field"><span>產品料號＊</span><input value={part} onChange={(e) => setPart(e.target.value)} /></label>
+        <label className="field"><span>版次＊</span><input value={rev} onChange={(e) => setRev(e.target.value)} /></label>
+        <label className="field">
+          <span>面別＊</span>
+          <select value={side} onChange={(e) => setSide(e.target.value)}>
+            <option value="">請選擇</option>
+            <option value="TOP">TOP</option>
+            <option value="BOT">BOT</option>
+          </select>
+        </label>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? "存入中…" : "存入資料庫"}</button>
+        {err && <p className="err">{err}</p>}
+      </form>
+    </details>
+  );
+}
+
+/** 稽核紀錄：新到舊，可載入更多；管理者可刪除單筆稽核（伺服器另記一筆「刪除稽核」） */
+function AuditPane(props: { admin: boolean }) {
+  const db = recordsDb();
+  const [rows, setRows] = useState<AuditEntry[] | null>(null);
+  const [next, setNext] = useState<number | null>(null);
+  const [err, setErr] = useState("");
+  const [gen, setGen] = useState(0);
+  async function load(before?: number | null) {
+    try {
+      await db.ready;
+      const b = await db.audit(before);
+      const nx = b.hasMore && b.next != null ? b.next : null;
+      setRows((old) => (before != null && old ? old.concat(b.filter((e) => e.seq == null || !old.some((o) => o.seq === e.seq))) : [...b]));
+      setNext(nx);
+    } catch (e) {
+      setErr(errText(e));
+      setRows((o) => o || []);
+    }
+  }
+  useEffect(() => {
+    setRows(null);
+    load();
+  }, [gen]);
+  return (
+    <div data-testid="audit">
+      {err && <p className="err">{err}</p>}
+      {rows === null ? (
+        <p className="mute small">讀取中…</p>
+      ) : rows.length === 0 ? (
+        <p className="mute small">沒有稽核紀錄</p>
+      ) : (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>時間</th>
+                <th>動作</th>
+                <th>類型</th>
+                <th>批號</th>
+                <th>產品料號</th>
+                <th>原始檔</th>
+                <th>執行者</th>
+                <th>檔案指紋</th>
+                {props.admin && <th>操作</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e, i) => (
+                <tr key={e.seq ?? "i" + i}>
+                  <td>{when(e.at)}</td>
+                  <td>{ACT[e.action] || e.action}</td>
+                  <td>{e.kind === "place" ? "座標檔" : e.kind === "spec" ? "料號規格" : e.kind === "layout" ? "板面圖檔" : "量測紀錄"}</td>
+                  <td>{e.lot || "—"}</td>
+                  <td>{e.part || ""}</td>
+                  <td>{e.name || ""}</td>
+                  <td>{e.by || "—"}</td>
+                  <td className="mono">{e.sha256 ? String(e.sha256).slice(0, 10) + "…" : "舊紀錄未記錄"}</td>
+                  {props.admin && (
+                    <td>
+                      {e.seq != null && e.action !== "audit_delete" && (
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          onClick={async () => {
+                            if (!window.confirm("確定刪除這筆稽核紀錄？伺服器會另記一筆「刪除稽核」。")) return;
+                            try {
+                              await db.auditDel(e.seq as number);
+                              setGen((g) => g + 1);
+                            } catch (x) {
+                              setErr(errText(x));
+                            }
+                          }}
+                        >
+                          刪除
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {next != null && (
+        <button type="button" className="btn" onClick={() => load(next)}>
+          載入更多
+        </button>
+      )}
+    </div>
+  );
+}

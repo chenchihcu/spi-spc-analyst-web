@@ -30,6 +30,32 @@ export interface LegacyRecord { id: string; kind: string; name: string; part: st
 /** 這台瀏覽器的舊資料（只讀）；沒有資料庫時回空陣列 */
 export function legacyRecords(): Promise<LegacyRecord[]>;
 export function legacyFile(rec: LegacyRecord): Promise<Uint8Array>;
+
+/** 記錄庫的一筆紀錄（現行版 recordView 的欄位） */
+export interface DbRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; user: string; created: number; lifecycle: string; isDefault?: boolean; placeId?: string; layer?: string; unit?: string; comps?: number; note?: string; sha256?: string; bytes?: number; [k: string]: unknown }
+export interface AuditEntry { seq?: number; at: number; action: string; by?: string; kind?: string; part?: string; lot?: string; name?: string; sha256?: string; [k: string]: unknown }
+export interface RecDb {
+  mode: string;
+  me: string;
+  isAdmin: boolean;
+  ready: Promise<void> | null;
+  list(): Promise<DbRecord[]>;
+  del(id: string): Promise<unknown>;
+  batchDelete(ids: string[]): Promise<{ deleted?: string[]; failed?: { id: string; error: string }[]; [k: string]: unknown }>;
+  updateMeta(id: string, patch: Record<string, unknown>): Promise<unknown>;
+  manage(id: string, action: string, targetId?: string | null, details?: Record<string, unknown>): Promise<unknown>;
+  setDefaultPlace(id: string): Promise<unknown>;
+  audit(before?: number | null): Promise<AuditEntry[] & { hasMore?: boolean; next?: number | null }>;
+  auditDel(seq: number): Promise<unknown>;
+}
+export function recordsDb(): RecDb;
+export function downloadRecord(rec: DbRecord): Promise<boolean>;
+export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string }
+export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
+export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;
+export function savePlacement(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }, part: string, rev: string, side: string, unit: string): Promise<DbRecord>;
+export function correctionChoices(all: DbRecord[], rec: DbRecord): DbRecord[];
+export const LAYOUT_LAYER_NAME: Record<string, string>;
 export interface ApertureRow {
   g: string;
   noGeo: boolean;

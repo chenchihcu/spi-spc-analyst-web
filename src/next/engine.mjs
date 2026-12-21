@@ -4,7 +4,7 @@
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
-import { buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
+import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
 import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -12,7 +12,8 @@ import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-dat
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg } from "../ui/ai.mjs";
-import { LocalRec, recCheck as checkMeta, sha256Hex } from "../ui/records-db.mjs";
+import { LocalRec, RecDB, correctionChoices, layoutQueueError, recCheck as checkMeta, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
+import { saveControlledPlacement } from "../ui/data-import.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
 import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
@@ -227,6 +228,64 @@ export function withoutGeometry(run) {
   delete cfg.geometryPads;
   return { ...run, cfg };
 }
+
+/* ---------- 記錄庫（與現行版「記錄庫」同一個 RecDB：列出、下載、改名、刪除、判定、封存、預設座標檔、登錄、稽核） ---------- */
+
+let RECDB_READY = null;
+/** 記錄庫連線：第一次呼叫時讀登入身分（/__me，與現行版相同），登入時改用雲端資料庫 */
+export function recordsDb() {
+  if (!RECDB_READY) {
+    RECDB_READY = RecDB.ready = fetch("/__me", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && j.user) {
+          RecDB.mode = "cloud";
+          RecDB.me = j.user;
+        }
+      })
+      .catch(() => {});
+  }
+  return RecDB;
+}
+
+/** 取回原始檔（核對指紋）並下載；回傳指紋是否相符 */
+export async function downloadRecord(rec) {
+  const g = await recordsDb().get(rec);
+  await saveBytes(rec.name, g.bytes);
+  return g.ok;
+}
+
+/** 解析一個 Gerber 檔（與現行版登錄板面圖檔相同）：預選圖層、面別與說明文字 */
+export function parseGerberFile(name, u8) {
+  if (u8.length > GERBER.GERBER_LIMITS.maxRawBytes) return { error: `檔案超過 ${GERBER.GERBER_LIMITS.maxRawBytes / 1048576} MB 上限` };
+  const p = GERBER.parseGerber(u8, { keepDraws: true });
+  if (p.error) return { error: p.error };
+  return { parsed: p, layer: p.layerGuess || GERBER.gerberLayerFromName(name) || "", side: p.sideGuess || "", info: upLayInfoText(p) };
+}
+
+/** 存入板面圖檔（items：{ file:{name}, bytes, parsed, layer }），檢查與現行版批次存入相同；回傳成功的紀錄與失敗訊息 */
+export async function saveLayouts(part, rev, side, items) {
+  const ready = items.filter((x) => !x.error && x.parsed && x.layer);
+  const e = layoutQueueError(ready);
+  if (e) throw new Error(e);
+  const saved = [], errs = [];
+  for (const it of ready) {
+    try {
+      saved.push(await recordsDb().create({ kind: "layout", part, rev, side, layer: it.layer, name: safeId(it.file.name) || "板面圖檔.gbr" }, it.bytes));
+    } catch (er) {
+      errs.push(`${it.file.name}: ${er instanceof Error ? er.message : String(er)}`);
+    }
+  }
+  return { saved, errs };
+}
+
+/** 登錄受控座標檔（與現行版同一個 saveControlledPlacement：只收 CSV、管理者、尺寸檢查） */
+export async function savePlacement(file, part, rev, side, unit) {
+  await recordsDb().ready;
+  return (await saveControlledPlacement(file, part, rev, side, unit)).rec;
+}
+
+export { correctionChoices, LAYOUT_LAYER_NAME };
 
 /* ---------- 這台瀏覽器的舊資料（IndexedDB「spi-records」，v10.3.0 前本機存的紀錄；與現行版 LocalRec 同一份，只讀） ---------- */
 
