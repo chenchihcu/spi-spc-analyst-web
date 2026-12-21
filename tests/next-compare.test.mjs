@@ -110,8 +110,8 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     assert.match(d.querySelector(".readout").textContent, /25 片板/);
     assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/, "範例回合已移除，只剩 1 個回合");
     await pick("第二批.csv");
-    const runsBox = await until(() => d.querySelector("[data-testid=runs]"), "回合清單");
-    assert.match(runsBox.textContent, /已載入 2 個回合/);
+    // 回合清單在第一個檔案時就已出現，要等第二個檔案讀完、清單變成 2 個
+    const runsBox = await until(() => { const r = d.querySelector("[data-testid=runs]"); return r && /已載入 2 個回合/.test(r.textContent) && r; }, "第二個回合");
     assert.deepEqual([...runsBox.querySelectorAll("li .link")].map((b) => b.textContent), ["第一批", "第二批"]);
     btn(runsBox, "移除").click();
     await until(() => /已載入 1 個回合/.test(d.querySelector("[data-testid=runs]").textContent), "移除後剩 1 個");
