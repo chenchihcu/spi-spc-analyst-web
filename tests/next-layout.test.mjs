@@ -100,6 +100,8 @@ test("detail：第 3 層的逐板統計、位置圖、單一焊墊與原始資�
       assert.equal(d.map.level, "pad");
       assert.equal(d.map.points.length, new Set(A.rows.map((r) => r.pad)).size, tag + " 每個焊墊一個點");
       assert.deepEqual(new Set(d.map.points.filter((p) => p.bad).map((p) => p.key)), new Set(A.defRows.map((r) => r.pad)), tag + " 不良外框＝defRows");
+      for (const p of d.map.points) assert.equal(p.badBoards, new Set(A.defRows.filter((r) => r.pad === p.key).map((r) => r.board)).size, tag + " 不良片數＝defRows 的板數");
+      assert.equal(d.map.nBoards, A.boards.length, tag + " 各板平均時的總板數");
       const p0 = d.map.points[0];
       const vals = A.rows.filter((r) => r.pad === p0.key).map((r) => r[metric]);
       assert.ok(Math.abs(p0.v - vals.reduce((s, v) => s + v, 0) / vals.length) < 1e-9, tag + " 全部板＝各板平均");
@@ -147,7 +149,7 @@ test("relations：第 4 層的相關矩陣、變異分解、分層比較、多�
   }
 });
 
-test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 細節 → 4 相互關係，範圍、項目、管制圖、板、焊墊切換後數字跟著變", async () => {
+test("預覽頁：載入 → 填製程資料 → 1 總覽 → 2 單項分析 → 3 板與焊墊細節 → 4 關聯分析，範圍、項目、管制圖、板、焊墊切換後數字跟著變", async () => {
   const html = await renderNextHtml({ minify: false });
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
   const { document, window } = dom.window;
@@ -155,8 +157,8 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
     const btn = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
     await until(() => btn("載入範例資料"), "載入頁");
     const steps = [...document.querySelectorAll(".order .step")].map((b) => b.textContent.trim());
-    assert.deepEqual(steps, ["載入", "1 大方向", "2 項目", "3 細節", "4 相互關係", "比較與報告"]);
-    assert.ok(btn("1 大方向").disabled, "還沒載入時不能進第 1 層");
+    assert.deepEqual(steps, ["載入資料", "1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]);
+    assert.ok(btn("1 總覽").disabled, "還沒載入時不能進第 1 層");
 
     const { APP_VERSION } = await import("../lib/version.mjs");
     assert.equal(document.querySelector("#appVer").textContent, APP_VERSION, "新版面顯示版本號");
@@ -240,7 +242,7 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
     assert.match(document.querySelector("[data-testid=raw-count]").textContent, /^25 筆$/, "原始資料改成該焊墊在各板");
 
     // 第 4 層：同一個範圍與量測項目
-    btn("4 相互關係").click();
+    btn("4 關聯分析").click();
     await until(() => document.querySelector("#h-l4"), "第 4 層");
     assert.equal(document.querySelector(".l4 .tab.on").textContent, "X 偏移");
     const Ar = core.analyze({ ...st, metric: "offx" });
@@ -250,7 +252,7 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
     assert.equal(document.querySelectorAll("[data-testid=checks] li").length, Ar.xv.rows.length, "交叉驗證＝analyze().xv");
     const vc = ext.calcVarianceComponents(Ar.rows, "offx");
     if (!vc.insufficient) assert.equal(document.querySelectorAll("[data-testid=variance] li").length, vc.layers.length);
-    btn("1 大方向").click();
+    btn("1 總覽").click();
     const narrowed = await until(() => { const h = document.querySelector("[data-testid=headline]"); return h && h.textContent !== full ? h.textContent : null; }, "範圍縮小後主數字改變");
     assert.match(document.querySelector(".scope .now").textContent, /目前範圍：(?!全部元件群組)/);
     assert.notEqual(narrowed, full);

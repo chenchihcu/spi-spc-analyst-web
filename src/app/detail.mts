@@ -24,6 +24,8 @@ export interface MapPoint {
   /** 上色用：(v − 目標) ÷ (0.6 × 規格半寬)，夾在 −1 到 1 */
   t: number;
   bad: boolean;
+  /** 有幾片板在這個位置判為不良（選了板時為 0 或 1） */
+  badBoards: number;
 }
 export interface BoardRow { board: string; n: number; mean: number; sd: number; defects: number; p: number }
 export interface PadValue { key: string; label: string; unit: string; v: number; spec: Spec | null; out: boolean }
@@ -47,7 +49,7 @@ export interface DetailView {
   unit: string;
   board: string | null;
   boards: BoardRow[];
-  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; tgt: number; span: number };
+  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; tgt: number; span: number; nBoards: number };
   pad: PadDetail | null;
   rawCols: { key: string; label: string; unit: string }[];
   raw: RawRow[];
@@ -87,7 +89,15 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     : 3 * A.overallSd;
   // 不良外框：與現行版相同，取 analyze() 的不良列（選了板時只看該板）
   const badKeys = new Set<string>();
-  for (const d of A.defRows) if (!boardOk || d.board === boardOk) badKeys.add(keyOf(d));
+  const badBoards = new Map<string, Set<string>>();
+  for (const d of A.defRows) {
+    if (boardOk && d.board !== boardOk) continue;
+    const k = keyOf(d);
+    badKeys.add(k);
+    let s = badBoards.get(k);
+    if (!s) badBoards.set(k, (s = new Set()));
+    s.add(d.board);
+  }
   const by = new Map<string, { r: Row; v: number[] }>();
   for (const r of mapRows) {
     if (boardOk && r.board !== boardOk) continue;
@@ -103,7 +113,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const v = avg(e.v.filter(Number.isFinite));
     const t = Math.max(-1, Math.min(1, (v - tgt) / ((span || 1) * 0.6)));
-    points.push({ key: k, x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k) });
+    points.push({ key: k, x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k), badBoards: badBoards.get(k)?.size ?? 0 });
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
   }
 
@@ -160,7 +170,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     unit: metricUnit(m, st),
     board: boardOk,
     boards,
-    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], tgt, span },
+    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], tgt, span, nBoards: boardOk ? 1 : A.boards.length },
     pad: padView,
     rawCols: metrics.map((k) => ({ key: k, label: METRICS[k] ? (METRICS[k] as { label: string }).label : k, unit: metricUnit(k, st) })),
     raw,
