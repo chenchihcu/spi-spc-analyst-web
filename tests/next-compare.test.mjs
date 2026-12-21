@@ -89,6 +89,14 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     assert.ok(btn(d, "列印或存成 PDF"));
     assert.ok(selB);
 
+    // 現行版：只改 B 套用的規格，摘要與列不得再顯示整體方向。
+    hook.S.runs[1].cfg.specs.volume = { lsl: 90, usl: 110, tgt: 100 };
+    hook.renderCompare();
+    assert.match(cd.querySelector("#cmpTitle").textContent, /不可直接比較/);
+    assert.match(cd.querySelector("#cmpIss").textContent, /A 套用規格.*B 套用規格/s);
+    assert.match(cd.querySelector("#cmpIss").textContent, /90–110/);
+    assert.doesNotMatch(cd.querySelector("#cmpTbl tbody tr").textContent, /p [<=]/);
+
     // 本機檔案：加成新回合（範例回合移除），兩個檔案後可比較、可移除
     const csv = fs.readFileSync(new URL("./fixtures/stable-25.csv", import.meta.url), "utf8").replace("高度,", "高度 µm,");
     const pick = async (name) => {

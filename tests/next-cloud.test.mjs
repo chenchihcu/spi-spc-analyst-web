@@ -38,10 +38,10 @@ function wideCsv() {
 }
 const PLACE = "RefDes,X,Y,PartType,Layer\nC1,10,20,C0402,TOP\nC2,14,20,C0402,TOP\nU1,30,25,QFN16,TOP\n";
 
-function specBody(part) {
+function specBody(part, volume = { lsl: 85, usl: 115, tgt: 100 }) {
   const specs = {};
   for (const k of core.PART_SPEC_METRICS) specs[k] = { ...core.DEF_SPECS[k] };
-  specs.volume = { lsl: 85, usl: 115, tgt: 100 }; // 與示範規格不同，套錯規格時 Cpk 會不同
+  specs.volume = volume; // 與示範規格不同，套錯規格時 Cpk 會不同
   const enc = core.partSpecEncode(core.stateToPartSpec(part, { specs, groups: {} }, 120, "測試規格"));
   assert.ok(!enc.error, enc.error);
   return Buffer.from(enc.bytes);
@@ -282,6 +282,59 @@ test("雲端紀錄回合的匯出與分享：匯出前確認紀錄狀態（非�
     assert.equal((await h.fetch("/api/share?id=" + id)).status, 404, "撤銷後連結失效");
   } finally {
     dom.window.close();
+    h.close();
+  }
+});
+
+test("雲端載入兩回合：回合比較與 Markdown 均顯示實際 A/B 規格、不判改善", async () => {
+  const h = await createCloudHarness();
+  let dom;
+  try {
+    const raw = wideCsv();
+    for (const [part, lsl, usl] of [["PAIR-A", 90, 110], ["PAIR-B", 70, 130]]) {
+      const place = await h.upload({ kind: "place", part, rev: "V1", side: "TOP", unit: "mm", name: "pl.csv" }, PLACE);
+      await h.upload({ kind: "spec", part, name: "limits.json", makeDefault: true }, specBody(part, { lsl, usl, tgt: 100 }));
+      await h.upload({ kind: "spi", part, rev: "V1", side: "TOP", placeId: place.id, workOrder: "WO-9", lot: "L-7",
+        measuredDate: "2026-12-01", name: part + "_TOP.csv", vendor: "lirong", stencil: 120 }, raw);
+    }
+    dom = await nextPage(h);
+    const w = dom.window, d = w.document;
+    const downloads = [];
+    w.Blob = Blob;
+    w.TextEncoder = TextEncoder;
+    w.URL.createObjectURL = (blob) => { downloads.push(blob); return "blob:compare"; };
+    w.URL.revokeObjectURL = () => {};
+    w.HTMLAnchorElement.prototype.click = () => {};
+    const q = (id) => d.querySelector(`[data-testid="${id}"]`);
+    const open = async (part) => {
+      const row = await until(() => [...d.querySelectorAll(".recs li")].find(li => li.textContent.includes(part)), part);
+      row.querySelector('[data-testid="cloud-open"]').click();
+      await until(() => d.querySelector(".readout")?.textContent.includes(`料號 ${part}`), `${part} 套用規格`);
+    };
+    await open("PAIR-A");
+    await open("PAIR-B");
+    setVal(w, fieldOf(d, "量測時間"), "08:30");
+    setVal(w, fieldOf(d, "數量（片）"), "8");
+    await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
+    btn(d, "③ 開始分析").click();
+    await until(() => q("headline"), "分析畫面");
+    btn(d, "比較與報告").click();
+    const verdict = await until(() => q("cmp-verdict"), "回合比較");
+    assert.match(verdict.querySelector("h2").textContent, /不可直接比較/);
+    const specs = d.querySelector('[aria-label="各回合套用規格"]');
+    assert.match(specs.children[0].textContent, /PAIR-A.*90–110/);
+    assert.match(specs.children[1].textContent, /PAIR-B.*70–130/);
+    assert.doesNotMatch(q("cmp-table").textContent, /[▲▼]|p [<=]/);
+    assert.equal(q("cmp-issues"), null, "不得把不同基準的問題數標記為增加或減少");
+
+    [...d.querySelectorAll('[role="tab"]')].find(b => b.textContent === "匯出與分享").click();
+    (await until(() => q("exp-cmp-md") && !q("exp-cmp-md").disabled && q("exp-cmp-md"), "比較報告按鈕")).click();
+    const report = await (await until(() => downloads[0], "比較報告下載")).text();
+    assert.match(report, /不可直接比較/);
+    assert.match(report, /A 套用規格[\s\S]*90–110[\s\S]*B 套用規格[\s\S]*70–130/);
+    assert.doesNotMatch(report, /（p /);
+  } finally {
+    dom?.window.close();
     h.close();
   }
 });

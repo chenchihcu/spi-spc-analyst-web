@@ -22,20 +22,21 @@ function renderCompare(){if(S.runs.length<2){$("#cmpTbl").innerHTML="";$("#cmpLe
   const FA=runIssues(ra,sa),FB=runIssues(rb,sb);
   CMP={ra,rb,R,FA,FB};
   legacyHpctNote($("#cmpLegacy"),[ra,rb],true);probeLegacyHpct();
-  const lv={改善:"ok",惡化:"ng",有好有壞:"warn",無顯著差異:"warn"}[all.verdict];
+  const lv={改善:"ok",惡化:"ng",有好有壞:"warn",無顯著差異:"warn"}[all.verdict] || "warn";
   $("#cmpVerdict").className="verdict "+lv;
   $("#cmpTitle").textContent=`${rb.name} 相對 ${ra.name}：${all.verdict}`;
-  $("#cmpText").textContent=`改善的群組 ${gs.filter(x=>x.verdict==="改善").length} 個、惡化 ${gs.filter(x=>x.verdict==="惡化").length} 個、有好有壞 ${gs.filter(x=>x.verdict==="有好有壞").length} 個。整體不良率 ${fmtPpm(all.a.rate*1e6)} → ${fmtPpm(all.b.rate*1e6)} PPM（p ${all.pD<.001?"< 0.001":"= "+f(all.pD,3)}）；偵測到的問題 ${FA.length} → ${FB.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length} → ${FB.filter(x=>x.lv==="ng").length}）。`;
+  $("#cmpText").textContent=all.comparable?`改善的群組 ${gs.filter(x=>x.verdict==="改善").length} 個、惡化 ${gs.filter(x=>x.verdict==="惡化").length} 個、有好有壞 ${gs.filter(x=>x.verdict==="有好有壞").length} 個。整體不良率 ${fmtPpm(all.a.rate*1e6)} → ${fmtPpm(all.b.rate*1e6)} PPM（p ${all.pD<.001?"< 0.001":"= "+f(all.pD,3)}）；偵測到的問題 ${FA.length} → ${FB.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length} → ${FB.filter(x=>x.lv==="ng").length}）。`
+    :`兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。不良 PPM：A ${fmtPpm(all.a.rate*1e6)}、B ${fmtPpm(all.b.rate*1e6)}，只列各回合結果，不判整體改善或惡化。`;
   const ar=(a,b)=>isFinite(a)||isFinite(b)?`${f(a,2)} → ${f(b,2)}`:"—",pv=p=>p==null||!isFinite(p)?"":` <span class="note">p ${p<.001?"< 0.001":"= "+f(p,3)}</span>`;
   const arrow=(d,good)=>Math.abs(d)<1e-9?"":good?`<span style="color:var(--ok)">▲</span>`:`<span style="color:var(--ng)">▼</span>`;
-  const tgt=specTgtFallback(S.specs.volume,100);
-  $("#cmpTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">面積比</th><th class="num">轉移效率 %</th><th class="num">錫量 CV %</th><th class="num">${METRICS[S.cmpM].short} Ppk</th><th class="num">不良 PPM（全部判定項目）</th><th>判定</th></tr></thead><tbody>`+R.map(x=>{const pill={改善:"ok",惡化:"ng",有好有壞:"warn",無顯著差異:"na"}[x.verdict];
-    const gLabel = x.g === "整體" && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g;
+  const tgt=specTgtFallback(sa.specs.volume,100);
+  $("#cmpTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">面積比</th><th class="num">轉移效率 %</th><th class="num">錫量 CV %</th><th class="num">${METRICS[S.cmpM].short} Ppk</th><th class="num">不良 PPM（全部判定項目）</th><th>判定</th></tr></thead><tbody>`+R.map(x=>{const pill={改善:"ok",惡化:"ng",有好有壞:"warn",無顯著差異:"na"}[x.verdict] || "warn";
+    const gLabel = x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g;
     return`<tr${x.g==="整體"?' style="font-weight:700"':""}><td>${gLabel}</td><td class="num mono">${ar(x.a.ar,x.b.ar)}</td>
     <td class="num mono">${f(x.a.te,1)} → ${f(x.b.te,1)} ${x.sigTE?arrow(1,Math.abs(x.b.te-tgt)<Math.abs(x.a.te-tgt)):""}${pv(x.tTE&&x.tTE.p)}</td>
     <td class="num mono">${f(x.a.cv,1)} → ${f(x.b.cv,1)}</td>
     <td class="num mono">${f(x.a.ppk)} → ${f(x.b.ppk)} ${x.sigC?arrow(1,x.dC>0):""}</td>
-    <td class="num mono">${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)} ${x.pD<.05&&x.a.d+x.b.d>=5?arrow(1,x.b.rate<x.a.rate):""}${pv(x.pD)}</td>
+    <td class="num mono">${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)} ${x.pD!=null&&x.pD<.05&&x.a.d+x.b.d>=5?arrow(1,x.b.rate<x.a.rate):""}${pv(x.pD)}</td>
     <td><span class="pill ${pill}">${x.verdict}</span>${x.better.length||x.worse.length?`<div class="note">${x.better.length?"改善："+x.better.join("、"):""}${x.better.length&&x.worse.length?"；":""}${x.worse.length?"惡化："+x.worse.join("、"):""}</div>`:""}</td></tr>`}).join("")+"</tbody>";
   const cA=css("--muted"),cB=css("--accent");
   $("#cmpLeg1").innerHTML=$("#cmpLeg2").innerHTML=`<span><i class="sq" style="background:${cA}"></i>A：${esc(ra.name)}</span><span><i class="sq" style="background:${cB}"></i>B：${esc(rb.name)}</span>`;
@@ -43,6 +44,12 @@ function renderCompare(){if(S.runs.length<2){$("#cmpTbl").innerHTML="";$("#cmpLe
     options:baseOpts({plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>`${i.datasetIndex?"B":"A"} ${f(i.raw,1)}%`}}},scales:{x:{ticks:{color:css("--muted"),font:{size:chartCaptionFontPx()}},grid:{display:false}},y:{beginAtZero:true,ticks:{color:css("--muted"),font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}},grid:{color:css("--grid")}}}})});
   mk("cCmpD",{type:"bar",data:{labels:gs.map(x=>x.g),datasets:[{data:gs.map(x=>x.a.rate*1e6),backgroundColor:cA+"99"},{data:gs.map(x=>x.b.rate*1e6),backgroundColor:cB}]},
     options:baseOpts({plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>`${i.datasetIndex?"B":"A"} ${fmtPpm(i.raw)} PPM`}}},scales:{x:{ticks:{color:css("--muted"),font:{size:chartCaptionFontPx()}},grid:{display:false}},y:{beginAtZero:true,ticks:{color:css("--muted"),font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}},grid:{color:css("--grid")}}}})});
+  if (!all.comparable) {
+    const specList = (side, lines) => `<div><div class="fact">${side} 套用規格</div><ul>${lines.map(line=>`<li>${esc(line)}</li>`).join("")}</ul></div>`;
+    $("#cmpIss").innerHTML = `<div class="grid2">${specList("A", all.specA)}${specList("B", all.specB)}</div>
+      <p>各回合偵測到的問題：A ${FA.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length}）；B ${FB.length} 項（嚴重 ${FB.filter(x=>x.lv==="ng").length}）。</p>`;
+    return;
+  }
   // 問題比較：依面向與嚴重度
   const cats=[...new Set([...FA,...FB].map(x=>x.cat))],cnt=(F,c,l)=>F.filter(x=>x.cat===c&&(!l||x.lv===l)).length;
   const keyOf=x=>x.cat+"｜"+x.title.replace(/B\d+|PN\d+-\d+/g,"#").replace(/[\d.]+/g,"n");

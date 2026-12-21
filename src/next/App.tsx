@@ -991,10 +991,15 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
         <h2>
           {cmp.nameB} 相對 {cmp.nameA}：{cmp.verdict}
         </h2>
-        <p>
+        {cmp.comparable ? <p>
           改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtPpm(cmp.ppm[0])} → {fmtPpm(cmp.ppm[1])} PPM（{fmtPv(cmp.ppmP)}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
-        </p>
+        </p> : <p>兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。不良 PPM：A {fmtPpm(cmp.ppm[0])}、B {fmtPpm(cmp.ppm[1])}，只列各回合結果，不判整體改善或惡化。</p>}
       </div>
+      {!cmp.comparable && <div className="card two" aria-label="各回合套用規格">
+        {([["A", cmp.specA], ["B", cmp.specB]] as const).map(([side, specs]) => (
+          <div key={side}><h3>{side} 套用規格</h3><ul>{specs.map((line, i) => <li key={i}>{line}</li>)}</ul></div>
+        ))}
+      </div>}
       <div className="card">
         <div className="scroll">
           <table className="cmp" aria-label="回合比較" data-testid="cmp-table">
@@ -1027,7 +1032,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
                   <td className="num">
                     {fmtPpm(l.ppm[0])} → {fmtPpm(l.ppm[1])}
                     {arrow(l.ppmTrend)}
-                    <span className="mute small"> {fmtPv(l.ppmP)}</span>
+                    {l.ppmP != null && <span className="mute small"> {fmtPv(l.ppmP)}</span>}
                   </td>
                   <td>
                     <span className={"pill " + ({ 改善: "ok", 惡化: "ng", 有好有壞: "warn" } as Record<string, string>)[l.verdict]}>{l.verdict}</span>
@@ -1049,7 +1054,10 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
           <PairBars title="不良 PPM（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.ppm[0])} b={gs.map((l) => l.ppm[1])} names={[cmp.nameA, cmp.nameB]} d={0} />
         </div>
       )}
-      <div className="card">
+      {!cmp.comparable ? <div className="card">
+        <h2>各回合偵測到的問題</h2>
+        <p>A {cmp.issues[0]} 項（嚴重 {cmp.severe[0]}）；B {cmp.issues[1]} 項（嚴重 {cmp.severe[1]}）。</p>
+      </div> : <div className="card">
         <h2>問題比較</h2>
         <div className="scroll">
           <table aria-label="問題比較" data-testid="cmp-issues">
@@ -1099,7 +1107,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
             </ul>
           </div>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

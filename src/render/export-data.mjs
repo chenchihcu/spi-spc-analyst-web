@@ -39,11 +39,17 @@ function correctionJsonFile() {
 /** 試產回合比較；cmp 為 { ra, rb, R, FA, FB }（compareRuns 與兩回合各自的問題清單），metric 為 Ppk 欄的量測項目 */
 function compareMdFile(cmp, metric) {
   const { ra, rb, R, FA, FB } = cmp;
-  return { filename: "run-compare.md", data: `# 試產回合比較\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[metric].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
-  +R.map(x=>{const gLabel=x.g==="整體"&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
+  const overall = R.find(x => x.g === "整體");
+  const specSection = overall && !overall.comparable
+    ? `**不可直接比較**：兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。以下數值只列各回合結果。\n\n`
+      + [["A", overall.specA], ["B", overall.specB]].map(([side, lines]) =>
+        `### ${side} 套用規格\n\n${lines.map(line => "- " + String(line).replace(/[\r\n]/g, " ")).join("\n")}\n\n`).join("")
+    : "";
+  return { filename: "run-compare.md", data: `# 試產回合比較\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n${specSection}| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[metric].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
+  +R.map(x=>{const gLabel=x.g==="整體"&&x.comparable&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
     const detail=(x.better&&x.better.length?"改善："+x.better.join("、"):"")+(x.better&&x.better.length&&x.worse&&x.worse.length?"；":"")+(x.worse&&x.worse.length?"惡化："+x.worse.join("、"):"");
     const verdictCell=detail?`${x.verdict}（${detail}）`:x.verdict;
-    return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${x.tTE?`（p ${f(x.tTE.p,3)}）`:""} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}（p ${f(x.pD,3)}） | ${verdictCell} |`}).join("\n")
+    return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${x.tTE?`（p ${f(x.tTE.p,3)}）`:""} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}${x.pD != null ? `（p ${f(x.pD,3)}）` : ""} | ${verdictCell} |`}).join("\n")
   +`\n\n## 問題偵測\n\n- A：${FA.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length}）\n- B：${FB.length} 項（嚴重 ${FB.filter(x=>x.lv==="ng").length}）\n\n### B 仍存在的問題\n\n${FB.map(x=>`- ［${LVL[x.lv]}］${x.title}`).join("\n")||"- 無"}\n` };
 }
 
