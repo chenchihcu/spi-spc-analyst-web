@@ -243,3 +243,10 @@ export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: R
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;
 export function aiEffortApplies(provider: string, model: string): boolean;
 export const AI_EFFORT_OPTION_TEXT: Record<string, string>;
+
+export interface AdminUser { user: string; isAdmin: boolean }
+export function adminUsersList(): Promise<AdminUser[]>;
+export function setAdminRole(user: string, isAdmin: boolean): Promise<unknown>;
+export interface PartSpecWin { lsl: number | null; tgt: number | null; usl: number | null }
+export interface PartSpecBody { schema: string; part: string; stencilRef: number | null; specs: Record<string, PartSpecWin>; groups: Record<string, Record<string, PartSpecWin>>; note: string }
+export function partSpecBodyCheck(u8: Uint8Array, meta: { part: string }): { error?: string; spec?: PartSpecBody };

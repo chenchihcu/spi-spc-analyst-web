@@ -455,6 +455,7 @@ export function App() {
       {showSpec && (
         <SpecModal
           initialPart={trace.part || ""}
+          groupNames={run ? [...new Set(run.rows.map((r) => String(r.group)))] : []}
           onClose={() => setShowSpec(false)}
           onSaved={() => setCloudGen((g) => g + 1)}
         />

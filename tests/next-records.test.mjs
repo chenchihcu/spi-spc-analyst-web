@@ -1,10 +1,11 @@
-// 新版面「記錄庫」：用真的 Worker＋D1 測試台（_cloud-harness），確認與現行版同一個 RecDB 的操作都能在新版面完成：
+// 新版面「記錄庫」與「料號規格設定」：用真的 Worker＋D1 測試台（_cloud-harness），確認與現行版同一個 RecDB 的操作都能在新版面完成：
 // 列出各類紀錄、待判定紀錄「修正既有」、重新命名、登錄座標檔、登錄板面圖檔、稽核紀錄、批次刪除；不必回舊版畫面。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
-import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
+import { createCloudHarness, installBrowserCloud, VIEWER } from "./_cloud-harness.mjs";
+import * as core from "../src/core/core.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 15000) {
@@ -128,6 +129,96 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     await until(() => /已處理刪除 1 筆/.test(modal.textContent), "刪除完成");
     all = await listAll(h);
     assert.ok(!all.some((r) => r.id === first.id), "伺服器已刪除");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+function specBody(part, groups) {
+  const specs = {};
+  for (const k of core.PART_SPEC_METRICS) specs[k] = { ...core.DEF_SPECS[k] };
+  const enc = core.partSpecEncode(core.stateToPartSpec(part, { specs, groups }, 150, "第一版"));
+  assert.ok(!enc.error, enc.error);
+  return Buffer.from(enc.bytes);
+}
+
+async function openPage(h) {
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+    w.confirm = () => true;
+  } });
+  return dom;
+}
+
+test("料號規格：以預設版為底稿，群組覆寫帶入、可新增與移除，存新版保留 basedOn", async () => {
+  const h = await createCloudHarness();
+  const v1 = await h.upload({ kind: "spec", part: "PG", name: "規格_PG.json", makeDefault: true }, specBody("PG", { QFN16: { volume: { lsl: 80, tgt: 100, usl: 120 } } }));
+  const dom = await openPage(h);
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "料號規格設定"), "料號規格設定按鈕")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-spec-modal]"), "規格抽屜");
+    setVal(w, fieldIn(modal, "產品料號"), "PG");
+    const grp = await until(() => modal.querySelector("[aria-label='QFN16 體積 % LSL']"), "帶入群組覆寫");
+    assert.equal(grp.value, "80");
+    assert.equal(fieldIn(modal, "參考鋼板厚度（µm）").value, "150", "帶入鋼板參考厚度");
+    assert.match(modal.textContent, /以 v1 為底稿/);
+
+    // 改既有覆寫、加一個新的、再移除既有的面積（新增後移除）
+    setVal(w, grp, "82");
+    setVal(w, modal.querySelector("[aria-label=覆寫的元件群組]"), "C0402");
+    setVal(w, modal.querySelector("[aria-label=覆寫的量測項目]"), "area");
+    btn(modal, "加入覆寫").click();
+    await until(() => modal.querySelector("[aria-label='C0402 面積 % LSL']"), "新覆寫");
+    setVal(w, modal.querySelector("[aria-label='C0402 面積 % USL']"), "140");
+    setVal(w, modal.querySelector("[aria-label=覆寫的量測項目]"), "offx");
+    btn(modal, "加入覆寫").click();
+    (await until(() => modal.querySelector("[aria-label='移除 C0402 X 偏移 µm 覆寫']"), "第二個覆寫")).click();
+    await until(() => !modal.querySelector("[aria-label='C0402 X 偏移 µm LSL']"), "已移除");
+    setVal(w, fieldIn(modal, "版本備註"), "第二版");
+    await sleep(30);
+    btn(modal, "儲存並設為預設").click();
+    await until(() => /已建立規格 v2/.test(modal.textContent), "存成 v2");
+
+    const list = (await (await h.fetch("/api/records?specs_for=PG")).json()).specs;
+    const v2 = list.find((r) => r.ver === 2);
+    assert.ok(v2 && v2.isDefault, "v2 為預設");
+    assert.equal(v2.basedOn, v1.id, "記下底稿版本");
+    const gz = new Uint8Array(await (await h.fetch("/api/records?id=" + v2.id)).arrayBuffer());
+    const raw = new Uint8Array(await new Response(new Response(gz).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    const body = core.partSpecBodyCheck(raw, { part: "PG" });
+    assert.ok(!body.error, body.error);
+    assert.deepEqual(body.spec.groups, { QFN16: { volume: { lsl: 82, tgt: 100, usl: 120 } }, C0402: { area: { ...core.DEF_SPECS.area, usl: 140 } } });
+    assert.equal(body.spec.stencilRef, 150);
+    assert.equal(body.spec.note, "第二版");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("記錄庫：管理者在「帳號權限」授予與撤銷管理者", async () => {
+  const h = await createCloudHarness();
+  const dom = await openPage(h);
+  const w = dom.window, d = w.document;
+  const roleOf = async (u) => (await (await h.fetch("/api/admin/users")).json()).users.find((x) => x.user === u).isAdmin;
+  try {
+    (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
+    (await until(() => btn(modal, "帳號權限"), "管理者看得到帳號權限")).click();
+    const pane = await until(() => { const p = modal.querySelector("[data-testid=admin-users]"); return p && p.querySelector("tbody tr") && p; }, "帳號清單");
+    const row = () => [...pane.querySelectorAll("tbody tr")].find((tr) => tr.textContent.includes(VIEWER));
+    assert.match(row().textContent, /一般使用者/);
+    btn(row(), "授予管理者").click();
+    await until(() => /管理者撤銷管理者/.test(row().textContent.replace(/\s/g, "")), "已授予");
+    assert.equal(await roleOf(VIEWER), true);
+    btn(row(), "撤銷管理者").click();
+    await until(() => /一般使用者/.test(row().textContent), "已撤銷");
+    assert.equal(await roleOf(VIEWER), false);
   } finally {
     dom.window.close();
     h.close();
