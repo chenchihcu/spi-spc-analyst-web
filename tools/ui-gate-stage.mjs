@@ -57,7 +57,7 @@ async function main() {
       },
     ],
     name: 'spi-spc-ui-gate',
-    vars: { AUTH_KDF_ITER: String(iter), AI_ENABLED: 'false' },
+    vars: { AUTH_KDF_ITER: String(iter), AI_ENABLED: 'true' },
     d1_databases: [{ binding: 'DB', database_name: 'spi-spc', database_id: randomUUID(), migrations_dir: 'cloudflare/migrations' }],
     r2_buckets: [{ binding: 'BLOBS', bucket_name: 'spi-spc-ui-gate' }],
   };

@@ -251,3 +251,78 @@ export async function myShares(fetchFn: FetchFn): Promise<ShareItem[]> {
   const list = Array.isArray(j.shares) ? (j.shares as Record<string, unknown>[]) : [];
   return list.map((x) => ({ id: str(x.id), name: str(x.name), created: Number(x.created) || 0, exp: Number(x.exp) || 0, bytes: Number(x.bytes) || 0, revoked: Boolean(x.revoked_at) }));
 }
+
+export const UPLOAD_MAX_GZ = 4 * 1048576;
+
+async function gzipBytes(u8: Uint8Array): Promise<Uint8Array> {
+  if (typeof CompressionStream === "undefined") throw new Error("此瀏覽器不支援壓縮，請更新瀏覽器");
+  return new Uint8Array(await new Response(new Response(u8 as unknown as BodyInit).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+}
+
+/** 上傳量測或料號規格到雲端資料庫（D1 + R2） */
+export async function uploadRecord(fetchFn: FetchFn, bytes: Uint8Array, meta: Record<string, unknown>): Promise<CloudRecord> {
+  if (!bytes.length) throw new Error("檔案是空的");
+  const sha = await sha256Hex(bytes);
+  const gz = await gzipBytes(bytes);
+  if (gz.length > UPLOAD_MAX_GZ) throw new Error(`壓縮後仍有 ${(gz.length / 1048576).toFixed(1)} MB，超過上限 4 MB`);
+  const res = await fetchFn("/api/records", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/gzip",
+      "X-Rec-Meta": encodeURIComponent(JSON.stringify(meta)),
+      "X-Raw-Bytes": String(bytes.length),
+      "X-Raw-SHA256": sha,
+    },
+    body: gz as unknown as BodyInit,
+  });
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const err = new Error(res.status === 401 ? "尚未登入" : str(j.error) || "HTTP " + res.status) as Error & { code?: string; missing?: string[]; wrongSide?: string[] };
+    if (j.code) err.code = str(j.code);
+    if (Array.isArray(j.missing)) err.missing = j.missing.map(str);
+    if (Array.isArray(j.wrongSide)) err.wrongSide = j.wrongSide.map(str);
+    throw err;
+  }
+  return recordOf((j.record || {}) as Record<string, unknown>);
+}
+
+/** 依料號與面別列出有效受控座標檔 */
+export async function listPlaces(fetchFn: FetchFn, part: string, side: string, rev = ""): Promise<CloudRecord[]> {
+  if (!part.trim()) return [];
+  const q = `/api/records?places_for=${encodeURIComponent(part.trim())}&side=${encodeURIComponent(side || "")}&rev=${encodeURIComponent(rev || "")}&limit=50`;
+  const j = await json(fetchFn, q);
+  const list = Array.isArray(j.records) ? (j.records as Record<string, unknown>[]) : [];
+  return list.map(recordOf).filter((r) => r.lifecycle === "active");
+}
+
+/** 依料號列出料號規格版本（新到舊） */
+export async function listSpecs(fetchFn: FetchFn, part: string): Promise<CloudRecord[]> {
+  if (!part.trim()) return [];
+  const j = await json(fetchFn, "/api/records?specs_for=" + encodeURIComponent(part.trim()));
+  const list = Array.isArray(j.specs) ? (j.specs as Record<string, unknown>[]) : [];
+  return list.map(recordOf);
+}
+
+/** 將指定料號規格設為該料號的預設版本 */
+export async function setDefaultSpec(fetchFn: FetchFn, id: string): Promise<void> {
+  const res = await fetchFn("/api/records", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "set_default_spec", id }),
+  });
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(res.status === 401 ? "尚未登入" : str(j.error) || "HTTP " + res.status);
+}
+
+/** 開啟分享連結內容（與現行版 /api/share?id= 相同） */
+export async function openShare(fetchFn: FetchFn, id: string): Promise<{ kind: string; runs: Record<string, unknown>[]; view?: Record<string, unknown> }> {
+  const res = await fetchFn("/api/share?id=" + encodeURIComponent(id), { cache: "no-store" });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(res.status === 401 ? "尚未登入" : str(j.error) || "HTTP " + res.status);
+  }
+  const u8 = await gunzip(await res.arrayBuffer(), 64 * 1048576);
+  const d = JSON.parse(new TextDecoder().decode(u8)) as { kind: string; runs: Record<string, unknown>[]; view?: Record<string, unknown> };
+  if (!d || d.kind !== "spi-share" || !Array.isArray(d.runs) || !d.runs.length) throw new Error("分享連結內容格式不正確");
+  return d;
+}
