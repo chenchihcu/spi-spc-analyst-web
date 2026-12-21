@@ -4,7 +4,7 @@
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
-import { buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, updatePadCoverageState } from "../core/core.mjs";
+import { buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
 import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -12,7 +12,7 @@ import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-dat
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg } from "../ui/ai.mjs";
-import { recCheck as checkMeta } from "../ui/records-db.mjs";
+import { LocalRec, recCheck as checkMeta, sha256Hex } from "../ui/records-db.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
 import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
@@ -226,6 +226,38 @@ export function withoutGeometry(run) {
   const cfg = { ...run.cfg };
   delete cfg.geometryPads;
   return { ...run, cfg };
+}
+
+/* ---------- 這台瀏覽器的舊資料（IndexedDB「spi-records」，v10.3.0 前本機存的紀錄；與現行版 LocalRec 同一份，只讀） ---------- */
+
+/** 列出舊資料；瀏覽器沒有這個資料庫時回空陣列，不會新建資料庫 */
+export async function legacyRecords() {
+  try {
+    if (typeof indexedDB === "undefined" || typeof indexedDB.databases !== "function") return [];
+    const dbs = await indexedDB.databases();
+    if (!dbs.some((d) => d.name === "spi-records")) return [];
+    const all = await LocalRec.index();
+    return all
+      .map((r) => ({ id: String(r.id), kind: String(r.kind || ""), name: String(r.name || ""), part: String(r.part || ""), rev: String(r.rev || ""), side: String(r.side || ""), lot: String(r.lot || ""), stencil: Number(r.stencil) || null, created: Number(r.created) || 0, bytes: Number(r.bytes) || 0, sha256: String(r.sha256 || "") }))
+      .sort((a, b) => b.created - a.created);
+  } catch {
+    return [];
+  }
+}
+
+/** 取回舊資料的原始檔並核對指紋（不符時拋出，與現行版開啟紀錄相同的檢查） */
+export async function legacyFile(rec) {
+  const u8 = await LocalRec.get(rec.id);
+  if (!u8) throw new Error("找不到這筆紀錄的原始檔");
+  const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+  if (rec.sha256 && (await sha256Hex(bytes)) !== rec.sha256) throw new Error("原始檔指紋與存檔時不同，已停止");
+  return bytes;
+}
+
+/** 回合改名：與現行版「回合管理」相同，名稱經 safeId 清理，清理後為空時保留原名 */
+export function renameRun(run, name) {
+  const n = safeId(name);
+  return n ? { ...run, name: n } : run;
 }
 
 export function runFacts(run) {

@@ -25,6 +25,11 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 export function sampleRuns(): Run[];
 export function runFromCsv(name: string, text: string): Run;
 export function runFacts(run: Run): RunFacts;
+export function renameRun(run: Run, name: string): Run;
+export interface LegacyRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; stencil: number | null; created: number; bytes: number; sha256: string }
+/** 這台瀏覽器的舊資料（只讀）；沒有資料庫時回空陣列 */
+export function legacyRecords(): Promise<LegacyRecord[]>;
+export function legacyFile(rec: LegacyRecord): Promise<Uint8Array>;
 export interface ApertureRow {
   g: string;
   noGeo: boolean;
