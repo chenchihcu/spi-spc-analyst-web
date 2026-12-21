@@ -333,16 +333,21 @@ async function triggerAppPrint(){
   finally{busy(false)}
   window.print();
 }
+/* 3D 模擬快照（目前的板 S.board）；runName 為試產回合名稱 */
+async function snap3dFile(runName=curRun()?curRun().name:S.source||"回合"){
+  const res=await capture3DImage();
+  if(!res.ok)return res;
+  const board=S.board||"板號";
+  const ts=formatUtc8Date(new Date(),"YYYYMMDD-HHmm");
+  return{...res,filename:`SPI-SPC_3D_${safeFn(runName)}_${safeFn(board)}_${ts}.png`};
+}
 async function export3dSnapshot(){
   if(!needData())return;
   busy(true,"產生 3D 快照中…");
   try{
-    const res=await capture3DImage();
+    const res=await snap3dFile();
     if(!res.ok){toast("無法匯出 3D 快照："+(res.reason||"未知錯誤"));return}
-    const run=curRun()?curRun().name:S.source||"回合";
-    const board=S.board||"板號";
-    const ts=formatUtc8Date(new Date(),"YYYYMMDD-HHmm");
-    const fn=`SPI-SPC_3D_${safeFn(run)}_${safeFn(board)}_${ts}.png`;
+    const fn=res.filename;
     const a=document.createElement("a");
     a.href=res.dataUrl;a.download=fn;
     document.body.appendChild(a);a.click();a.remove();
@@ -669,12 +674,14 @@ async function generateReportPdfBlob(opts={}){
   await ensurePdfFonts(doc);
 
   const missingGlyphs=new Set();
-  const A=S.A,F=scopedFindings(),res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,F),src=runSrc(curRun());
+  /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒給時取現行版目前回合 */
+  const ctx=opts.ctx||{src:runSrc(curRun()),place:PLACE,sha:curRun()&&curRun().info&&curRun().info.sha256};
+  const A=S.A,F=scopedFindings(),res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,F),src=ctx.src;
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
   const scRows=S.rows.filter(inScopeS),spGrp=scopeSpecGroup(S);
   const lot=(src&&src.lot)||S.source||"—",part=(src&&src.part)||"—",side=(src&&src.side)||"—";
-  const sha=(curRun()&&curRun().info&&curRun().info.sha256)||(src&&src.sha256)||"—";
+  const sha=ctx.sha||(src&&src.sha256)||"—";
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
 
   const chs=opts.chapters||getReportChapters();
@@ -758,7 +765,7 @@ async function generateReportPdfBlob(opts={}){
     curY+=8;
     printText(`產生時間：${nowStr} (UTC+8)  ｜  系統版本：${APP.ver} · ${APP.built}`,14,curY,{size:9,color:[120,120,120]});
     curY+=8;
-    const src=runSrc(curRun()),swo=src&&src.supplierWo?src.supplierWo:"—",owo=src&&src.outsourceWo?src.outsourceWo:"—";
+    const swo=src&&src.supplierWo?src.supplierWo:"—",owo=src&&src.outsourceWo?src.outsourceWo:"—";
     drawTable(["項目","內容","項目","內容"],[
       ["試產回合",S.source,"批號",lot],
       ["產品料號",part,"面別",side],
@@ -1005,7 +1012,7 @@ async function generateReportPdfBlob(opts={}){
       ["匯入總筆數",`${S.rows.length} 筆`,"納入分析筆數",`${scRows.length} 筆（${scopeLabel(S)}）`],
       ["排除筆數","0 筆","排除原因","無格式錯誤欄位"],
       ["板號推定",(S.boardInferred||S.rows.some(r=>r.boardInferred))?"部分板號為推定":"板號完整提供","刮刀方向",S.sqDir?`${S.sqDir} 向`:"依板序奇偶推定"],
-      ["座標檔狀態",PLACE?`${PLACE.part} ${PLACE.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
+      ["座標檔狀態",ctx.place?`${ctx.place.part} ${ctx.place.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
     ],[30,60,30,62]);
   }
 
@@ -1555,4 +1562,4 @@ function __set_UP_PLACE_FILE_OBJ(v){UP_PLACE_FILE_OBJ=v;return v}
 function __set_UP_PLACE_SOURCE_ID(v){UP_PLACE_SOURCE_ID=v;return v}
 function __set_closeRecPickerModal(v){closeRecPickerModal=v;return v}
 function __set_switchPickerTab(v){switchPickerTab=v;return v}
-export { EDITING_REC_ID, EMAIL_RE, MITCORP_SVG_PATH, PAIR_CITE_OPEN, PHONE_MQ, PICKER_AUTO_PART_FILTER, PICKER_FOR_RUN_PLACE, PICKER_GROUP_PART, PICKER_LIFECYCLE_FILTER, PICKER_LINK_FILTER, PICKER_ONLY_UNREF, PICKER_QUALITY_FILTER, PICKER_SELECTED, PICKER_SHOW_LEGACY, PICKER_SIDE_FILTER, PICKER_SORT, PICKER_TAB, PLACE_DROP_WIRED, REC_ADJ_ID, REC_BATCH_PENDING_IDS, REC_BATCH_RISK_IDS, REPORT_CHAPTERS, REP_CAP_MAX, RETURN_IMPORT_AFTER_PLACE, RETURN_TAB_AFTER_UPLOAD, TABLET_MQ, UP_PLACE_FILE_OBJ, UP_PLACE_SOURCE_ID, __set_EDITING_REC_ID, __set_PICKER_AUTO_PART_FILTER, __set_PICKER_FOR_RUN_PLACE, __set_PICKER_GROUP_PART, __set_PICKER_LIFECYCLE_FILTER, __set_PICKER_LINK_FILTER, __set_PICKER_ONLY_UNREF, __set_PICKER_QUALITY_FILTER, __set_PICKER_SHOW_LEGACY, __set_PICKER_SIDE_FILTER, __set_PICKER_SORT, __set_PICKER_TAB, __set_PLACE_DROP_WIRED, __set_REC_ADJ_ID, __set_REC_BATCH_PENDING_IDS, __set_REC_BATCH_RISK_IDS, __set_RETURN_IMPORT_AFTER_PLACE, __set_RETURN_TAB_AFTER_UPLOAD, __set_UP_PLACE_FILE_OBJ, __set_UP_PLACE_SOURCE_ID, __set_closeExportCenterModal, __set_closeRecPickerModal, __set_openExportCenterModal, __set_switchPickerTab, afterPrint, anonCheck, applyChartFontDefaults, applyMobileChartFont, applyTheme, arrayBufferToBase64, beforePrint, buildMailSummary, buildMailtoUrl, buildPrintHeadHtml, buildReportChapterCheckboxes, capSummaryMetric, capSummaryValue, capture3DImage, capture3DRaw, changeDuoBoard, closeExportCenterModal, closeRecPickerModal, cycleDuoRightTab, downloadDeliverablesQueue, ensureJsPdf, ensurePdfFonts, export3dSnapshot, exportIssuesCsv, exportIssuesMd, exportIssuesXlsx, exportRepPdf, exportStatsCsv, fetchFontAsBase64, generateReportPdfBlob, getMailChapters, getReportChapters, initMailPage, isAppleDevice, jspdfP, mailBlob, mailFile, mailIsGenerating, moreSheetCtrl, onReportChapterChange, openExportCenterModal, openLayoutUploadDialog, openPlaceUploadDialog, openRecord, openUploadRefModal, origDocTitle, pdfFontBoldB64, pdfFontRegB64, pmapBoardWire, pmapFit, pmapLayout, pmapPadPath, pmapPartCentre, prOpenPrev, prTheme, railSheetCtrl, recToast, renderMailChapterSummary, renderOffscreenChart, renderReport, repCapRows, repCtrlUrl, repHistUrl, safeFn, scheduleUpdatePrint3D, setDuoPosture, setDuoTab, setRecProgress, setupDuoEventBus, setupDuoPostureDetector, setupModalSheet, suspendDuoSim3D, swapDuoPanes, switchPickerTab, syncMailLength, syncReportVisibility, toggleDuoMode, toggleTheme, triggerAppPrint, triggerDuoHaptic, triggerExportByType, update3DTimer, updateDuoThumbDock, updateLayout, updateMailPdf, updatePrint3D, updateRailSummary, usePlaceRec, validateEmailList, wrapCanvasText };
+export { snap3dFile, EDITING_REC_ID, EMAIL_RE, MITCORP_SVG_PATH, PAIR_CITE_OPEN, PHONE_MQ, PICKER_AUTO_PART_FILTER, PICKER_FOR_RUN_PLACE, PICKER_GROUP_PART, PICKER_LIFECYCLE_FILTER, PICKER_LINK_FILTER, PICKER_ONLY_UNREF, PICKER_QUALITY_FILTER, PICKER_SELECTED, PICKER_SHOW_LEGACY, PICKER_SIDE_FILTER, PICKER_SORT, PICKER_TAB, PLACE_DROP_WIRED, REC_ADJ_ID, REC_BATCH_PENDING_IDS, REC_BATCH_RISK_IDS, REPORT_CHAPTERS, REP_CAP_MAX, RETURN_IMPORT_AFTER_PLACE, RETURN_TAB_AFTER_UPLOAD, TABLET_MQ, UP_PLACE_FILE_OBJ, UP_PLACE_SOURCE_ID, __set_EDITING_REC_ID, __set_PICKER_AUTO_PART_FILTER, __set_PICKER_FOR_RUN_PLACE, __set_PICKER_GROUP_PART, __set_PICKER_LIFECYCLE_FILTER, __set_PICKER_LINK_FILTER, __set_PICKER_ONLY_UNREF, __set_PICKER_QUALITY_FILTER, __set_PICKER_SHOW_LEGACY, __set_PICKER_SIDE_FILTER, __set_PICKER_SORT, __set_PICKER_TAB, __set_PLACE_DROP_WIRED, __set_REC_ADJ_ID, __set_REC_BATCH_PENDING_IDS, __set_REC_BATCH_RISK_IDS, __set_RETURN_IMPORT_AFTER_PLACE, __set_RETURN_TAB_AFTER_UPLOAD, __set_UP_PLACE_FILE_OBJ, __set_UP_PLACE_SOURCE_ID, __set_closeExportCenterModal, __set_closeRecPickerModal, __set_openExportCenterModal, __set_switchPickerTab, afterPrint, anonCheck, applyChartFontDefaults, applyMobileChartFont, applyTheme, arrayBufferToBase64, beforePrint, buildMailSummary, buildMailtoUrl, buildPrintHeadHtml, buildReportChapterCheckboxes, capSummaryMetric, capSummaryValue, capture3DImage, capture3DRaw, changeDuoBoard, closeExportCenterModal, closeRecPickerModal, cycleDuoRightTab, downloadDeliverablesQueue, ensureJsPdf, ensurePdfFonts, export3dSnapshot, exportIssuesCsv, exportIssuesMd, exportIssuesXlsx, exportRepPdf, exportStatsCsv, fetchFontAsBase64, generateReportPdfBlob, getMailChapters, getReportChapters, initMailPage, isAppleDevice, jspdfP, mailBlob, mailFile, mailIsGenerating, moreSheetCtrl, onReportChapterChange, openExportCenterModal, openLayoutUploadDialog, openPlaceUploadDialog, openRecord, openUploadRefModal, origDocTitle, pdfFontBoldB64, pdfFontRegB64, pmapBoardWire, pmapFit, pmapLayout, pmapPadPath, pmapPartCentre, prOpenPrev, prTheme, railSheetCtrl, recToast, renderMailChapterSummary, renderOffscreenChart, renderReport, repCapRows, repCtrlUrl, repHistUrl, safeFn, scheduleUpdatePrint3D, setDuoPosture, setDuoTab, setRecProgress, setupDuoEventBus, setupDuoPostureDetector, setupModalSheet, suspendDuoSim3D, swapDuoPanes, switchPickerTab, syncMailLength, syncReportVisibility, toggleDuoMode, toggleTheme, triggerAppPrint, triggerDuoHaptic, triggerExportByType, update3DTimer, updateDuoThumbDock, updateLayout, updateMailPdf, updatePrint3D, updateRailSummary, usePlaceRec, validateEmailList, wrapCanvasText };

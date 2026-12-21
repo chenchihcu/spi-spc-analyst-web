@@ -132,8 +132,21 @@ export function grrFromText(text: string): GrrData;
 export function grrSample(run: Run): GrrData;
 export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
 export function computeGrr(run: Run, grr: GrrData, metric: string): GrrView;
-export type ExportKind = "iss-md" | "iss-csv" | "iss-xlsx" | "stats-csv" | "board-csv" | "def-csv" | "dfm-csv" | "dfm-md" | "correction-json" | "rep-md" | "cmp-md";
-export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null }): Promise<{ filename: string; data: string | Uint8Array | Blob } | null>;
+export type ExportKind = "iss-md" | "iss-csv" | "iss-xlsx" | "stats-csv" | "board-csv" | "def-csv" | "dfm-csv" | "dfm-md" | "correction-json" | "rep-md" | "cmp-md" | "ai-md" | "rep-pdf" | "rep-pdf-lite" | "snap-3d";
+export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string; lot?: string; part?: string; side?: string; sha256?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null; ai?: string; board?: string | null }): Promise<{ filename: string; data: string | Uint8Array | Blob } | null>;
 export const LIFECYCLE_TEXT: Record<string, string>;
 export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
 export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null }): unknown;
+export interface Sim3dOpts { metric: string; board: string | null; colorMode?: string; sim3dMode?: string; comp3dMode?: string; exag?: number; ghost?: boolean; bridgeWarn?: boolean; csAxis?: string }
+export interface Sim3dState { board: string | null; boards: string[]; worst: string | null; ok: boolean }
+export function show3d(run: Run, scope: Scope, o: Sim3dOpts): Promise<Sim3dState>;
+export function rebuild3d(run: Run, scope: Scope, o: Sim3dOpts): Sim3dState;
+export function redrawProfile(axis: string): void;
+export function dispose3d(): void;
+export function boardVsAll(run: Run, scope: Scope, metric: string, board: string | null): { metric: string; groups: string[]; all: (number | null)[]; board: (number | null)[] };
+export function aiSetup(): { provider: string; label: string; model: string };
+export function runAi(run: Run, scope: Scope, o: { metric: string; anon: boolean; signal: AbortSignal; onStatus: (t: string) => void; onText: (t: string) => void }): Promise<{ text: string }>;
+export function aiPromptOf(run: Run, scope: Scope, metric: string): string;
+export function aiServerInfo(): Promise<{ ok?: boolean; error?: string; logPayload?: boolean }>;
+export function mdLite(t: string): string;
+export function aiPreview(run: Run, scope: Scope, metric: string, anon: boolean): string;
