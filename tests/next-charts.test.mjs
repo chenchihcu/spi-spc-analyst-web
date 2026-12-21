@@ -128,7 +128,10 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     const rows = hook.S.rows;
     const sided = hook.formatSidedPpmBlock(hook.computeSidedPpmBlock(rows, hook.specOfGroup(st, hook.scopeSpecGroup(st), "volume"), "volume", { boards: [...new Set(rows.map((r) => r.board))] }), hook.fmtPpm);
     const tiles = [...d.querySelectorAll("[data-testid=sided] .tile")].map((t) => t.textContent);
-    assert.deepEqual(tiles, [`低於下限 PPM${sided.belowLslPpm}`, `高於上限 PPM${sided.aboveUslPpm}`, `合併事件 DPMO${sided.eventDpmo}`, `合併板 DPMO${sided.boardDpmo}`]);
+    assert.deepEqual(tiles, [`低於下限 PPM${sided.belowLslPpm}`, `高於上限 PPM${sided.aboveUslPpm}`, `超規焊墊合計 PPM${sided.eventDpmo}`, `有超規焊墊的板（每百萬片）${sided.boardDpmo}`]);
+    // 「每百萬片」另外換成白話比例（640,000 → 64%）
+    const share = Number(String(sided.boardDpmo).replace(/,/g, "")) / 1e4;
+    if (Number.isFinite(share)) assert.ok(txt(d.querySelector("[data-testid=sided-board]")).startsWith(`${fmt(share, share % 1 === 0 ? 0 : 1)}% 的板`), "板比例");
 
     // Ca–Cp 四象限（全部範圍依群組）
     const cq = hook.calcCaCpQuadrant(A.rows, A.m, A.sp, (r) => r.group);
@@ -258,11 +261,11 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     assert.equal(o.insufficient, true);
     assert.equal(txt(q("orient-na")).replace(/^不適用\s*/, ""), o.reason);
 
-    // 靶心：n、質心或前後背隙
+    // 靶心：n、質心或前後行程質心差
     const b = hook.calcOffsetEllipse(A.rows, st.specs);
     assert.match(txt(q("bull")), new RegExp(`n = ${b.n}`));
     const bs = txt(q("bull-summary"));
-    if (b.strokeSplit && b.strokeSplit.valid) assert.ok(bs.startsWith(`前／後背隙 ${fmt(b.strokeSplit.backlashUm, 1)} µm`), bs);
+    if (b.strokeSplit && b.strokeSplit.valid) assert.ok(bs.startsWith(`前、後行程的質心相差 ${fmt(b.strokeSplit.backlashUm, 1)} µm`), bs);
     else assert.ok(bs.startsWith(`質心 (${fmt(b.overall.mx, 1)}, ${fmt(b.overall.my, 1)}) µm`), bs);
 
     // 板面剖面：10 區帶、斜率與 p 值

@@ -198,7 +198,7 @@ function BullCard(props: { x: DeepExt }) {
         <span className="mute small">n = {b.n}</span>
       </div>
       <p className="small" data-testid="bull-summary">
-        {split ? `前／後背隙 ${fmt(split.backlashUm, 1)} µm（p = ${fmtP(split.p)}）` : b.overall ? `質心 (${fmt(b.overall.mx, 1)}, ${fmt(b.overall.my, 1)}) µm` : ""}
+        {split ? `前、後行程的質心相差 ${fmt(split.backlashUm, 1)} µm（p = ${fmtP(split.p)}${split.p != null && Number.isFinite(split.p) ? (split.p < 0.05 ? "，有顯著差異" : "，差異不顯著") : ""}）` : b.overall ? `質心 (${fmt(b.overall.mx, 1)}, ${fmt(b.overall.my, 1)}) µm` : ""}
         {shown.length < b.scatter.length ? ` · 散點顯示 ${shown.length} / ${b.scatter.length} 點，橢圓為全量計算` : ""}
       </p>
       <Scatter xs={shown.map((p) => p.x)} ys={shown.map((p) => p.y)} cls={split ? shown.map((p) => (p.s === "R" ? "dot2" : "dot")) : undefined} xRange={[-lim, lim]} yRange={[-lim, lim]} paths={paths} marks={marks} xLabel="X 偏移 (µm)" yLabel="Y 偏移 (µm)" label="二維偏移靶心圖" testid="bull-chart" />
@@ -275,7 +275,7 @@ function StrokeCard(props: { x: DeepExt }) {
           <p className="small" data-testid="stroke-summary">
             <span className={"pill " + (s.p < 0.05 ? "warn" : "ok")}>{s.p < 0.05 ? "有顯著差異" : "無顯著差異"}</span> 差值 {fmt(s.ma - s.mb, 2)} {METRICS[m] ? METRICS[m].unit : ""}，t = {fmt(s.t, 2)}，df = {fmt(s.df, 1)}，p = {fmtP(s.p)}
           </p>
-          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" />
+          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" />
           <Legend>框為平均 ± 95% 信賴區間，中線為平均</Legend>
         </>
       ) : (
@@ -405,6 +405,17 @@ function LisaCard(props: { x: DeepExt }) {
   );
 }
 
+/** 雷達圖的白話結論：各條線離 100% 最遠多少，讓讀者知道重疊代表「都接近目標」 */
+function radarSpread(series: { label: string; data: number[] }[]) {
+  let worst = 0, who = "";
+  for (const s of series) for (const v of s.data) if (Number.isFinite(v) && Math.abs(v - 100) > worst) { worst = Math.abs(v - 100); who = s.label; }
+  if (!series.length) return "";
+  return worst < 5 ? `各條線都在 100% ± ${fmt(worst, 1)}% 內，彼此差異小，線條重疊是正常的` : `離 100% 最遠的是 ${who}（差 ${fmt(worst, 1)}%）`;
+}
+
+/** 統計異常點的觸發規則改成中文（核心仍輸出原字串，匯出檔不變） */
+const ruleText = (r: string) => (r === "OOC (超出規格或 |z|>3)" ? "超出規格或 |z| > 3" : r);
+
 function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void }) {
   const r = props.x.rel;
   return (
@@ -438,7 +449,15 @@ function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void
           {r.kind === "radar" && (
             <>
               <Radar axes={r.dimLabels} series={r.series} label="體積、面積、高度雷達圖" testid="rel-chart" />
-              <Legend>{r.series.map((s) => s.label).join("、")}</Legend>
+              <p className="small" data-testid="radar-spread">{radarSpread(r.series)}</p>
+              <Legend>
+                {r.series.map((s, k) => (
+                  <span key={s.label}>
+                    <span className={"sw rsw" + (k % 6)} />
+                    {s.label}
+                  </span>
+                ))}
+              </Legend>
             </>
           )}
         </>
@@ -602,7 +621,7 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
                     <td className="num">{fmt(d.sd, 2)}</td>
                     <td className="num">{fmt(d.z, 2)}</td>
                     <td>
-                      <span className="pill warn">{d.rule}</span>
+                      <span className="pill warn">{ruleText(d.rule)}</span>
                     </td>
                   </tr>
                 ))}

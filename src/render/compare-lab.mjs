@@ -31,7 +31,7 @@ function renderCompare(){if(S.runs.length<2){$("#cmpTbl").innerHTML="";$("#cmpLe
   const arrow=(d,good)=>Math.abs(d)<1e-9?"":good?`<span style="color:var(--ok)">▲</span>`:`<span style="color:var(--ng)">▼</span>`;
   const tgt=specTgtFallback(sa.specs.volume,100);
   $("#cmpTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">面積比</th><th class="num">轉移效率 %</th><th class="num">錫量 CV %</th><th class="num">${METRICS[S.cmpM].short} Ppk</th><th class="num">不良 PPM（全部判定項目）</th><th>判定</th></tr></thead><tbody>`+R.map(x=>{const pill={改善:"ok",惡化:"ng",有好有壞:"warn",無顯著差異:"na"}[x.verdict] || "warn";
-    const gLabel = x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g;
+    const gLabel = x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.a.ppkGroup && x.b.ppkGroup && x.a.ppkGroup !== x.b.ppkGroup ? `A ${x.a.ppkGroup}、B ${x.b.ppkGroup}` : x.b.ppkGroup || x.a.ppkGroup}）` : x.g;
     return`<tr${x.g==="整體"?' style="font-weight:700"':""}><td>${gLabel}</td><td class="num mono">${ar(x.a.ar,x.b.ar)}</td>
     <td class="num mono">${f(x.a.te,1)} → ${f(x.b.te,1)} ${x.sigTE?arrow(1,Math.abs(x.b.te-tgt)<Math.abs(x.a.te-tgt)):""}${pv(x.tTE&&x.tTE.p)}</td>
     <td class="num mono">${f(x.a.cv,1)} → ${f(x.b.cv,1)}</td>

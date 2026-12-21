@@ -59,13 +59,19 @@ const LEVEL: Record<string, "ok" | "ng" | "warn"> = { 改善: "ok", 惡化: "ng"
 /** 問題同類比對鍵：去掉板號、序號與數字（與現行版相同） */
 export const issueKey = (x: Finding) => (x.cat || "") + "｜" + x.title.replace(/B\d+|PN\d+-\d+/g, "#").replace(/[\d.]+/g, "n");
 
+/** 整體列的 Ppk 取自各回合各自的最差群組；兩回合不同時兩個都寫出，免得把 A 的數字看成同一群組 */
+function worstLabel(a?: string | null, b?: string | null) {
+  if (a && b && a !== b) return `A ${a}、B ${b}`;
+  return b || a || "";
+}
+
 /** tgt：體積目標（轉移效率越接近越好），與現行版 specTgtFallback(specs.volume, 100) 相同 */
 export function buildCompare(rows: readonly CompareRow[], FA: readonly Finding[], FB: readonly Finding[], o: { nameA: string; nameB: string; metric: string; tgt: number }): CompareView {
   const all = rows.find((x) => x.g === "整體");
   if (!all) throw new Error("兩個回合沒有共同的資料可比較");
   const gs = rows.filter((x) => x.g !== "整體");
   const lines: CompareLine[] = rows.map((x) => ({
-    group: x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${x.b.ppkGroup || x.a.ppkGroup}）` : x.g,
+    group: x.g === "整體" && x.comparable && (x.b.ppkGroup || x.a.ppkGroup) ? `整體（最差群組 ${worstLabel(x.a.ppkGroup, x.b.ppkGroup)}）` : x.g,
     overall: x.g === "整體",
     ar: [x.a.ar, x.b.ar],
     te: [x.a.te, x.b.te],

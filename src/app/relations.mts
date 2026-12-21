@@ -29,6 +29,8 @@ export interface RelationsView {
   variance: VarianceComponents;
   factors: FactorRow[];
   multiVari: MultiVari;
+  /** 範圍內的元件群組數；多變異圖只畫筆數最多的前幾個時，用來告訴讀者還有幾個沒畫 */
+  groupCount: number;
   checks: XvRow[];
 }
 
@@ -81,6 +83,7 @@ export function buildRelations(A: Analysis, st: AnalysisState): RelationsView {
     variance: calcVarianceComponents(A.rows, m),
     factors,
     multiVari: calcMultiVari(A.rows, m, A.boards, 30),
+    groupCount: new Set(A.rows.map((r) => String(r.group ?? "").trim() || "未分類")).size,
     checks: (A.xv ? A.xv.rows : []).map((r) => ({ k: r.k, src: r.src, st: st4(r.st), ev: r.ev })),
   };
 }
