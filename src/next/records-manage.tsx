@@ -1,8 +1,9 @@
 /* 展示層：雲端上傳與料號規格管理抽屜（複用 /api/records 與 lib/records-core、lib/part-spec-core 驗證） */
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, checkMeta, partSpecCanon, partSpecCheck } from "./engine.mjs";
-import { listPlaces, listSpecs, setDefaultSpec, uploadRecord } from "./cloud.mts";
+import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, checkMeta, partSpecBodyCheck, partSpecCanon, partSpecCheck } from "./engine.mjs";
+import type { PartSpecWin } from "./engine.mjs";
+import { fetchBytes, listPlaces, listSpecs, setDefaultSpec, uploadRecord } from "./cloud.mts";
 import type { CloudRecord } from "./cloud.mts";
 
 const METRIC_LABELS: Record<string, string> = {
@@ -143,7 +144,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
           </div>
           {places.length === 0 && part.trim() && (
             <p className="mute small">
-              尚未登錄此料號的有效受控座標檔？請由管理者在 <a href="/classic" target="_blank" rel="noopener">舊版畫面「記錄庫」</a> 登錄座標檔。
+              尚未登錄此料號的有效受控座標檔？請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔。
             </p>
           )}
           {missingRefs && (
@@ -168,6 +169,11 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
 }
 
 interface SpecRow { lsl: string; tgt: string; usl: string }
+const cellTxt = (v: number | null | undefined) => (v == null ? "" : String(v));
+const rowOf = (w: PartSpecWin | null | undefined): SpecRow => ({ lsl: cellTxt(w && w.lsl), tgt: cellTxt(w && w.tgt), usl: cellTxt(w && w.usl) });
+const numOrNull = (s: string) => (s.trim() === "" ? null : Number(s));
+const winOf = (r: SpecRow) => ({ lsl: numOrNull(r.lsl), tgt: numOrNull(r.tgt), usl: numOrNull(r.usl) });
+type GroupRows = Record<string, Record<string, SpecRow>>;
 const initRows = (): Record<string, SpecRow> => {
   const out: Record<string, SpecRow> = {};
   for (const k of PART_SPEC_METRICS) {
@@ -181,24 +187,78 @@ const initRows = (): Record<string, SpecRow> => {
   return out;
 };
 
-export function SpecModal(props: { initialPart: string; onClose: () => void; onSaved: (part: string) => void }) {
+/**
+ * 料號規格：以目前預設版本為底稿（全板、鋼板參考厚度與元件群組覆寫都帶入），存成新版本並設為預設。
+ * 元件群組覆寫與現行版相同：群組名稱須與量測資料的群組完全相同才會套用。
+ */
+export function SpecModal(props: { initialPart: string; groupNames?: string[]; onClose: () => void; onSaved: (part: string) => void }) {
   const [part, setPart] = useState(props.initialPart);
   const [specs, setSpecs] = useState<CloudRecord[]>([]);
   const [rows, setRows] = useState<Record<string, SpecRow>>(initRows);
   const [stencilRef, setStencilRef] = useState("120");
   const [note, setNote] = useState("");
+  const [groups, setGroups] = useState<GroupRows>({});
+  const [base, setBase] = useState<CloudRecord | null>(null);
+  const [newGroup, setNewGroup] = useState("");
+  const [newMetric, setNewMetric] = useState<string>(PART_SPEC_METRICS[0]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
 
-  async function refresh(p: string) {
+  /** 以預設版本為底稿；沒有預設版時用內建起始值 */
+  async function loadBase(f: NonNullable<ReturnType<typeof getFetch>>, def: CloudRecord | undefined) {
+    if (!def) {
+      setBase(null);
+      setRows(initRows());
+      setGroups({});
+      setStencilRef("120");
+      return;
+    }
+    const sc = partSpecBodyCheck(await fetchBytes(f, def, `規格 v${def.ver} `), { part: def.part });
+    if (sc.error || !sc.spec) throw new Error(sc.error || "規格檔格式不正確");
+    const sp = sc.spec;
+    const r: Record<string, SpecRow> = {};
+    for (const k of PART_SPEC_METRICS) r[k] = rowOf(sp.specs[k]);
+    const g: GroupRows = {};
+    for (const [name, ov] of Object.entries(sp.groups || {})) {
+      g[name] = {};
+      for (const [k, w] of Object.entries(ov)) g[name][k] = rowOf(w);
+    }
+    setRows(r);
+    setGroups(g);
+    setStencilRef(sp.stencilRef == null ? "120" : String(sp.stencilRef));
+    setBase(def);
+  }
+
+  async function refresh(p: string, keepDraft = false) {
     const f = getFetch();
     if (!f || !p.trim()) { setSpecs([]); return; }
     try {
-      setSpecs(await listSpecs(f, p.trim()));
+      const list = await listSpecs(f, p.trim());
+      setSpecs(list);
+      if (!keepDraft) await loadBase(f, list.find((x) => x.isDefault));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
     }
+  }
+
+  function addOverride() {
+    const g = newGroup.trim();
+    if (!g) { setErr("請填元件群組名稱"); return; }
+    if (groups[g] && groups[g][newMetric]) { setErr("這個元件群組已有此項目的覆寫"); return; }
+    setErr("");
+    setGroups({ ...groups, [g]: { ...(groups[g] || {}), [newMetric]: { ...rows[newMetric] } } });
+  }
+  function editOverride(g: string, k: string, q: keyof SpecRow, v: string) {
+    setGroups({ ...groups, [g]: { ...groups[g], [k]: { ...groups[g][k], [q]: v } } });
+  }
+  function removeOverride(g: string, k: string) {
+    const ov = { ...groups[g] };
+    delete ov[k];
+    const next = { ...groups };
+    if (Object.keys(ov).length) next[g] = ov;
+    else delete next[g];
+    setGroups(next);
   }
 
   useEffect(() => {
@@ -213,7 +273,7 @@ export function SpecModal(props: { initialPart: string; onClose: () => void; onS
     try {
       await setDefaultSpec(f, id);
       await refresh(part);
-      setMsg("已設為預設規格");
+      setMsg("已設為預設規格，表單已改用這個版本為底稿");
       props.onSaved(part.trim());
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
@@ -230,18 +290,19 @@ export function SpecModal(props: { initialPart: string; onClose: () => void; onS
     setErr("");
     setMsg("");
     try {
-      const specsObj: Record<string, { lsl: number | null; tgt: number | null; usl: number | null }> = {};
-      const numOrNull = (s: string) => (s.trim() === "" ? null : Number(s));
-      for (const k of PART_SPEC_METRICS) {
-        const r = rows[k];
-        specsObj[k] = { lsl: numOrNull(r.lsl), tgt: numOrNull(r.tgt), usl: numOrNull(r.usl) };
+      const specsObj: Record<string, PartSpecWin> = {};
+      for (const k of PART_SPEC_METRICS) specsObj[k] = winOf(rows[k]);
+      const groupsObj: Record<string, Record<string, PartSpecWin>> = {};
+      for (const [g, ov] of Object.entries(groups)) {
+        groupsObj[g] = {};
+        for (const [k, r] of Object.entries(ov)) groupsObj[g][k] = winOf(r);
       }
       const chk = partSpecCheck({
         schema: PART_SPEC_SCHEMA,
         part: part.trim(),
         stencilRef: Number(stencilRef) || 120,
         specs: specsObj,
-        groups: {},
+        groups: groupsObj,
         note: note.trim(),
       });
       if (chk.error) throw new Error(chk.error);
@@ -251,9 +312,11 @@ export function SpecModal(props: { initialPart: string; onClose: () => void; onS
         name: `${part.trim()}-spec.json`,
         part: part.trim(),
         note: String(chk.spec!.note || ""),
+        basedOn: base && base.part === part.trim() ? base.id : "",
       });
       await setDefaultSpec(f, rec.id);
-      await refresh(part);
+      await refresh(part, true);
+      setBase({ ...rec, isDefault: true });
       setMsg(`已建立規格 v${rec.ver} 並設為預設`);
       props.onSaved(part.trim());
     } catch (ex) {
@@ -310,6 +373,33 @@ export function SpecModal(props: { initialPart: string; onClose: () => void; onS
                 </div>
               ))}
             </div>
+            <fieldset className="spec-groups" data-testid="spec-groups">
+              <legend>元件群組覆寫</legend>
+              <p className="mute small">個別元件群組要用不同規格時加在這裡；群組名稱須與量測資料的群組完全相同才會套用。</p>
+              {Object.keys(groups).length === 0 && <p className="mute small">目前沒有群組覆寫，全部焊墊用全板規格。</p>}
+              {Object.entries(groups).map(([g, ov]) =>
+                Object.entries(ov).map(([k, r]) => (
+                  <div className="spec-row" key={g + "|" + k}>
+                    <span>{g} · {METRIC_LABELS[k] || k}</span>
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} LSL`} value={r.lsl} onChange={(e) => editOverride(g, k, "lsl", e.target.value)} />
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} 目標`} value={r.tgt} onChange={(e) => editOverride(g, k, "tgt", e.target.value)} />
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} USL`} value={r.usl} onChange={(e) => editOverride(g, k, "usl", e.target.value)} />
+                    <button type="button" className="btn ghost" onClick={() => removeOverride(g, k)} aria-label={`移除 ${g} ${METRIC_LABELS[k]} 覆寫`}>移除</button>
+                  </div>
+                )),
+              )}
+              <div className="charts">
+                <input list="spec-group-names" aria-label="覆寫的元件群組" placeholder="元件群組" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
+                <datalist id="spec-group-names">
+                  {(props.groupNames || []).map((g) => <option key={g} value={g} />)}
+                </datalist>
+                <select aria-label="覆寫的量測項目" value={newMetric} onChange={(e) => setNewMetric(e.target.value)}>
+                  {PART_SPEC_METRICS.map((k) => <option key={k} value={k}>{METRIC_LABELS[k] || k}</option>)}
+                </select>
+                <button type="button" className="btn" onClick={addOverride}>加入覆寫</button>
+              </div>
+            </fieldset>
+            {base && <p className="mute small">以 v{base.ver} 為底稿，存檔後成為新版本。</p>}
             {err && <p className="err">{err}</p>}
             {msg && <p className="note">{msg}</p>}
             <div className="charts">
@@ -317,9 +407,7 @@ export function SpecModal(props: { initialPart: string; onClose: () => void; onS
               <button type="button" className="btn" onClick={props.onClose}>關閉</button>
             </div>
           </form>
-          <p className="mute small">
-            群組覆寫、稽核紀錄與管理者權限請至 <a href="/classic" target="_blank" rel="noopener">舊版畫面「記錄庫」</a>。
-          </p>
+          <p className="mute small">稽核紀錄與帳號權限在頁首「記錄庫」。</p>
         </div>
       </div>
     </div>

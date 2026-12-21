@@ -5,7 +5,7 @@ import { EDITING_REC_ID, PAIR_CITE_OPEN, PICKER_AUTO_PART_FILTER, PICKER_FOR_RUN
 import { setTab } from "./comp-scope.mjs";
 import { IMP, PLACE, __set_PLACE, askDiscard, canApplyPlacePreview, closeConfirmModal, closeModal, curRun, decodeBytes, deleteSpecVersion, detectSide, esc, importSearchMatch, loadSpecRec, openConfirmModal, openModal, placeSave, placeShow, readBuf, readImportFile, reconvert, renderRuns, runHasAppliedPlace, runHasGridPos, runPart, saveControlledPlacement, saveRunsSoon, specCanDel, specDirty, switchRun, syncIdentityHints, syncPlaceToCurrentRun, toast, updateImportWorkflow, useSpec } from "./data-import.mjs";
 import { $, $$ } from "./dom.mjs";
-import { LAYOUT_PARSED, LAYOUT_SEL, LOAD_ERROR, REC_CONFIRM, REC_VER, REF_UPLOAD_SUBMIT, RecDB, __set_LAYOUT_SEL, __set_REC_CONFIRM, __set_REC_VER, fmtTime, recFind, recWhere, recordView, refreshLayoutRow, renderAdminUsers, renderAudit, renderRecords, runSrc, saveBytes, updateLoadStates } from "./records-db.mjs";
+import { LAYOUT_PARSED, LAYOUT_SEL, LOAD_ERROR, REC_CONFIRM, REC_VER, REF_UPLOAD_SUBMIT, RecDB, __set_LAYOUT_SEL, __set_REC_CONFIRM, __set_REC_VER, fmtTime, recFind, recWhere, recordView, refreshLayoutRow, renderAdminUsers, renderAudit, renderRecords, runSrc, saveBytes, updateLoadStates, correctionChoices } from "./records-db.mjs";
 /* ---------- 量測記錄與座標檔的對應證明（RFC-SPI-PROOF-20261028） ---------- */
 let PICKER_HIGHLIGHT = null, PICKER_PART_PRESET = null, PROOF_SEQ = 0, PART_LIST_LOADING = false;
 const PROOF_MARK = { ok: "✓", warn: "⚠", ng: "✗", none: "○" };
@@ -1753,7 +1753,7 @@ function setupRecPicker() {
     }
     if (act === "correct") {
       const all = RecDB.cache || await RecDB.list();
-      const choices = all.filter(x => x.kind === "spi" && x.lifecycle === "active" && x.part === rec.part && x.rev === rec.rev && x.side === rec.side && x.id !== id);
+      const choices = correctionChoices(all, rec);
       if (!choices.length) throw new Error("沒有可修正的有效紀錄");
       openCorrectModal(rec, choices);
       return;

@@ -6,6 +6,7 @@ import { openRecord } from "../render/problem-map.mjs";
 import { applyScope, setTab, syncScopeUI } from "./comp-scope.mjs";
 import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "./data-import.mjs";
 import { $, $$, OFFLINE, css } from "./dom.mjs";
+import { addZone, apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
 import { RecDB, recFind } from "./records-db.mjs";
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
@@ -92,10 +93,8 @@ const ZCOL=["#3D6E8F","#B5652B","#7A5BA6","#2C7A4C","#B5487A","#8A7A2C"];
 function persist(){saveRunsSoon()}
 /* ---------- 開孔設定 ---------- */
 function renderAperture(){const groups=[...new Set(S.rows.map(r=>r.group))],b0=S.rows[0]&&S.rows[0].board,hasCsv=S.rows.some(r=>r.apL!=null);
-  $("#apTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊尺寸 mm</th><th>開孔形狀</th><th>線性縮減 %</th><th>指定 L × W mm</th><th class="num">實際開孔 mm</th><th class="num">鋼板 µm</th><th class="num">面積比 AR</th><th class="num">寬厚比</th><th class="num">AR≥0.66 最大厚度</th><th>判讀</th></tr></thead><tbody>`+(groups.length?groups.map(g=>{
-    const ps0=padReps(S.rows.filter(r=>r.group===g)),geo=ps0.filter(p=>!geomAssumed(p,S)),noGeo=!geo.length,ps=noGeo?ps0:geo,r=ps[0],c=S.aperture.groups[g]||{},a=aperture(r,S),ars=noGeo?[NaN]:ps.map(p=>areaRatio(p,S)),asp=noGeo?NaN:Math.min(...ps.map(p=>aspectRatio(p,S))),arMin=Math.min(...ars),tmax=noGeo?NaN:Math.min(...ps.map(p=>maxThkForAR(p,S))),thk=[...new Set(ps0.map(p=>padThk(p,S)))].join("/");
-    /* 0.7 mm 估算幾何不判定面積比（與 detectIssues 同一規則） */
-    const st=noGeo?"na":arMin<.66||asp<1.5?"ng":arMin<.75?"warn":"ok",tip=noGeo?"缺焊墊／開孔尺寸，面積比無法判定；請填寫指定 L × W":arMin<.66?`AR 不足：改用 ≤ ${f(tmax,0)} µm（可用階梯鋼板局部減薄）或加大開孔`:asp<1.5?"寬厚比 < 1.5，細間距易堵孔":arMin<.75?"接近下限，建議使用奈米塗層或電鑄鋼板":"符合 IPC-7525";
+  $("#apTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊尺寸 mm</th><th>開孔形狀</th><th>線性縮減 %</th><th>指定 L × W mm</th><th class="num">實際開孔 mm</th><th class="num">鋼板 µm</th><th class="num">面積比 AR</th><th class="num">寬厚比</th><th class="num">AR≥0.66 最大厚度</th><th>判讀</th></tr></thead><tbody>`+(groups.length?apertureRows(S).map(R=>{
+    const {g,noGeo,r,c,a,ars,asp,arMin,tmax,thk,st,tip}=R;
     const gid=g.replace(/[^\w]/g,"_");
     return`<tr><td>${g}</td><td class="num mono">${noGeo?"未提供":r.shape==="round"?"Ø"+f(r.w,2):f(r.w,2)+" × "+f(r.d,2)}</td>
       <td><select id="aps-${gid}" data-g="${g}" data-f="shape"><option value="pad" ${!c.shape||c.shape==="pad"?"selected":""}>同焊墊</option><option value="rect" ${c.shape==="rect"?"selected":""}>矩形</option><option value="round" ${c.shape==="round"?"selected":""}>圓形</option></select></td>
@@ -120,11 +119,10 @@ function renderGeomPadStatus(){
   if(box&&tbl&&c.uncovered&&c.uncovered.length){box.hidden=false;tbl.innerHTML=`<thead><tr><th>未涵蓋焊墊</th></tr></thead><tbody>`+c.uncovered.slice(0,200).map(p=>`<tr><td class="mono">${esc(p)}</td></tr>`).join("")+(c.uncovered.length>200?`<tr><td class="note">…另有 ${c.uncovered.length-200} 個</td></tr>`:"")+"</tbody>"}
   else if(box)box.hidden=true;
 }
-function boardBounds(){const[xa,xb]=minMax(S.rows,r=>r.x),[ya,yb]=minMax(S.rows,r=>r.y);return{x0:xa-3,x1:xb+3,y0:ya-3,y1:yb+3}}
-function zoneRect(z){if(z.mode!=="group")return{x0:Math.min(z.x0,z.x1),x1:Math.max(z.x0,z.x1),y0:Math.min(z.y0,z.y1),y1:Math.max(z.y0,z.y1)};
-  const ps=S.rows.filter(r=>r.group===z.group&&r.board===S.rows[0].board);if(!ps.length)return null;
-  return{x0:Math.min(...ps.map(r=>r.x-r.w/2))-.6,x1:Math.max(...ps.map(r=>r.x+r.w/2))+.6,y0:Math.min(...ps.map(r=>r.y-r.d/2))-.6,y1:Math.max(...ps.map(r=>r.y+r.d/2))+.6}}
-function zoneCounts(){const b0=S.rows[0]&&S.rows[0].board,c={},base={n:0};for(const r of padReps(S.rows)){const z=zoneOf(r,{...S,step:{...S.step,on:true}});if(z)c[z.id]=(c[z.id]||0)+1;else base.n++}return{c,base:base.n}}
+/* 板面範圍、區域矩形與區域焊墊數由 domain/stencil-view.mjs 提供（新版面「鋼板設定」同一份） */
+function boardBounds(){return boardBoundsOf(S.rows)}
+function zoneRect(z){return zoneRectOf(z,S.rows)}
+function zoneCounts(){return zonePadCounts(S)}
 function zonesChanged(){persist();syncControls();recompute()}
 function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base}=zoneCounts();
   $("#zoneTbl").innerHTML=`<thead><tr><th>框選</th><th>名稱</th><th>範圍方式</th><th>位置</th><th>厚度 µm</th><th class="num">焊墊數</th><th></th></tr></thead><tbody>`+S.step.zones.map((z,i)=>`<tr>
@@ -139,8 +137,7 @@ function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base
     +`<tr><td></td><td class="note" colspan="3">其餘焊墊（基礎厚度）</td><td class="mono">${S.stencil}</td><td class="num mono">${base}</td><td></td></tr></tbody>`;
   $("#zoneSum").textContent=S.step.on?"":"目前關閉，設定會保留，勾選後才套用到判定";
   $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const z=S.step.zones[+el.dataset.i],k=el.dataset.f;
-    if(k==="name")z.name=safeId(el.value)||"區域";else if(k==="mode"){z.mode=el.value;if(z.mode==="rect"){const R=zoneRect({...z,mode:"group"})||boardBounds();Object.assign(z,{x0:+R.x0.toFixed(1),y0:+R.y0.toFixed(1),x1:+R.x1.toFixed(1),y1:+R.y1.toFixed(1)})}}
-    else if(k==="group")z.group=el.value;else{const v=parseFloat(el.value);if(isFinite(v))z[k]=v}zonesChanged()});
+    editZone(S,+el.dataset.i,k,el.value);zonesChanged()});
   $$("#zoneTbl input[name=selZone]").forEach(el=>el.onchange=()=>{S.selZone=S.step.zones[+el.dataset.i].id;drawZoneMap()});
   $$("#zoneTbl [data-del]").forEach(b=>b.onclick=()=>{S.step.zones.splice(+b.dataset.del,1);zonesChanged()});
   drawZoneMap()}

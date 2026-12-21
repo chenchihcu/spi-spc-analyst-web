@@ -251,9 +251,12 @@ function updateLoadStates(){const run=curRun(),src=runSrc(run),unmatched=src?.un
 function srcLine(s){return s?`批號 ${s.lot}｜產品料號 ${s.part}${s.supplierWo?"｜廠商工單 "+s.supplierWo:""}${s.outsourceWo?"｜委外工單 "+s.outsourceWo:""}${s.side?"｜"+s.side+" 面":""}｜原始檔 ${s.name}（SHA-256 ${String(s.sha256).slice(0,12)}…，${s.user}，${fmtTime(s.created)}）${s.placePart?`｜座標檔 ${s.placePart} ${s.placeRev}`:""}`:""}
 /* ---------- 資料庫頁 ---------- */
 let REC_CONFIRM=null,REC_VER={};
+/* 管理者帳號：讀取與授予／撤銷（現行版與新版面共用） */
+async function adminUsersList(){const j=await RecDB.jfetch("/api/admin/users");return Array.isArray(j.users)?j.users:[]}
+async function setAdminRole(user,isAdmin){return RecDB.jfetch("/api/admin/users",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({user,isAdmin:!!isAdmin})})}
 async function renderAdminUsers(){const section=$("#adminUsersSection");if(!section)return;section.hidden=RecDB.mode!=="cloud"||!RecDB.isAdmin;if(section.hidden)return;
-  const box=$("#adminUsers"),state=$("#adminUsersState");try{const j=await RecDB.jfetch("/api/admin/users");box.innerHTML=`<table><thead><tr><th>登入帳號</th><th>角色</th><th>操作</th></tr></thead><tbody>${j.users.map(u=>`<tr><td>${esc(u.user)}</td><td>${u.isAdmin?"管理者":"一般使用者"}</td><td><button type="button" data-role-user="${esc(u.user)}" data-role-grant="${u.isAdmin?"0":"1"}">${u.isAdmin?"撤銷管理者":"授予管理者"}</button></td></tr>`).join("")}</tbody></table>`;state.textContent="";
-    box.querySelectorAll("[data-role-user]").forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{await RecDB.jfetch("/api/admin/users",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:btn.dataset.roleUser,isAdmin:btn.dataset.roleGrant==="1"})});await renderAdminUsers()}catch(e){state.textContent=e.message;btn.disabled=false}})}
+  const box=$("#adminUsers"),state=$("#adminUsersState");try{const users=await adminUsersList();box.innerHTML=`<table><thead><tr><th>登入帳號</th><th>角色</th><th>操作</th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.user)}</td><td>${u.isAdmin?"管理者":"一般使用者"}</td><td><button type="button" data-role-user="${esc(u.user)}" data-role-grant="${u.isAdmin?"0":"1"}">${u.isAdmin?"撤銷管理者":"授予管理者"}</button></td></tr>`).join("")}</tbody></table>`;state.textContent="";
+    box.querySelectorAll("[data-role-user]").forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{await setAdminRole(btn.dataset.roleUser,btn.dataset.roleGrant==="1");await renderAdminUsers()}catch(e){state.textContent=e.message;btn.disabled=false}})}
   catch(e){state.textContent="無法讀取角色："+e.message}}
 async function renderRecords(force){await renderRecPicker(force);}
 function auditFp(e){
@@ -400,6 +403,19 @@ function openLayoutRegister(){if(typeof openRecPickerModal!=="function")return;
   }else renderLayoutList()}
 /* 紀錄庫：登錄板面圖檔（管理者，支援多圖層拖放自動配對） */
 var UP_LAY_QUEUE=[];
+/* 板面圖檔批次存入前的檢查（現行版登錄表單與新版面記錄庫共用）：ready 為已解析且選了圖層的檔案；回傳錯誤文字，沒有問題回 "" */
+function layoutQueueError(ready){
+  if(!ready.length)return"請為每個有效圖檔指定圖層（錫膏／銅箔／板框）";
+  const dupLayers=ready.map(x=>x.layer);
+  if(new Set(dupLayers).size!==dupLayers.length)return"佇列中每個圖層最多只能有一份檔案";
+  for(const it of ready){
+    if(it.layer!=="outline"&&!it.parsed.padCount)return`${it.file.name} 沒有焊墊，不能選錫膏層或銅箔層`;
+    if(it.layer==="outline"&&!it.parsed.draws.length)return`${it.file.name} 沒有板框線段，不能選板框`;
+  }
+  return"";
+}
+/* 「修正既有」可取代的對象：同料號、版次、面別的其他有效量測紀錄（現行版與新版面共用） */
+function correctionChoices(all,rec){return(all||[]).filter(x=>x.kind==="spi"&&x.lifecycle==="active"&&x.part===rec.part&&x.rev===rec.rev&&x.side===rec.side&&x.id!==rec.id)}
 function upLayInfoText(p){if(!p)return"";if(p.error)return"";
   const b=p.bbox,size=b?`範圍 ${(b[2]-b[0]).toFixed(1)} × ${(b[3]-b[1]).toFixed(1)} mm`:"";
   const n=p.padCount?`${p.padCount.toLocaleString()} 個焊墊`:`${p.draws.length.toLocaleString()} 條線段`;
@@ -486,13 +502,8 @@ function initLayoutForm(){const file=$("#upLayFile");if(!file)return;
     const btn=$("#btnSubmitRef");
     if(UP_LAY_QUEUE.length){
       const ready=UP_LAY_QUEUE.filter(x=>!x.error&&x.parsed&&x.layer);
-      if(!ready.length){state.innerHTML='<span class="err">請為每個有效圖檔指定圖層（錫膏／銅箔／板框）</span>';return}
-      const dupLayers=ready.map(x=>x.layer);
-      if(new Set(dupLayers).size!==dupLayers.length){state.innerHTML='<span class="err">佇列中每個圖層最多只能有一份檔案</span>';return}
-      for(const it of ready){
-        if(it.layer!=="outline"&&!it.parsed.padCount){state.innerHTML=`<span class="err">${esc(it.file.name)} 沒有焊墊，不能選錫膏層或銅箔層</span>`;return}
-        if(it.layer==="outline"&&!it.parsed.draws.length){state.innerHTML=`<span class="err">${esc(it.file.name)} 沒有板框線段，不能選板框</span>`;return}
-      }
+      const qErr=layoutQueueError(ready);
+      if(qErr){state.innerHTML=`<span class="err">${esc(qErr)}</span>`;return}
       if(btn)btn.disabled=true;
       if(typeof setRecProgress==="function")setRecProgress(true);
       const savedNames=[];const errs=[];
@@ -539,4 +550,4 @@ function __set_UP_LAY_FILE(v){UP_LAY_FILE=v;return v}
 function __set_UP_LAY_PARSED(v){UP_LAY_PARSED=v;return v}
 function __set_UP_LAY_BYTES(v){UP_LAY_BYTES=v;return v}
 function __set_UP_LAY_QUEUE(v){UP_LAY_QUEUE=v;return v}
-export { AUDIT_PAGE, AUDIT_ROWS, LAST_PLACE_SYNC, LAYOUT_PARSED, LAYOUT_SEL, LAYOUT_SEL_GEN, LOAD_ERROR, LocalRec, PICKER_FOCUS_LAYOUT, REC_CONFIRM, REC_VER, REF_UPLOAD_SUBMIT, RecDB, SPI_LC_TEXT, UP_LAY_BYTES, UP_LAY_FILE, UP_LAY_PARSED, UP_LAY_QUEUE, __set_LAST_PLACE_SYNC, __set_LAYOUT_SEL, __set_REC_CONFIRM, __set_REC_VER, __set_UP_LAY_BYTES, __set_UP_LAY_FILE, __set_UP_LAY_PARSED, __set_UP_LAY_QUEUE, applyLayoutAperture, attachLayoutToRun, auditActName, auditFp, auditKind, auditKindName, auditSwitch, auditVer, computeQualitySnapshot, fmtTime, gunzipBytes, gzipBytes, initLayoutForm, layoutIdsFor, layoutKey, layoutRowText, loadLayoutLayers, loadStateModel, newRecId, openAuditDeleteModal, openLayoutRegister, recCheck, recFind, recSame, recWhere, recordView, refreshLayoutRow, renderAdminUsers, renderAudit, renderLayoutList, renderLayoutQueue, renderRecords, runSrc, saveBytes, sha256Hex, sha256js, srcInfo, srcLine, syncLayoutToCurrentRun, upLayInfoText, updateLoadStates };
+export { adminUsersList, setAdminRole, correctionChoices, layoutQueueError, AUDIT_PAGE, AUDIT_ROWS, LAST_PLACE_SYNC, LAYOUT_PARSED, LAYOUT_SEL, LAYOUT_SEL_GEN, LOAD_ERROR, LocalRec, PICKER_FOCUS_LAYOUT, REC_CONFIRM, REC_VER, REF_UPLOAD_SUBMIT, RecDB, SPI_LC_TEXT, UP_LAY_BYTES, UP_LAY_FILE, UP_LAY_PARSED, UP_LAY_QUEUE, __set_LAST_PLACE_SYNC, __set_LAYOUT_SEL, __set_REC_CONFIRM, __set_REC_VER, __set_UP_LAY_BYTES, __set_UP_LAY_FILE, __set_UP_LAY_PARSED, __set_UP_LAY_QUEUE, applyLayoutAperture, attachLayoutToRun, auditActName, auditFp, auditKind, auditKindName, auditSwitch, auditVer, computeQualitySnapshot, fmtTime, gunzipBytes, gzipBytes, initLayoutForm, layoutIdsFor, layoutKey, layoutRowText, loadLayoutLayers, loadStateModel, newRecId, openAuditDeleteModal, openLayoutRegister, recCheck, recFind, recSame, recWhere, recordView, refreshLayoutRow, renderAdminUsers, renderAudit, renderLayoutList, renderLayoutQueue, renderRecords, runSrc, saveBytes, sha256Hex, sha256js, srcInfo, srcLine, syncLayoutToCurrentRun, upLayInfoText, updateLoadStates };

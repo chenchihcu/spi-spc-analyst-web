@@ -10,7 +10,8 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import type { LegacyRecord } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -26,6 +27,8 @@ import { AiPanel } from "./ai.tsx";
 import type { RunSource } from "./exports.tsx";
 import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
+import { StencilModal } from "./stencil.tsx";
+import { RecordsModal } from "./records.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -168,6 +171,8 @@ export function App() {
   const [aiMap, setAiMap] = useState<Record<number, string>>({});
   const [showUpload, setShowUpload] = useState(false);
   const [showSpec, setShowSpec] = useState(false);
+  const [showStencil, setShowStencil] = useState(false);
+  const [showRecords, setShowRecords] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
   const [settingsTick, setSettingsTick] = useState(0);
@@ -286,6 +291,9 @@ export function App() {
         </nav>
         {ON_SITE && (
           <nav className="site" aria-label="網站">
+            <button type="button" className="btn ghost" onClick={() => setShowRecords(true)}>
+              記錄庫
+            </button>
             <button type="button" className="btn ghost" onClick={() => setShowSettings(true)}>
               設定
             </button>
@@ -372,11 +380,14 @@ export function App() {
               runs={runs}
               onPick={switchRun}
               onRemove={removeRun}
+              onOpenLegacy={(name, bytes, stencil) => openFile(name, bytes, stencil ? { stencil } : {})}
+              onRename={(id, name) => setRuns((old) => old.map((r) => (r.id === id ? renameRun(r, name) : r)))}
               onOpened={onOpened}
               onSample={() => loadRuns(sampleRuns(), true)}
               onFile={onFile}
               onOpenUpload={() => setShowUpload(true)}
               onOpenSpec={() => setShowSpec(true)}
+              onOpenStencil={() => setShowStencil(true)}
               cloudGen={cloudGen}
               onStart={() => {
                 setStarted(true);
@@ -444,8 +455,17 @@ export function App() {
       {showSpec && (
         <SpecModal
           initialPart={trace.part || ""}
+          groupNames={run ? [...new Set(run.rows.map((r) => String(r.group)))] : []}
           onClose={() => setShowSpec(false)}
           onSaved={() => setCloudGen((g) => g + 1)}
+        />
+      )}
+      {showRecords && <RecordsModal onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />}
+      {showStencil && run && (
+        <StencilModal
+          run={run}
+          onChange={(next) => setRuns((old) => old.map((r) => (r.id === next.id ? next : r)))}
+          onClose={() => setShowStencil(false)}
         />
       )}
       {showSettings && (
@@ -459,6 +479,112 @@ export function App() {
         />
       )}
     </div>
+  );
+}
+
+const LEGACY_KIND: Record<string, string> = { spi: "量測", place: "座標檔", spec: "料號規格", layout: "板面圖檔" };
+
+/** 這台瀏覽器的舊資料（只讀）：v10.3.0 前存在瀏覽器裡的紀錄，可下載原始檔，量測檔也可直接開啟分析；沒有舊資料時不顯示 */
+function LegacyPanel(props: { onOpen: (name: string, bytes: Uint8Array, stencil: number | null) => void }) {
+  const [recs, setRecs] = useState<LegacyRecord[]>([]);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    legacyRecords().then((l) => live && setRecs(l));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!recs.length) return null;
+  async function get(r: LegacyRecord, open: boolean) {
+    setErr("");
+    try {
+      const bytes = await legacyFile(r);
+      if (open) {
+        props.onOpen(r.name, bytes, r.stencil);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = r.name || r.id;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setErr(`${r.name}：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return (
+    <details className="drop dim" data-testid="legacy">
+      <summary>
+        <b>這台瀏覽器的舊資料 {recs.length} 筆</b> <span className="mute small">（唯讀；可下載原始檔或開啟量測檔分析）</span>
+      </summary>
+      <ul className="recs">
+        {recs.map((r) => (
+          <li key={r.id}>
+            <div className="rec-main">
+              <b>{[r.part, r.rev, r.side].filter(Boolean).join(" ") || r.name}</b> <span className="pill">{LEGACY_KIND[r.kind] || r.kind}</span>
+              <div className="mute small">{[r.lot && `批號 ${r.lot}`, r.name, r.created ? new Date(r.created).toLocaleDateString("zh-Hant") : ""].filter(Boolean).join(" · ")}</div>
+            </div>
+            <button type="button" className="btn" onClick={() => get(r, false)}>
+              下載原始檔
+            </button>
+            {r.kind === "spi" && (
+              <button type="button" className="btn" onClick={() => get(r, true)}>
+                開啟分析
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {err && <p className="err">{err}</p>}
+    </details>
+  );
+}
+
+/** 回合清單一列：名稱（點選切換）、板數與筆數、鋼板厚度、改名、移除；改名規則與現行版「回合管理」相同（safeId） */
+function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemove: () => void; onRename: (name: string) => void }) {
+  const [edit, setEdit] = useState<string | null>(null);
+  const f = runFacts(props.run);
+  const done = () => {
+    if (edit !== null && edit.trim() && edit !== props.run.name) props.onRename(edit);
+    setEdit(null);
+  };
+  return (
+    <li className={props.current ? "on" : ""}>
+      {edit === null ? (
+        <button type="button" className="link" onClick={props.onPick} aria-current={props.current ? "true" : undefined}>
+          {props.run.name}
+        </button>
+      ) : (
+        <input
+          type="text"
+          value={edit}
+          autoFocus
+          aria-label={"回合名稱：" + props.run.name}
+          onChange={(e) => setEdit(e.target.value)}
+          onBlur={done}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") done();
+            if (e.key === "Escape") setEdit(null);
+          }}
+        />
+      )}
+      {props.run.cfg.specSrc === "none" && <span className="pill ng">沒有規格</span>}
+      <span className="mute small">
+        {f.boards.length} 片板 · {f.pads.toLocaleString("zh-Hant")} 筆 · 鋼板 {String(props.run.cfg.stencil)} µm
+      </span>
+      {edit === null && (
+        <button type="button" className="btn ghost" onClick={() => setEdit(props.run.name)} aria-label={"改名 " + props.run.name}>
+          改名
+        </button>
+      )}
+      <button type="button" className="btn ghost" onClick={props.onRemove} aria-label={"移除 " + props.run.name}>
+        移除
+      </button>
+    </li>
   );
 }
 
@@ -529,11 +655,14 @@ function LoadPage(props: {
   runs: Run[];
   onPick: (id: number) => void;
   onRemove: (id: number) => void;
+  onRename: (id: number, name: string) => void;
+  onOpenLegacy: (name: string, bytes: Uint8Array, stencil: number | null) => void;
   onOpened: (o: Opened) => void;
   onSample: () => void;
   onFile: (e: ChangeEvent<HTMLInputElement>) => void;
   onOpenUpload?: () => void;
   onOpenSpec?: () => void;
+  onOpenStencil?: () => void;
   cloudGen?: number;
   onStart: () => void;
 }) {
@@ -564,23 +693,16 @@ function LoadPage(props: {
               <span className="mute">登入正式站後才能從雲端開啟；預覽頁先用量測檔內的座標。</span>
             </div>
           )}
+          <LegacyPanel onOpen={props.onOpenLegacy} />
           {props.fileAsk && <FileAskBox ask={props.fileAsk} onAnswer={props.onFileAnswer} onCancel={props.onFileCancel} />}
           {props.loadError && <p className="err">{props.loadError}</p>}
-          {props.runs.length > 1 && (
+          {props.runs.length > 0 && (
             <div className="runs" data-testid="runs">
               <b>已載入 {props.runs.length} 個回合</b>
               <span className="mute small">最多 {MAX_RUNS} 個；「比較與報告」可以挑兩個比較</span>
               <ul>
                 {props.runs.map((r) => (
-                  <li key={r.id} className={r.id === props.run?.id ? "on" : ""}>
-                    <button type="button" className="link" onClick={() => props.onPick(r.id)} aria-current={r.id === props.run?.id ? "true" : undefined}>
-                      {r.name}
-                    </button>
-                    {r.cfg.specSrc === "none" && <span className="pill ng">沒有規格</span>}
-                    <button type="button" className="btn ghost" onClick={() => props.onRemove(r.id)} aria-label={"移除 " + r.name}>
-                      移除
-                    </button>
-                  </li>
+                  <RunItem key={r.id} run={r} current={r.id === props.run?.id} onPick={() => props.onPick(r.id)} onRemove={() => props.onRemove(r.id)} onRename={(n) => props.onRename(r.id, n)} />
                 ))}
               </ul>
             </div>
@@ -595,6 +717,13 @@ function LoadPage(props: {
                 <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
               )}
             </ul>
+          )}
+          {run && props.onOpenStencil && (
+            <div className="charts">
+              <button type="button" className="btn" onClick={props.onOpenStencil} data-testid="open-stencil">
+                鋼板設定（{String(run.cfg.stencil)} µm）
+              </button>
+            </div>
           )}
         </div>
         <div>

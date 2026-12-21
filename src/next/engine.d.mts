@@ -15,6 +15,8 @@ export interface Run {
   cfg: { specs: Record<string, Spec>; stencil: number; [k: string]: unknown };
   sample: boolean;
   heightUnit?: string;
+  /** 高度由高度 % 換算 µm 時所用的鋼板厚度（改厚度時重算） */
+  hPctThk?: number;
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
@@ -23,6 +25,73 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 export function sampleRuns(): Run[];
 export function runFromCsv(name: string, text: string): Run;
 export function runFacts(run: Run): RunFacts;
+export function renameRun(run: Run, name: string): Run;
+export interface LegacyRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; stencil: number | null; created: number; bytes: number; sha256: string }
+/** 這台瀏覽器的舊資料（只讀）；沒有資料庫時回空陣列 */
+export function legacyRecords(): Promise<LegacyRecord[]>;
+export function legacyFile(rec: LegacyRecord): Promise<Uint8Array>;
+
+/** 記錄庫的一筆紀錄（現行版 recordView 的欄位） */
+export interface DbRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; user: string; created: number; lifecycle: string; isDefault?: boolean; placeId?: string; layer?: string; unit?: string; comps?: number; note?: string; sha256?: string; bytes?: number; [k: string]: unknown }
+export interface AuditEntry { seq?: number; at: number; action: string; by?: string; kind?: string; part?: string; lot?: string; name?: string; sha256?: string; [k: string]: unknown }
+export interface RecDb {
+  mode: string;
+  me: string;
+  isAdmin: boolean;
+  ready: Promise<void> | null;
+  list(): Promise<DbRecord[]>;
+  del(id: string): Promise<unknown>;
+  batchDelete(ids: string[]): Promise<{ deleted?: string[]; failed?: { id: string; error: string }[]; [k: string]: unknown }>;
+  updateMeta(id: string, patch: Record<string, unknown>): Promise<unknown>;
+  manage(id: string, action: string, targetId?: string | null, details?: Record<string, unknown>): Promise<unknown>;
+  setDefaultPlace(id: string): Promise<unknown>;
+  audit(before?: number | null): Promise<AuditEntry[] & { hasMore?: boolean; next?: number | null }>;
+  auditDel(seq: number): Promise<unknown>;
+}
+export function recordsDb(): RecDb;
+export function downloadRecord(rec: DbRecord): Promise<boolean>;
+export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string }
+export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
+export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;
+export function savePlacement(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }, part: string, rev: string, side: string, unit: string): Promise<DbRecord>;
+export function correctionChoices(all: DbRecord[], rec: DbRecord): DbRecord[];
+export const LAYOUT_LAYER_NAME: Record<string, string>;
+export interface ApertureRow {
+  g: string;
+  noGeo: boolean;
+  pad: { shape: string; w: number; d: number } | null;
+  cfg: { shape?: string; red?: number; L?: number; W?: number };
+  ap: { shape: string; L: number; W: number; src: string } | null;
+  arMin: number;
+  arMax: number;
+  asp: number;
+  tmax: number;
+  thk: string;
+  st: "na" | "ok" | "warn" | "ng";
+  tip: string;
+}
+export interface StencilView {
+  stencil: number;
+  sqDir: "X" | "Y";
+  hPct: boolean;
+  csvAperture: boolean;
+  rows: ApertureRow[];
+  geometry: { total: number; rate: number; pendingVerify?: boolean; reason?: string; uncovered?: string[] } | null;
+  step: { on: boolean; zones: StepZone[]; basePads: number };
+  groups: string[];
+}
+export interface StepZone { id: number; name: string; mode: "group" | "rect"; group: string; x0: number; y0: number; x1: number; y1: number; t: number; pads: number }
+/** 鋼板設定（與現行版「鋼板規格設定」同一套計算） */
+export function stencilView(run: Run): StencilView;
+export function withStencil(run: Run, t: number): Run;
+export function withAperture(run: Run, g: string, field: string, value: string): Run;
+export function withSqDir(run: Run, dir: string): Run;
+export function withGeometry(run: Run, text: string): Run;
+export function withoutGeometry(run: Run): Run;
+export function withStepOn(run: Run, on: boolean): Run;
+export function withZoneAdded(run: Run): Run;
+export function withZoneEdit(run: Run, i: number, k: string, value: string): Run;
+export function withZoneRemoved(run: Run, i: number): Run;
 /** parsePlacement 的結果（只在新版面內轉交，不讀內容） */
 export type PlaceRes = { items: unknown[]; [k: string]: unknown };
 export interface SpecPick { rec: { id: string; part: string; ver: number; sha256: string; isDefault: boolean; user: string; created: number }; spec: { stencilRef?: number; note?: string; [k: string]: unknown } }
@@ -174,3 +243,10 @@ export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: R
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;
 export function aiEffortApplies(provider: string, model: string): boolean;
 export const AI_EFFORT_OPTION_TEXT: Record<string, string>;
+
+export interface AdminUser { user: string; isAdmin: boolean }
+export function adminUsersList(): Promise<AdminUser[]>;
+export function setAdminRole(user: string, isAdmin: boolean): Promise<unknown>;
+export interface PartSpecWin { lsl: number | null; tgt: number | null; usl: number | null }
+export interface PartSpecBody { schema: string; part: string; stencilRef: number | null; specs: Record<string, PartSpecWin>; groups: Record<string, Record<string, PartSpecWin>>; note: string }
+export function partSpecBodyCheck(u8: Uint8Array, meta: { part: string }): { error?: string; spec?: PartSpecBody };
