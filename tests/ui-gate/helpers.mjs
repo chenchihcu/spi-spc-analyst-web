@@ -22,8 +22,8 @@ async function submitLogin(page, cred) {
 }
 
 /** Same-origin form login as verify-spi-spc journeys.login。
- *  start：登入後要回到的頁面。首頁（/）是新版面；舊版主畫面在 /classic，未登入時兩者都先導到登入頁。 */
-export async function loginViaForm(page, start = '/classic') {
+ *  start：登入後要回到的頁面。首頁（/）是唯一的主畫面；舊網址 /classic 轉到首頁，未登入時都先導到登入頁。 */
+export async function loginViaForm(page, start = '/') {
   page.setDefaultTimeout(120_000);
   const cred = loadCredentials();
   const version = cred.version;
@@ -43,9 +43,9 @@ export async function loginFromLoginPage(page) {
   await page.goto('/__login');
   await expect(page.locator('#loginForm')).toBeVisible();
   await submitLogin(page, cred);
-  // 登入後的首頁是新版面：載入頁、版本號與舊版畫面入口
+  // 登入後的首頁：載入頁與版本號；舊版畫面已移除，不再有入口
   await expect(page.locator('#appVer')).toHaveText(`v${cred.version}`);
   await expect(page.locator('#h-load')).toBeVisible();
-  await expect(page.locator('[data-testid=classic-link]')).toHaveAttribute('href', '/classic');
+  await expect(page.locator('[data-testid=classic-link]')).toHaveCount(0);
   return cred;
 }

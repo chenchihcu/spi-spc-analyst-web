@@ -234,6 +234,7 @@ export function withoutGeometry(run) {
 let RECDB_READY = null;
 /** 記錄庫連線：第一次呼叫時讀登入身分（/__me，與現行版相同），登入時改用雲端資料庫 */
 export function recordsDb() {
+  if (!RECDB_READY && typeof window !== "undefined" && window.SPI_OFFLINE) RECDB_READY = RecDB.ready = Promise.resolve(); // 離線版不連雲端
   if (!RECDB_READY) {
     RECDB_READY = RecDB.ready = fetch("/__me", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
