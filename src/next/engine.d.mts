@@ -15,6 +15,8 @@ export interface Run {
   cfg: { specs: Record<string, Spec>; stencil: number; [k: string]: unknown };
   sample: boolean;
   heightUnit?: string;
+  /** 高度由高度 % 換算 µm 時所用的鋼板厚度（改厚度時重算） */
+  hPctThk?: number;
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
@@ -23,6 +25,35 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 export function sampleRuns(): Run[];
 export function runFromCsv(name: string, text: string): Run;
 export function runFacts(run: Run): RunFacts;
+export interface ApertureRow {
+  g: string;
+  noGeo: boolean;
+  pad: { shape: string; w: number; d: number } | null;
+  cfg: { shape?: string; red?: number; L?: number; W?: number };
+  ap: { shape: string; L: number; W: number; src: string } | null;
+  arMin: number;
+  arMax: number;
+  asp: number;
+  tmax: number;
+  thk: string;
+  st: "na" | "ok" | "warn" | "ng";
+  tip: string;
+}
+export interface StencilView {
+  stencil: number;
+  sqDir: "X" | "Y";
+  hPct: boolean;
+  csvAperture: boolean;
+  rows: ApertureRow[];
+  geometry: { total: number; rate: number; pendingVerify?: boolean; reason?: string; uncovered?: string[] } | null;
+}
+/** 鋼板設定（與現行版「鋼板規格設定」同一套計算） */
+export function stencilView(run: Run): StencilView;
+export function withStencil(run: Run, t: number): Run;
+export function withAperture(run: Run, g: string, field: string, value: string): Run;
+export function withSqDir(run: Run, dir: string): Run;
+export function withGeometry(run: Run, text: string): Run;
+export function withoutGeometry(run: Run): Run;
 /** parsePlacement 的結果（只在新版面內轉交，不讀內容） */
 export type PlaceRes = { items: unknown[]; [k: string]: unknown };
 export interface SpecPick { rec: { id: string; part: string; ver: number; sha256: string; isDefault: boolean; user: string; created: number }; spec: { stencilRef?: number; note?: string; [k: string]: unknown } }

@@ -26,6 +26,7 @@ import { AiPanel } from "./ai.tsx";
 import type { RunSource } from "./exports.tsx";
 import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
+import { StencilModal } from "./stencil.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -168,6 +169,7 @@ export function App() {
   const [aiMap, setAiMap] = useState<Record<number, string>>({});
   const [showUpload, setShowUpload] = useState(false);
   const [showSpec, setShowSpec] = useState(false);
+  const [showStencil, setShowStencil] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
   const [settingsTick, setSettingsTick] = useState(0);
@@ -377,6 +379,7 @@ export function App() {
               onFile={onFile}
               onOpenUpload={() => setShowUpload(true)}
               onOpenSpec={() => setShowSpec(true)}
+              onOpenStencil={() => setShowStencil(true)}
               cloudGen={cloudGen}
               onStart={() => {
                 setStarted(true);
@@ -446,6 +449,13 @@ export function App() {
           initialPart={trace.part || ""}
           onClose={() => setShowSpec(false)}
           onSaved={() => setCloudGen((g) => g + 1)}
+        />
+      )}
+      {showStencil && run && (
+        <StencilModal
+          run={run}
+          onChange={(next) => setRuns((old) => old.map((r) => (r.id === next.id ? next : r)))}
+          onClose={() => setShowStencil(false)}
         />
       )}
       {showSettings && (
@@ -534,6 +544,7 @@ function LoadPage(props: {
   onFile: (e: ChangeEvent<HTMLInputElement>) => void;
   onOpenUpload?: () => void;
   onOpenSpec?: () => void;
+  onOpenStencil?: () => void;
   cloudGen?: number;
   onStart: () => void;
 }) {
@@ -595,6 +606,13 @@ function LoadPage(props: {
                 <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
               )}
             </ul>
+          )}
+          {run && props.onOpenStencil && (
+            <div className="charts">
+              <button type="button" className="btn" onClick={props.onOpenStencil} data-testid="open-stencil">
+                鋼板設定（{String(run.cfg.stencil)} µm）
+              </button>
+            </div>
           )}
         </div>
         <div>

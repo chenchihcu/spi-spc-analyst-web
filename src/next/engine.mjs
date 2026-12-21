@@ -4,6 +4,8 @@
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
+import { buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, updatePadCoverageState } from "../core/core.mjs";
+import { apertureRows } from "../domain/stencil-view.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
@@ -94,7 +96,7 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit })
   if (!res.rows.length) throw new Error("檔案裡沒有讀到量測資料");
   const hu = conv && conv.hPct ? "um" : res.info.heightUnit;
   const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
-  return { rows: res.rows, metrics, heightUnit: hu };
+  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct) };
 }
 
 /**
@@ -118,6 +120,7 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   const name = [rec.part, rec.rev, rec.side, rec.lot || rec.workOrder].filter(Boolean).join(" ") || String(rec.name || "量測紀錄").replace(/\.(csv|txt|tsv|xlsx)$/i, "");
   const run = makeRun(name, t.rows, t.metrics, { ...cfg, stencil }, false);
   run.heightUnit = t.heightUnit;
+  if (t.hPct) run.hPctThk = thk;
   return run;
 }
 
@@ -134,7 +137,77 @@ export async function runFromFile(name, bytes, opt = {}) {
   const t = rowsFromTable(raw, { name, side: "", vendor: "", thk, place: null, heightUnit: opt.heightUnit });
   const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
   run.heightUnit = t.heightUnit;
+  if (t.hPct) run.hPctThk = thk;
   return run;
+}
+
+/* ---------- 鋼板設定（與現行版「鋼板規格設定」同一套計算） ---------- */
+
+/** 鋼板設定畫面的資料：開孔表每列與現行版 renderAperture 同一份（apertureRows），幾何焊墊覆蓋率同 computePadCoverage */
+export function stencilView(run) {
+  const st = { ...clone(run.cfg), rows: run.rows };
+  const rows = apertureRows(st).map((R) => ({
+    g: R.g, noGeo: R.noGeo,
+    pad: R.noGeo ? null : { shape: R.r.shape, w: R.r.w, d: R.r.d },
+    cfg: { ...R.c },
+    ap: R.noGeo ? null : { shape: R.a.shape, L: R.a.L, W: R.a.W, src: R.a.src },
+    arMin: R.arMin, arMax: Math.max(...R.ars), asp: R.asp, tmax: R.tmax, thk: R.thk, st: R.st, tip: R.tip,
+  }));
+  const geo = run.cfg.geometryPads && run.cfg.geometryPads.length ? computePadCoverage(run.cfg.geometryPads, [...new Set(run.rows.map((r) => r.pad))]) : null;
+  return { stencil: run.cfg.stencil, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", hPct: !!run.hPctThk, csvAperture: run.rows.some((r) => r.apL != null), rows, geometry: geo };
+}
+
+/** 改本回合鋼板厚度，換算與現行版 applyStencil 相同：高度 % 匯入的量測列依新厚度換算 µm 高度（階梯區域內不換算）；
+ *  非料號規格時高度 % 規格取 htol；µm 高度規格由高度 % 規格重算；料號規格的群組覆寫依新厚度重建 */
+export function withStencil(run, t) {
+  if (!thkOk(t)) throw new Error("鋼板厚度要在 30–300 µm");
+  const cfg = clone(run.cfg);
+  let rows = run.rows, hPctThk = run.hPctThk;
+  if (hPctThk && hPctThk !== t) {
+    rows = run.rows.map((r) => ({ ...r }));
+    rescaleHpct(rows, hPctThk, t, { ...cfg, stencil: t });
+    hPctThk = t;
+  }
+  cfg.stencil = t;
+  if (cfg.specSrc !== "part") cfg.specs.hpct = { lsl: cfg.htol.lo, usl: cfg.htol.hi, tgt: isNumLim(cfg.specs.hpct && cfg.specs.hpct.tgt) ? cfg.specs.hpct.tgt : 100 };
+  cfg.specs.height = hpctToH(cfg.specs.hpct, t);
+  if (cfg.specSrc === "part" && cfg.partSpec) cfg.specsG = buildPartSpecsG(cfg.specs, cfg.partSpec.groups, t);
+  const next = { ...run, rows, cfg, hPctThk };
+  delete next._slices;
+  return next;
+}
+
+/** 改一個元件群組的開孔設定（shape：pad／rect／round；red 線性縮減 %；L、W 指定開孔 mm）；空值清除該欄，與現行版開孔表相同 */
+export function withAperture(run, g, field, value) {
+  const cfg = clone(run.cfg);
+  cfg.aperture = cfg.aperture || { groups: {} };
+  cfg.aperture.groups = cfg.aperture.groups || {};
+  const c = (cfg.aperture.groups[g] = cfg.aperture.groups[g] || {});
+  if (field === "shape") c.shape = value === "rect" || value === "round" ? value : "pad";
+  else {
+    const v = parseFloat(String(value));
+    if (String(value) === "" || !isFinite(v)) delete c[field];
+    else c[field] = v;
+  }
+  return { ...run, cfg };
+}
+
+/** 刮刀行程方向（Y：沿 PCB Y 方向；X：沿 PCB X 方向），影響梯度問題的判讀 */
+export function withSqDir(run, dir) {
+  return { ...run, cfg: { ...run.cfg, sqDir: dir === "X" ? "X" : "Y" } };
+}
+
+/** 匯入幾何焊墊清單 CSV（用於開孔覆蓋率，不寫入量測 X/Y）；格式錯誤時拋出，訊息與現行版相同 */
+export function withGeometry(run, text) {
+  const p = parseGeometryPadListCsv(text);
+  if (!p.ok) throw new Error("幾何焊墊清單：" + p.error);
+  return { ...run, cfg: { ...run.cfg, geometryPads: p.pads } };
+}
+
+export function withoutGeometry(run) {
+  const cfg = { ...run.cfg };
+  delete cfg.geometryPads;
+  return { ...run, cfg };
 }
 
 export function runFacts(run) {
@@ -157,7 +230,8 @@ function setScope(run, scope, extra) {
     rows = cache.get(key) || run.rows.filter((r) => keep.has(r.board));
     cache.set(key, rows);
   }
-  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name }, extra);
+  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null }, extra);
+  if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
   return { rows, from, to, total: allBoards.length };
 }
 

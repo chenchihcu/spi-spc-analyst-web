@@ -19130,6 +19130,21 @@ function renderGRR(){const G=S.grr;const ms=G?G.metrics:["volume"];if(!ms.includ
     <tr style="font-weight:700"><td>GR&amp;R 合計</td><td class="num mono">${f(R.grr,3)}</td><td class="num mono">${pc(R.grr)}</td><td></td></tr><tr><td>焊墊間 PV</td><td class="num mono">${f(R.pv,3)}</td><td class="num mono">${pc(R.pv)}</td><td></td></tr></tbody></table></div>
     <p style="margin:10px 0 0"><span class="lbl fact">推論</span> ${worst<10?"SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。":worst<30?"量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。":"量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}</p>`;}
 
+/* 鋼板開孔表的每列數值：現行版「鋼板規格設定 → 鋼板開孔設定」與新版面「鋼板設定」共用同一份，判讀規則與 detectIssues 相同。
+   st：分析狀態（rows、aperture、stencil、step）。每個元件群組一列：
+   g 群組；noGeo 缺焊墊尺寸（0.7 mm 估算幾何不判定面積比）；r 代表焊墊；c 群組開孔設定；a 實際開孔；ars 各焊墊面積比；
+   asp 最小寬厚比；arMin 最小面積比；tmax 面積比 ≥ 0.66 的最大鋼板厚度；thk 鋼板厚度（階梯時以 / 分隔）；st 判讀 na/ok/warn/ng；tip 說明 */
+
+function apertureRows(st) {
+  const groups = [...new Set(st.rows.map((r) => r.group))];
+  return groups.map((g) => {
+    const ps0 = padReps(st.rows.filter((r) => r.group === g)), geo = ps0.filter((p) => !geomAssumed(p, st)), noGeo = !geo.length, ps = noGeo ? ps0 : geo, r = ps[0], c = (st.aperture && st.aperture.groups && st.aperture.groups[g]) || {}, a = aperture(r, st), ars = noGeo ? [NaN] : ps.map((p) => areaRatio(p, st)), asp = noGeo ? NaN : Math.min(...ps.map((p) => aspectRatio(p, st))), arMin = Math.min(...ars), tmax = noGeo ? NaN : Math.min(...ps.map((p) => maxThkForAR(p, st))), thk = [...new Set(ps0.map((p) => padThk(p, st)))].join("/");
+    /* 0.7 mm 估算幾何不判定面積比（與 detectIssues 同一規則） */
+    const lv = noGeo ? "na" : arMin < .66 || asp < 1.5 ? "ng" : arMin < .75 ? "warn" : "ok", tip = noGeo ? "缺焊墊／開孔尺寸，面積比無法判定；請填寫指定 L × W" : arMin < .66 ? `AR 不足：改用 ≤ ${f(tmax, 0)} µm（可用階梯鋼板局部減薄）或加大開孔` : asp < 1.5 ? "寬厚比 < 1.5，細間距易堵孔" : arMin < .75 ? "接近下限，建議使用奈米塗層或電鑄鋼板" : "符合 IPC-7525";
+    return { g, noGeo, r, c, a, ars, asp, arMin, tmax, thk, st: lv, tip };
+  });
+}
+
 /* ui/shell.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
@@ -19216,10 +19231,8 @@ const ZCOL=["#3D6E8F","#B5652B","#7A5BA6","#2C7A4C","#B5487A","#8A7A2C"];
 function persist(){saveRunsSoon();}
 /* ---------- 開孔設定 ---------- */
 function renderAperture(){const groups=[...new Set(S.rows.map(r=>r.group))];S.rows[0]&&S.rows[0].board;const hasCsv=S.rows.some(r=>r.apL!=null);
-  $("#apTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊尺寸 mm</th><th>開孔形狀</th><th>線性縮減 %</th><th>指定 L × W mm</th><th class="num">實際開孔 mm</th><th class="num">鋼板 µm</th><th class="num">面積比 AR</th><th class="num">寬厚比</th><th class="num">AR≥0.66 最大厚度</th><th>判讀</th></tr></thead><tbody>`+(groups.length?groups.map(g=>{
-    const ps0=padReps(S.rows.filter(r=>r.group===g)),geo=ps0.filter(p=>!geomAssumed(p,S)),noGeo=!geo.length,ps=noGeo?ps0:geo,r=ps[0],c=S.aperture.groups[g]||{},a=aperture(r,S),ars=noGeo?[NaN]:ps.map(p=>areaRatio(p,S)),asp=noGeo?NaN:Math.min(...ps.map(p=>aspectRatio(p,S))),arMin=Math.min(...ars),tmax=noGeo?NaN:Math.min(...ps.map(p=>maxThkForAR(p,S))),thk=[...new Set(ps0.map(p=>padThk(p,S)))].join("/");
-    /* 0.7 mm 估算幾何不判定面積比（與 detectIssues 同一規則） */
-    const st=noGeo?"na":arMin<.66||asp<1.5?"ng":arMin<.75?"warn":"ok",tip=noGeo?"缺焊墊／開孔尺寸，面積比無法判定；請填寫指定 L × W":arMin<.66?`AR 不足：改用 ≤ ${f(tmax,0)} µm（可用階梯鋼板局部減薄）或加大開孔`:asp<1.5?"寬厚比 < 1.5，細間距易堵孔":arMin<.75?"接近下限，建議使用奈米塗層或電鑄鋼板":"符合 IPC-7525";
+  $("#apTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊尺寸 mm</th><th>開孔形狀</th><th>線性縮減 %</th><th>指定 L × W mm</th><th class="num">實際開孔 mm</th><th class="num">鋼板 µm</th><th class="num">面積比 AR</th><th class="num">寬厚比</th><th class="num">AR≥0.66 最大厚度</th><th>判讀</th></tr></thead><tbody>`+(groups.length?apertureRows(S).map(R=>{
+    const {g,noGeo,r,c,a,ars,asp,arMin,tmax,thk,st,tip}=R;
     const gid=g.replace(/[^\w]/g,"_");
     return `<tr><td>${g}</td><td class="num mono">${noGeo?"未提供":r.shape==="round"?"Ø"+f(r.w,2):f(r.w,2)+" × "+f(r.d,2)}</td>
       <td><select id="aps-${gid}" data-g="${g}" data-f="shape"><option value="pad" ${!c.shape||c.shape==="pad"?"selected":""}>同焊墊</option><option value="rect" ${c.shape==="rect"?"selected":""}>矩形</option><option value="round" ${c.shape==="round"?"selected":""}>圓形</option></select></td>
