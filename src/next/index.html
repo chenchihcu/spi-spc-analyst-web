@@ -6,7 +6,8 @@
 <title>SPI·SPC 分析台</title>
 <meta name="claude:search" content="錫膏印刷檢測（SPI）量測資料的離線統計分析工具新版面。先載入量測紀錄並填寫工單、日期、時間、數量等製程資料，再依大方向、項目、細節、相互關係的順序分析。第一層把體積、面積、高度、偏移等 6 個量測項目的 Cpk、趨勢、群組熱圖與缺陷柏拉圖放在同一頁。類似商用 SPC 軟體的儀表板。">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1019);--panel:light-dark(#f5f5f7,#171826);--ink:light-dark(#16151a,#ecebf3);--mute:light-dark(#5d5d68,#a3a3b4);--line:light-dark(#dcdce3,#2c2d40);--acc:light-dark(#1d2bd8,#8f98ff);--acct:light-dark(#eef0ff,#1b1e47);--bad:light-dark(#b3261e,#ff8a80);--badt:light-dark(#f9dedc,#4a1d1a);--warn:light-dark(#8a5a00,#f5c26b);--warnt:light-dark(#fbefd5,#3d3014);--ok:light-dark(#1e6b3a,#8fd6a6);--okt:light-dark(#e3f2e8,#17321f)}
+/* 配色：暖灰底、陶土色強調（參考 Claude Code 網站的色調；不使用任何標誌）。判定色（--bad／--warn／--ok）維持獨立，不與強調色混用；文字對底色、面板色的對比都在 4.5 以上 */
+:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1f1e1d);--panel:light-dark(#f0eee6,#262624);--ink:light-dark(#141413,#f5f4ef);--mute:light-dark(#5e5d59,#b0aea5);--line:light-dark(#dedbd0,#3e3d39);--acc:light-dark(#ad4b29,#e08a68);--acct:light-dark(#f6e6dc,#3b2a22);--bad:light-dark(#b3261e,#ff8a80);--badt:light-dark(#f9dedc,#4a1d1a);--warn:light-dark(#8a5a00,#f5c26b);--warnt:light-dark(#fbefd5,#3d3014);--ok:light-dark(#1e6b3a,#8fd6a6);--okt:light-dark(#e3f2e8,#17321f)}
 :root{--lo:rgb(61,110,143);--hi:rgb(200,90,40)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* 3D 模擬沿用舊版繪圖程式，它從根元素讀顏色給 WebGL 與 canvas，必須是單一色值（不能用 light-dark） */
@@ -14,7 +15,11 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}}
 :root[data-theme=dark]{--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+h1,.brand,.modal-head h2{font-family:"Noto Serif TC","Source Han Serif TC","Songti TC",Georgia,"Times New Roman",serif;letter-spacing:.01em}
+code,kbd,pre{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Noto Sans Mono",monospace}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 button,input,select{font:inherit;color:inherit}
 h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -45,7 +50,7 @@ h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .cols>div{display:grid;gap:10px;align-content:start}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .drop b{width:100%}.drop.dim{opacity:.8}
-.btn{display:inline-block;border:1px solid var(--line);background:var(--bg);border-radius:7px;padding:7px 14px;cursor:pointer}
+.btn{display:inline-block;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 14px;cursor:pointer;transition:background-color .12s,border-color .12s}.btn:hover:not(:disabled){border-color:var(--acc)}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:700;justify-self:start}
 .btn.primary:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{justify-self:start}
@@ -70,7 +75,7 @@ h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .tval small{font-size:13px;font-weight:400;color:var(--mute)}
 .tile.bad{border-color:var(--bad)}.tile.bad .tval{color:var(--bad)}
 .tile.warn{border-color:var(--warn)}.tile.warn .tval{color:var(--warn)}
-.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
 .card-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}
 .scroll{overflow-x:auto}
@@ -224,8 +229,8 @@ svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars
 .cs-box{background:var(--c-3d-bg);border-radius:6px;padding:8px}.cs-profile{width:100%;height:190px;display:block}.cs-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.tbl3{max-height:280px;overflow:auto}
 .ai-pre{max-height:240px;overflow:auto;background:var(--panel);border-radius:6px;padding:8px;font-size:12px;white-space:pre-wrap}
 .ai-out h3,.ai-out h4{font-size:15px;margin:12px 0 6px}.ai-out ul{margin:4px 0 8px 18px;padding:0}.ai-out p{margin:6px 0}
-.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
-.modal{width:100%;max-width:640px;max-height:90vh;overflow:auto;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(20,20,19,.45);display:flex;align-items:center;justify-content:center;padding:12px}
+.modal{width:100%;max-width:640px;max-height:90vh;overflow:auto;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .modal.wide{max-width:min(100%,1100px)}
 .num-in{width:5.5em;max-width:100%}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px}.modal-head h2{margin:0;font-size:18px}
