@@ -149,7 +149,7 @@ export function boardVsAll(run: Run, scope: Scope, metric: string, board: string
 export function aiSetup(): { provider: string; label: string; model: string };
 export function runAi(run: Run, scope: Scope, o: { metric: string; anon: boolean; signal: AbortSignal; onStatus: (t: string) => void; onText: (t: string) => void }): Promise<{ text: string }>;
 export function aiPromptOf(run: Run, scope: Scope, metric: string): string;
-export function aiServerInfo(provider?: string): Promise<{ ok?: boolean; error?: string; logPayload?: boolean; hasKey?: boolean; model?: string; [k: string]: unknown }>;
+export function aiServerInfo(provider?: string): Promise<{ ok?: boolean; error?: string; logPayload?: boolean; hasServerKey?: boolean; usage?: unknown; model?: string; [k: string]: unknown }>;
 export function mdLite(t: string): string;
 export function aiPreview(run: Run, scope: Scope, metric: string, anon: boolean): string;
 export function runsFromShare(d: { runs: Record<string, unknown>[] }): Run[];
@@ -161,7 +161,16 @@ export const PART_SPEC_METRICS: readonly string[];
 export const DEF_SPECS: Record<string, Spec>;
 export function loadAiCfg(): { activeProvider: string; providers: Record<string, Record<string, unknown>> };
 export function saveAiCfg(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): void;
-export const AI_PROVIDERS_META: Record<string, { label: string; models: { id: string; label?: string }[]; defaultModel: string; [k: string]: unknown }>;
+/** 模型以 [id, 顯示名稱] 排列；最後一項是 ["custom", "自訂模型名稱…"] */
+export const AI_PROVIDERS_META: Record<string, { label: string; models: [string, string][]; defaultModel: string; free?: boolean; liveModels?: boolean; [k: string]: unknown }>;
+/** 模型選單：liveModels 服務商有即時清單時用即時清單（推薦模型在前），否則用內建型錄；與現行版同一份 */
+export function aiModelOptions(provider: string): [string, string][];
+/** 模型檢查（與現行版「設定 → AI」同一份）：回傳說明文字；onStep 在開始實測可用模型前呼叫 */
+export function checkAiModels(onStep?: (note: string, phase: string) => void): Promise<string>;
+/** 使用量摘要一行（與現行版快速列同一份） */
+export function aiUsageSummary(usage: unknown, lim: { dailyReqLimit?: number; monthlyUsdLimit?: number }, provider: string): string;
+/** 把使用量上限存到伺服器（與現行版同一份）；無法連線時回 null */
+export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): Promise<{ usage?: unknown; providers?: Record<string, { usage?: unknown }> } | null>;
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;
 export function aiEffortApplies(provider: string, model: string): boolean;
 export const AI_EFFORT_OPTION_TEXT: Record<string, string>;
