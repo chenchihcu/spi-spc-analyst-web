@@ -1,25 +1,24 @@
 /* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
    顏色用 CSS 變數（.svgc 下的 class），深淺色主題自動跟著換。 */
 import type { ReactNode } from "react";
+import { tickPlan } from "../app/ticks.mts";
+export { tickPlan };
 
 const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const W = 560, H = 220, L = 50, R = 10, T = 12, B = 40;
-const short = (s: string, n = 8) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 function scale(lo: number, hi: number, a: number, b: number) {
   const span = hi - lo || 1;
   return (v: number) => b - ((v - lo) / span) * (b - a);
 }
-function every(n: number, max = 12) {
-  return Math.max(1, Math.ceil(n / max));
-}
+
 
 /** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅 */
 export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; ref?: number[]; label: string; testid?: string; digits?: number; onBar?: (lab: string) => void }) {
   const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
   const lo = props.lo ?? Math.min(0, ...vals), hi = props.hi ?? Math.max(0, ...vals, props.band ?? 0);
   const y = scale(lo, hi, T, H - B);
-  const n = vals.length, bw = (W - L - R) / Math.max(1, n), step = every(n);
+  const n = vals.length, bw = (W - L - R) / Math.max(1, n), { step, txt } = tickPlan(props.labels, bw);
   const red = vals.map((v, i) => (props.flag ? props.flag[i] : props.band != null && Math.abs(v) > props.band));
   return (
     <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length}>
@@ -41,7 +40,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
               <title>{`${props.labels[i]}：${fmt(props.values[i], props.digits ?? 3)}`}</title>
             </rect>
             {i % step === 0 && (
-              <text x={x + bw * 0.35} y={H - B + 14} className="tick" textAnchor="middle">{short(props.labels[i])}</text>
+              <text x={x + bw * 0.35} y={H - B + 14} className="tick" textAnchor="middle">{txt[i]}</text>
             )}
           </g>
         );
@@ -62,7 +61,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
   const x = (i: number) => L + ((W - L - R) * (n > 1 ? i / (n - 1) : 0.5));
   const red = props.values.map((v, i) => (props.flag ? props.flag[i] : props.limit ? v > props.limit[i] : false));
   const path = (vs: number[]) => vs.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
-  const step = every(n);
+  const { step, txt } = tickPlan(props.labels, (W - L - R) / Math.max(1, n - 1), 6);
   return (
     <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-red={red.filter(Boolean).length}>
       <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 1)}</text>
@@ -77,7 +76,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
           </circle>
         ) : null,
       )}
-      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{short(l, 6)}</text> : null))}
+      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{txt[i]}</text> : null))}
     </svg>
   );
 }
@@ -129,7 +128,7 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
   let lo = Math.min(...all), hi = Math.max(...all);
   if (!all.length) { lo = 0; hi = 1; }
   const pad = (hi - lo) * 0.06 || 1;
-  const y = scale(lo - pad, hi + pad, T, H - B), n = props.q.length, bw = (W - L - R) / Math.max(1, n), step = every(n);
+  const y = scale(lo - pad, hi + pad, T, H - B), n = props.q.length, bw = (W - L - R) / Math.max(1, n), { step, txt } = tickPlan(props.labels, bw, 6);
   return (
     <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-boxes={n} data-red={(props.hl || []).filter(Boolean).length}>
       <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, 1)}</text>
@@ -145,7 +144,7 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
               <title>{`${props.labels[i]}：中位 ${fmt(md, 1)}，Q1 ${fmt(q1, 1)}，Q3 ${fmt(q3, 1)}，範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`}</title>
             </rect>
             <line x1={cx - w / 2} x2={cx + w / 2} y1={y(md)} y2={y(md)} className="med" />
-            {i % step === 0 && <text x={cx} y={H - B + 14} className="tick" textAnchor="middle">{short(props.labels[i], 6)}</text>}
+            {i % step === 0 && <text x={cx} y={H - B + 14} className="tick" textAnchor="middle">{txt[i]}</text>}
           </g>
         );
       })}
@@ -169,7 +168,7 @@ export function Lines(props: { labels: string[]; series: { name: string; values:
   const x = (i: number) => L + ((W - L - R) * (n > 1 ? i / (n - 1) : 0.5));
   const ok = (v: number | null): v is number => v != null && Number.isFinite(v);
   const path = (vs: (number | null)[]) => vs.map((v, i) => (ok(v) ? `${i && ok(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
-  const step = every(n);
+  const { step, txt } = tickPlan(props.labels, (W - L - R) / Math.max(1, n - 1), 7);
   return (
     <svg className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-series={props.series.length}>
       <text x={L - 4} y={T + 8} className="tick" textAnchor="end">{fmt(hi, props.digits ?? 1)}</text>
@@ -180,7 +179,7 @@ export function Lines(props: { labels: string[]; series: { name: string; values:
           {s.values.map((v, i) => (ok(v) ? <circle key={i} cx={x(i)} cy={y(v)} r={2.4}><title>{`${s.name} ${props.labels[i]}：${fmt(v, props.digits ?? 2)}`}</title></circle> : null))}
         </g>
       ))}
-      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{short(l, 7)}</text> : null))}
+      {props.labels.map((l, i) => (i % step === 0 ? <text key={"t" + i} x={x(i)} y={H - B + 14} className="tick" textAnchor="middle">{txt[i]}</text> : null))}
     </svg>
   );
 }

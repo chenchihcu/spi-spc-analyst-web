@@ -18,7 +18,7 @@ import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMod
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
-import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
+import { Bars, Boxes, Legend, LineLimit, Scatter, tickPlan } from "./charts.tsx";
 import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
@@ -1523,7 +1523,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
 function PairBars(props: { title: string; labels: string[]; a: number[]; b: number[]; names: [string, string]; d: number }) {
   const W = 520, H = 220, L = 46, B = 54, T = 12;
   const max = Math.max(1e-9, ...props.a.filter(Number.isFinite), ...props.b.filter(Number.isFinite));
-  const n = props.labels.length, bw = (W - L - 8) / n;
+  const n = props.labels.length, bw = (W - L - 8) / n, { step, txt } = tickPlan(props.labels, bw, 10);
   const y = (v: number) => T + (H - T - B) * (1 - (Number.isFinite(v) ? v : 0) / max);
   return (
     <div className="card">
@@ -1546,9 +1546,11 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
               <rect x={x + w} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} className="bb">
                 <title>{`B ${g} ${fmt(props.b[i], props.d)}`}</title>
               </rect>
-              <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
-                {g.length > 10 ? g.slice(0, 9) + "…" : g}
-              </text>
+              {i % step === 0 && (
+                <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
+                  {txt[i]}
+                </text>
+              )}
             </g>
           );
         })}
