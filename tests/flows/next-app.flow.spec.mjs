@@ -8,7 +8,7 @@ test('[AC-4] 正式首頁新版面可載入範例、切換六層並開啟設定�
   await page.getByRole('button', { name: '填入範例值' }).click();
   await page.getByRole('button', { name: /開始分析/ }).click();
 
-  for (const label of ['1 大方向', '2 項目', '3 細節', '4 相互關係', '比較與報告']) {
+  for (const label of ['1 總覽', '2 單項分析', '3 板與焊墊細節', '4 關聯分析', '比較與報告']) {
     await page.getByRole('button', { name: label }).click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(overflow).toBe(false);
