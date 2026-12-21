@@ -69,7 +69,7 @@ test('Cloudflare Worker fails closed without storage or valid login configuratio
 test('Cloudflare Worker serves only selected assets to an authenticated user', async () => {
   const token = await issueToken(env, 'local@example.com', Math.floor(Date.now() / 1000));
   const headers = { cookie: `${COOKIE}=${token}` };
-  const page = await handleRequest(request('/spi-spc.html', headers), env);
+  const page = await handleRequest(request('/', headers), env);
   assert.equal(page.status, 200);
   assert.equal(await page.text(), '<h1>SPI·SPC</h1>');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
@@ -78,23 +78,23 @@ test('Cloudflare Worker serves only selected assets to an authenticated user', a
 });
 
 
-test('Cloudflare Worker：首頁與分享連結是新版面，舊版主畫面在 /classic，舊書籤仍開舊版', async () => {
+test('Cloudflare Worker：首頁與分享連結是新版面；舊版網址 /classic、/spi-spc.html 轉到首頁並保留查詢字串', async () => {
   const seen = [];
-  const envR = { ...env, ASSETS: { fetch: async (req) => { const p = new URL(req.url).pathname; seen.push(p); return new Response(p === '/classic/' ? 'classic' : p === '/' ? 'next' : 'other', { headers: { 'Content-Type': 'text/html' } }); } } };
+  const envR = { ...env, ASSETS: { fetch: async (req) => { const p = new URL(req.url).pathname; seen.push(p); return new Response(p === '/' ? 'next' : 'other', { headers: { 'Content-Type': 'text/html' } }); } } };
   const token = await issueToken(envR, 'local@example.com', Math.floor(Date.now() / 1000));
   const headers = { cookie: `${COOKIE}=${token}` };
   const body = async (path) => { const r = await handleRequest(request(path, headers), envR); return [r.status, await r.text()]; };
   assert.deepEqual(await body('/'), [200, 'next'], '首頁是新版面');
   assert.deepEqual(await body('/index.html'), [200, 'next']);
-  assert.deepEqual(await body('/classic'), [200, 'classic'], '舊版主畫面');
-  assert.deepEqual(await body('/spi-spc.html'), [200, 'classic'], '舊書籤開舊版');
   assert.deepEqual(await body('/?share=abc123'), [200, 'next'], '分享連結開新版面');
-  const slash = await handleRequest(request('/classic/?share=x', headers), envR);
-  assert.equal(slash.status, 301, '/classic/ 轉到 /classic，頁內 vendor/ 相對路徑才會落在 /vendor/');
-  assert.equal(slash.headers.get('location'), 'https://spi.example.test/classic?share=x');
+  for (const [path, loc] of [['/classic', 'https://spi.example.test/'], ['/classic/?share=x', 'https://spi.example.test/?share=x'], ['/spi-spc.html?share=y', 'https://spi.example.test/?share=y']]) {
+    const r = await handleRequest(request(path, headers), envR);
+    assert.equal(r.status, 301, `${path} 轉到首頁`);
+    assert.equal(r.headers.get('location'), loc, `${path} 保留查詢字串`);
+  }
+  assert.ok(!seen.includes('/classic/'), '不再讀取舊版資產');
   const anon = await handleRequest(request('/classic'), envR);
-  assert.equal(anon.status, 303, '舊版主畫面同樣要登入');
-  assert.equal(anon.headers.get('location'), '/__login?next=%2Fclassic');
+  assert.equal(anon.status, 303, '未登入仍先到登入頁');
   assert.equal((await handleRequest(request('/classic/index.html', headers), envR)).status, 404, '只開放指定路徑');
 });
 

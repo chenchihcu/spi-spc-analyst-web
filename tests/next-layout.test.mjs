@@ -160,7 +160,8 @@ test("預覽頁：載入 → 填製程資料 → 1 大方向 → 2 項目 → 3 
 
     const { APP_VERSION } = await import("../lib/version.mjs");
     assert.equal(document.querySelector("#appVer").textContent, APP_VERSION, "新版面顯示版本號");
-    assert.equal(document.querySelector("[data-testid=classic-link]").getAttribute("href"), "/classic", "正式站有舊版畫面入口");
+    assert.equal(document.querySelector("[data-testid=classic-link]"), null, "舊版畫面已移除，正式站不再有入口");
+    assert.ok(!document.querySelector("a[href='/classic']"), "沒有任何連到 /classic 的連結");
 
     btn("載入範例資料").click();
     await until(() => document.querySelector(".readout"), "讀取結果");

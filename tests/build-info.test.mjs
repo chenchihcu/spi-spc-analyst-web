@@ -32,7 +32,8 @@ test('build 產物的主頁與 build-info 都寫入本次 build 時間', async (
   const home = fs.readFileSync(path.join(dir, 'dist', 'index.html'), 'utf8');
   assert.equal(builtOf(home), built, '首頁（新版面）寫入本次 build 時間');
   assert.ok(home.includes(`id="appVer">${APP_VERSION}<`), '首頁（新版面）顯示版本號');
-  assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'classic', 'index.html'), 'utf8')), built, '舊版主畫面寫入本次 build 時間');
+  assert.ok(!fs.existsSync(path.join(dir, 'dist', 'classic')), '舊版主畫面已移除，不再部署');
+  assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'offline', 'spi-spc-offline.bin'), 'utf8')), built, '離線版寫入本次 build 時間');
   const info = await import(pathToFileURL(path.join(dir, 'build-info.mjs')).href);
   assert.deepEqual({ ...info }, { APP_VERSION, APP_BUILT: built });
   fs.rmSync(dir, { recursive: true, force: true });
@@ -54,9 +55,22 @@ process.stdout.write(await loginPage('/').text());`;
     assert.equal(r.status, 0, r.stderr);
     assert.ok(r.stdout.includes(`${APP_VERSION} · 更新 ${built}`), '登入頁應顯示 build 時間');
     assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'index.html'), 'utf8')), built);
-    assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'classic', 'index.html'), 'utf8')), built);
+    assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'offline', 'spi-spc-offline.bin'), 'utf8')), built);
   } finally {
     if (previous) fs.writeFileSync(infoPath, previous); else fs.rmSync(infoPath, { force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('上次建置留下的 dist/classic 會被清掉，不會再部署舊版主畫面', async () => {
+  const dir = tmp();
+  try {
+    fs.mkdirSync(path.join(dir, 'dist', 'classic'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dist', 'classic', 'index.html'), 'old');
+    await build({ out: path.join(dir, 'dist'), info: path.join(dir, 'build-info.mjs') });
+    assert.ok(!fs.existsSync(path.join(dir, 'dist', 'classic')), 'dist/classic 已清掉');
+    assert.ok(fs.existsSync(path.join(dir, 'dist', 'index.html')));
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

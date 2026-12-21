@@ -13166,7 +13166,7 @@ function setSub(k,anchor){
 /* 本機開發（沒有登入後端）時也開放分享，方便測試 */
 const HAS_API=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 /* 是否有登入後端：以 /__me 實際回應判斷（自訂網域也適用），不依網址名稱 */
-const ME_PROBE=typeof fetch==="function"&&/^https?:$/.test(location.protocol)&&!/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
+const ME_PROBE=typeof fetch==="function"&&!window.SPI_OFFLINE&&/^https?:$/.test(location.protocol)&&!/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
 const meP=ME_PROBE?fetch("/__me",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>j&&j.user?j:null).catch(()=>null):Promise.resolve(null);
 
 /* ---------- 分享連結：壓縮後上傳到本網站（Cloudflare D1＋R2），連結需登入才能開啟，30 天失效 ---------- */
