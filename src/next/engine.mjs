@@ -9,7 +9,7 @@ import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
-import { aiAnalyzeStream, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg } from "../ui/ai.mjs";
+import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg } from "../ui/ai.mjs";
 import { recCheck as checkMeta } from "../ui/records-db.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
@@ -587,4 +587,4 @@ export function runsFromShare(d) {
   });
 }
 
-export { aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT };
+export { aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT };

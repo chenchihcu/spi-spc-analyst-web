@@ -11,7 +11,7 @@ import { drawHeat, drawPareto } from "../render/pareto-cross.mjs";
 import { initHash, pdfFileName, setupExportCenter, specDownloadInfo } from "../render/print.mjs";
 import { PHONE_MQ, TABLET_MQ, afterPrint, anonCheck, applyChartFontDefaults, applyTheme, beforePrint, buildMailSummary, buildMailtoUrl, buildPrintHeadHtml, buildReportChapterCheckboxes, capture3DImage, changeDuoBoard, closeExportCenterModal, closeRecPickerModal, cycleDuoRightTab, downloadDeliverablesQueue, ensureJsPdf, ensurePdfFonts, generateReportPdfBlob, getMailChapters, getReportChapters, initMailPage, isAppleDevice, mailFile, moreSheetCtrl, openExportCenterModal, openLayoutUploadDialog, openPlaceUploadDialog, openRecord, pmapLayout, renderMailChapterSummary, renderOffscreenChart, renderReport, setDuoPosture, setDuoTab, setupDuoEventBus, setupDuoPostureDetector, suspendDuoSim3D, swapDuoPanes, switchPickerTab, syncMailLength, toggleDuoMode, toggleTheme, triggerAppPrint, triggerDuoHaptic, triggerExportByType, updateLayout, updateMailPdf, updatePrint3D, updateRailSummary, usePlaceRec, validateEmailList, wrapCanvasText } from "../render/problem-map.mjs";
 import { T, __set_playT, build3D, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, check3DRender, createSolderPasteGeometry, diag3D, dispose3D, drawCrossSectionProfile, ext3D, fit3D, focusPad3D, getRealPasteMat, getSolderGrainTexture, highlightSelectedPad3D, init3D, pick, playT, pos3D, pos3DNote, render3D, renderBoard2D, resolveComponentSpec, safeBoard2D, selectPadForProfile, size3DNote, spreadOffset, stopPlay } from "../render/view3d.mjs";
-import { AI_EVIDENCE_RULE, AI_SERVER_META, __set_AI_LAST_USAGE, __set_aiAbort, aiAbort, aiFallbackModels, aiPayload, aiSamplePrompt, analyzeViaApi, apiPayload, loadAiCfg, maybeAutoRefreshAiModels, mdLite, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels } from "./ai.mjs";
+import { saveAiLimitsToServer, AI_EVIDENCE_RULE, __set_aiAbort, aiAbort, aiFallbackModels, aiPayload, aiSamplePrompt, analyzeViaApi, apiPayload, loadAiCfg, maybeAutoRefreshAiModels, mdLite, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels } from "./ai.mjs";
 import { HAS_API, HOLD, USER_MENU_ACTIONS, __set_COLLAPSED, __set_csRsT, __set_enhT, __set_lastY, closeMore, confirmCreateShare, createShare, csRsT, enhT, enhancePanel, enhancing, lastY, limitTables, loadMyShares, meP, openShareFromUrl, railH, revokeCurrentShare, scrollSettingsAnchor, setSub, sharePack, sheetData, sheetTools, syncMoreTools, updateMore, updateSettingsUi, updateVars } from "./boot-share.mjs";
 import { COMP_ACT, COMP_OPTS, __set_COMP_ACT, applyScope, closeCompList, compActive, compCandidates, compSearch, renderCompList, setComp, setCompFromShortcut, setTab, syncMobileTabs, syncScopeUI, tabFade } from "./comp-scope.mjs";
 import { IMP, IMPORT_FLOW_ERROR_TARGET, PLACE, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askDiscard, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, closeModal, convertImp, curRun, defaultSpecFor, drop, esc, gotoSpecCard, impFlowHost, impOpts, impThk, importSearchMatch, initRuns, loadSample, loadSpecRec, newRunCfg, openModal, parsePlacement, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, readImportFile, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderSpecTbl, renderSpecVers, runMetrics, runPart, sampleCfg, savePartSpec, saveProfiles, saveRunsSoon, showImportFieldError, showImportValidationError, showSideAuto, specDirty, specDraft, specEdit, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, updateImportWorkflow, useSpec, vendorUI } from "./data-import.mjs";
@@ -292,24 +292,8 @@ if($("#btnAiSaveCfg"))$("#btnAiSaveCfg").onclick=async()=>{
   const actMeta=AI_PROVIDERS_META[cfg.activeProvider]||AI_PROVIDERS_META.openai;
   if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=`已儲存各服務商金鑰、模型／推理強度與 ${actMeta.label} 配額設定`;
   toast("已儲存 AI 金鑰、模型與使用量限制");
-  if(typeof fetch==="function"){
-    try{
-      const pCfg=cfg.providers[cfg.activeProvider];
-      const payload={
-        provider:cfg.activeProvider,
-        limits:{dailyReqLimit:pCfg.dailyReqLimit,monthlyTokenLimit:pCfg.monthlyTokenLimit,monthlyUsdLimit:pCfg.monthlyUsdLimit},
-        providers:Object.fromEntries(Object.keys(AI_PROVIDERS_META).map(p=>[p,{limits:cfg.providers[p]}]))
-      };
-      const r=await fetch("/api/analyze",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-      const j=await r.json().catch(()=>({}));
-      if(j.providers){
-        for(const [pId,pInfo] of Object.entries(j.providers)){
-          if(AI_SERVER_META[pId]&&pInfo.usage)AI_SERVER_META[pId].usage=pInfo.usage;
-        }
-      }
-      if(j.usage){__set_AI_LAST_USAGE(j.usage);renderAiUsageUI(j.usage,pCfg,cfg.activeProvider)}
-    }catch(e){}
-  }
+  const j=await saveAiLimitsToServer(cfg);
+  if(j&&j.usage)renderAiUsageUI(j.usage,cfg.providers[cfg.activeProvider],cfg.activeProvider);
 };
 if($("#btnAiCheckModels"))$("#btnAiCheckModels").onclick=()=>refreshAiModels();
 if($("#btnAiClearKey"))$("#btnAiClearKey").onclick=()=>{

@@ -333,6 +333,38 @@ function updateAiKeyBadge(){
     b.innerHTML=`<span class="pill warn">尚未設定任何 API Key</span>`;
   }
 }
+/* 使用量摘要一行（現行版快速列與新版面設定抽屜共用）：usage 為伺服器回傳的用量，lim 為該服務商的上限設定 */
+function aiUsageSummary(usage,lim,act){
+  const meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai;
+  const dLim=Math.max(1,(lim&&lim.dailyReqLimit)||20);
+  const uLim=Math.max(0.5,(lim&&lim.monthlyUsdLimit)||5.0);
+  const dUsed=(usage&&usage.dailyRequests)||0;
+  const tUsed=(usage&&usage.monthlyTotalTokens)||0;
+  const uUsed=(usage&&usage.monthlyUsd)||0;
+  const dPct=Math.min(100,Math.round((dUsed/dLim)*100));
+  return meta.free?`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 ${tUsed.toLocaleString()} tokens · 免費`:`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 $${uUsed.toFixed(2)} / $${uLim.toFixed(2)} USD`;
+}
+/* 把各服務商的使用量上限存到伺服器（現行版與新版面共用）；回傳伺服器回應，無法連線時回 null */
+async function saveAiLimitsToServer(cfg){
+  if(typeof fetch!=="function")return null;
+  try{
+    const pCfg=cfg.providers[cfg.activeProvider];
+    const payload={
+      provider:cfg.activeProvider,
+      limits:{dailyReqLimit:pCfg.dailyReqLimit,monthlyTokenLimit:pCfg.monthlyTokenLimit,monthlyUsdLimit:pCfg.monthlyUsdLimit},
+      providers:Object.fromEntries(Object.keys(AI_PROVIDERS_META).map(p=>[p,{limits:cfg.providers[p]}]))
+    };
+    const r=await fetch("/api/analyze",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const j=await r.json().catch(()=>({}));
+    if(j.providers){
+      for(const [pId,pInfo] of Object.entries(j.providers)){
+        if(AI_SERVER_META[pId]&&pInfo.usage)AI_SERVER_META[pId].usage=pInfo.usage;
+      }
+    }
+    if(j.usage)AI_LAST_USAGE=j.usage;
+    return j;
+  }catch(e){return null}
+}
 function renderAiUsageUI(usageArg,limitsArg,provArg){
   const cfg=loadAiCfg();
   const act=provArg||cfg.activeProvider;
@@ -355,7 +387,7 @@ function renderAiUsageUI(usageArg,limitsArg,provArg){
   if($("#aiUsageMonthLabel")&&usage&&usage.month)$("#aiUsageMonthLabel").textContent=usage.month;
   if($("#aiDailyUsageText"))$("#aiDailyUsageText").textContent=`${dUsed} / ${dLim} 次 (${dPct}%)`;
   if($("#aiMonthlyUsageText"))$("#aiMonthlyUsageText").textContent=meta.free?`${tUsed.toLocaleString()} / ${tLim.toLocaleString()} tokens · 免費`:`${tUsed.toLocaleString()} / ${tLim.toLocaleString()} tokens · 預估 $${uUsed.toFixed(2)} / $${uLim.toFixed(2)} USD`;
-  if($("#aiQuickUsage"))$("#aiQuickUsage").textContent=meta.free?`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 ${tUsed.toLocaleString()} tokens · 免費`:`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 $${uUsed.toFixed(2)} / $${uLim.toFixed(2)} USD`;
+  if($("#aiQuickUsage"))$("#aiQuickUsage").textContent=aiUsageSummary(usage,{dailyReqLimit:dLim,monthlyUsdLimit:uLim},act);
   const barCol=p=>p>=100?"var(--ng)":p>=80?"var(--warn)":"var(--ok)";
   if($("#aiDailyBar")){$("#aiDailyBar").style.width=dPct+"%";$("#aiDailyBar").style.background=barCol(dPct)}
   if($("#aiMonthlyBar")){$("#aiMonthlyBar").style.width=mPct+"%";$("#aiMonthlyBar").style.background=barCol(mPct)}
@@ -642,11 +674,9 @@ async function probeAiModels(act,headers,sig){
   }
   return note;
 }
-async function refreshAiModels(opt){
-  const silent=Boolean(opt&&opt.silent);
-  const btn=$("#btnAiCheckModels"),msg=$("#aiCfgMsg");
-  if(!btn||btn.disabled)return;
-  const say=note=>{if(msg)msg.textContent=note;if(!silent)toast(note)};
+/* 模型檢查（現行版「設定 → AI」與新版面設定抽屜共用同一份）：查詢清單 → liveModels 服務商存即時清單、必要時改選並實測可用模型；
+   其他服務商核對預設模型。onStep(note, phase)：改選並存檔後通知一次（phase "verify" 表示開始實測）。回傳最後的說明文字，不拋錯。 */
+async function checkAiModels(onStep=()=>{}){
   const cfg=snapshotAiInputsToCfg(loadAiCfg());saveAiCfg(cfg);
   const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
   const sig=aiModelSig(act,pCfg);
@@ -654,17 +684,16 @@ async function refreshAiModels(opt){
   if(pCfg.apiKey){headers[meta.headerName]=pCfg.apiKey;headers["X-AI-Key"]=pCfg.apiKey}
   if(pCfg.endpoint)headers["X-AI-Endpoint"]=pCfg.endpoint;
   const live=Boolean(meta.liveModels),verb="模型檢查";
-  btn.disabled=true;btn.textContent="檢查中…";
   try{
     const r=await fetch("/api/analyze?models=1&provider="+encodeURIComponent(act),{headers});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok){
-      say(`${meta.label} ${verb}失敗：${j.error||"伺服器回應 "+r.status}`+(live&&loadAiLiveModels(act)?"；沿用上次的清單":""));return;
+      return `${meta.label} ${verb}失敗：${j.error||"伺服器回應 "+r.status}`+(live&&loadAiLiveModels(act)?"；沿用上次的清單":"");
     }
     if(!Array.isArray(j.models)){
-      say("自訂端點無法查詢模型清單，請自行確認模型名稱");return;
+      return "自訂端點無法查詢模型清單，請自行確認模型名稱";
     }
-    if(live&&!j.models.length){say(`${meta.label} 回傳的模型清單是空的，沿用原清單`);return}
+    if(live&&!j.models.length)return `${meta.label} 回傳的模型清單是空的，沿用原清單`;
     AI_SERVER_META[act].availableModels={sig,models:j.models};
     if(live){
       const prev=loadAiLiveModels(act),prevSet=new Set(prev?prev.models:meta.models.map(x=>x[0]).filter(v=>v!=="custom"));
@@ -681,12 +710,8 @@ async function refreshAiModels(opt){
         if(next){curP.model=next;note+=`；${old} 已不在清單，已改選 ${next}`}
       }
       saveAiCfg(cur);
-      syncAiCfgInputs();
-      say(note+"；驗證可用模型中…");
-      btn.textContent="驗證中…";
-      say(note+"；"+await probeAiModels(act,headers,sig));
-      syncAiCfgInputs();
-      return;
+      onStep(note+"；驗證可用模型中…","verify");
+      return note+"；"+await probeAiModels(act,headers,sig);
     }
     const presets=meta.models.map(x=>x[0]).filter(v=>v!=="custom");
     const ok=presets.filter(v=>j.models.includes(v)),bad=presets.filter(v=>!j.models.includes(v));
@@ -702,13 +727,23 @@ async function refreshAiModels(opt){
       else note+="；沒有可用的預設模型，請選「自訂模型名稱…」填入可用模型";
     }
     saveAiCfg(cur);
+    return note;
+  }catch(e){
+    return `${meta.label} ${verb}失敗：${e&&e.message||e}`;
+  }
+}
+async function refreshAiModels(opt){
+  const silent=Boolean(opt&&opt.silent);
+  const btn=$("#btnAiCheckModels"),msg=$("#aiCfgMsg");
+  if(!btn||btn.disabled)return;
+  const say=note=>{if(msg)msg.textContent=note;if(!silent)toast(note)};
+  btn.disabled=true;btn.textContent="檢查中…";
+  try{
+    const note=await checkAiModels((n)=>{syncAiCfgInputs();say(n);btn.textContent="驗證中…"});
     syncAiCfgInputs();
     say(note);
-  }catch(e){
-    say(`${meta.label} ${verb}失敗：${e&&e.message||e}`);
   }finally{btn.disabled=false;btn.textContent=aiCheckBtnText()}
 }
-
 
 
 /* AI 診斷報告 Markdown；runName 為試產回合名稱（沒有時用資料來源） */
@@ -811,4 +846,4 @@ async function analyzeViaApi(out,st){
   finally{$("#btnAI").disabled=false;$("#btnAIStop").hidden=true;aiAbort=null}}
 function __set_aiAbort(v){aiAbort=v;return v}
 function __set_AI_LAST_USAGE(v){AI_LAST_USAGE=v;return v}
-export { aiAnalyzeStream, aiMdFile, aiSamplePrompt, aiServerInfo, AI_ANON_MAP, AI_CFG_KEY, AI_CFG_MIGRATION_NOTICE, AI_CHECK_MODELS_BTN, AI_EFFORT_LABELS, AI_EFFORT_OPTION_TEXT, AI_EVIDENCE_RULE, AI_FIT_LIMITS, AI_LAST_USAGE, AI_LIVE_AUTO_TRIED, AI_LIVE_MODELS_KEY, AI_LIVE_MODELS_MAX_AGE_MS, AI_NON_CHAT_RE, AI_PAYLOAD_FIT, AI_PAYLOAD_NOTE, AI_SERVER_HAS_KEY, AI_SERVER_META, AI_SMALL_MODEL_RE, __set_AI_LAST_USAGE, __set_aiAbort, advSummary, aiAbort, aiCheckBtnText, aiClip, aiEffectivePricingRates, aiEffortApplies, aiEvenTake, aiFallbackModels, aiModelOptions, aiModelSig, aiPayload, aiPricingLabel, aiProbeCandidates, aiShapeForFit, analyzeViaApi, anonymizePayload, apiPayload, capInfo, ctrlInfo, deAnonymizeText, effectiveModelOf, exportAiMd, extDiagnosticsSummary, fitAiPayload, fmInfo, fmtAiListTime, initAiPage, loadAiCfg, loadAiGoodModels, loadAiLiveModels, loadAiVerified, maybeAutoRefreshAiModels, mcInfo, mdLite, normAiProvCfg, probeAiModels, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, saveAiLiveModels, saveAiVerified, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels };
+export { aiAnalyzeStream, checkAiModels, aiUsageSummary, saveAiLimitsToServer, aiMdFile, aiSamplePrompt, aiServerInfo, AI_ANON_MAP, AI_CFG_KEY, AI_CFG_MIGRATION_NOTICE, AI_CHECK_MODELS_BTN, AI_EFFORT_LABELS, AI_EFFORT_OPTION_TEXT, AI_EVIDENCE_RULE, AI_FIT_LIMITS, AI_LAST_USAGE, AI_LIVE_AUTO_TRIED, AI_LIVE_MODELS_KEY, AI_LIVE_MODELS_MAX_AGE_MS, AI_NON_CHAT_RE, AI_PAYLOAD_FIT, AI_PAYLOAD_NOTE, AI_SERVER_HAS_KEY, AI_SERVER_META, AI_SMALL_MODEL_RE, __set_AI_LAST_USAGE, __set_aiAbort, advSummary, aiAbort, aiCheckBtnText, aiClip, aiEffectivePricingRates, aiEffortApplies, aiEvenTake, aiFallbackModels, aiModelOptions, aiModelSig, aiPayload, aiPricingLabel, aiProbeCandidates, aiShapeForFit, analyzeViaApi, anonymizePayload, apiPayload, capInfo, ctrlInfo, deAnonymizeText, effectiveModelOf, exportAiMd, extDiagnosticsSummary, fitAiPayload, fmInfo, fmtAiListTime, initAiPage, loadAiCfg, loadAiGoodModels, loadAiLiveModels, loadAiVerified, maybeAutoRefreshAiModels, mcInfo, mdLite, normAiProvCfg, probeAiModels, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, saveAiLiveModels, saveAiVerified, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels };
