@@ -15,5 +15,12 @@ test('[AC-4] 登入後頁面直接顯示版本與更新時間，且與登入頁�
   const built = (await page.locator('#appBuilt').innerText()).trim();
   expect(loginVer).toContain(appVer);
   expect(loginVer).toContain(built);
+  // 開關設定抽屜後版本列仍在原位、內容不變
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: '關閉' }).first().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.locator('#appVer')).toHaveText(appVer);
+  await expect(ver).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
