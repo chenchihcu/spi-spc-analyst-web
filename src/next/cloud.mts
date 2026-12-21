@@ -84,7 +84,7 @@ export function recordOf(r: Record<string, unknown>): CloudRecord {
     boards: num(r.boards || m.boards),
     pads: num(r.pads || m.pads),
     ver: num(r.ver),
-    isDefault: Boolean(r.isDefault ?? r.is_default),
+    isDefault: Boolean(r.isDefault ?? r.is_default ?? m.isDefault),
     supplierWo: str(r.supplierWo || m.supplierWo),
     outsourceWo: str(r.outsourceWo || m.outsourceWo),
   };
@@ -292,8 +292,9 @@ export async function listPlaces(fetchFn: FetchFn, part: string, side: string, r
   if (!part.trim()) return [];
   const q = `/api/records?places_for=${encodeURIComponent(part.trim())}&side=${encodeURIComponent(side || "")}&rev=${encodeURIComponent(rev || "")}&limit=50`;
   const j = await json(fetchFn, q);
-  const list = Array.isArray(j.records) ? (j.records as Record<string, unknown>[]) : [];
-  return list.map(recordOf).filter((r) => r.lifecycle === "active");
+  // 伺服器以 placements 回傳（舊版畫面同一支 API）；之前只讀 records，清單永遠是空的
+  const raw = Array.isArray(j.placements) ? j.placements : Array.isArray(j.records) ? j.records : [];
+  return (raw as Record<string, unknown>[]).map(recordOf).filter((r) => r.lifecycle === "active");
 }
 
 /** 依料號列出料號規格版本（新到舊） */

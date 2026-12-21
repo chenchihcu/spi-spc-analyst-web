@@ -133,9 +133,11 @@ export async function runFromRecord(rec, bytes, opt = {}) {
 export async function runFromFile(name, bytes, opt = {}) {
   const base = String(name || "").replace(/\.[^.]+$/, "") || "量測檔";
   const raw = await tableOf(name, bytes);
-  if (!isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes));
+  const place = opt.place || null;
+  // 沒選受控座標檔的直排文字檔沿用 parseCSV（與先前相同）；選了座標檔就與現行版匯入一樣，由 buildRows 依位號對應座標與封裝群組
+  if (!place && !isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes));
   const thk = Number(opt.stencil);
-  const t = rowsFromTable(raw, { name, side: "", vendor: "", thk, place: null, heightUnit: opt.heightUnit });
+  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit });
   const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
