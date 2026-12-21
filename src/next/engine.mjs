@@ -69,22 +69,17 @@ export function specFromRecord(rec, bytes) {
 }
 
 /**
- * 雲端量測紀錄 → 分析回合。換算順序與現行版「從資料庫開啟並套用」相同：
- * 加工廠橫排（振順豐 mm、立榮 %）依當時的座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列；
- * 有料號預設規格時套用料號規格，沒有時規格未定。
- * opt：{ place（parsePlacement 結果或 null）, spec（{ rec, spec } 或 null）, heightUnit（高度欄沒標單位時使用者選的 um／mm） }
+ * 量測表格 → 量測列。換算順序與現行版「從資料庫開啟並套用」相同：
+ * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
+ * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，由畫面請使用者補填後重試。
  */
-export async function runFromRecord(rec, bytes, opt = {}) {
-  const place = opt.place || null, ps = opt.spec || null;
-  let thk = Number(rec.stencil);
-  if (!thkOk(thk) && ps && thkOk(Number(ps.spec.stencilRef))) thk = Number(ps.spec.stencilRef);
-  const raw = await tableOf(rec.name, bytes);
-  const side = rec.side === "TOP" || rec.side === "BOT" ? { side: rec.side, sideSrc: "select" } : (detectSide(rec.name) ? { side: detectSide(rec.name), sideSrc: "file" } : { side: "" });
+function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit }) {
+  const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
-  const zsf = rec.vendor === "zsf" || (wide && hasMm), lirong = !zsf && (rec.vendor === "lirong" || wide);
+  const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
   let tab = raw, conv = null;
   if (zsf || lirong) {
-    if (!thkOk(thk)) throw new Error("這筆紀錄沒有鋼板厚度，橫排格式無法換算；請在舊版畫面開啟");
+    if (!thkOk(thk)) throw Object.assign(new Error("橫排格式要有鋼板厚度才能換算，請輸入鋼板厚度（30–300 µm）"), { code: "stencil" });
     const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: { groups: {} } } } : {}) });
     tab = res.tab;
     conv = res.info;
@@ -92,11 +87,28 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   const map = autoMap(tab.head);
   const opts = { ...guessOpts(tab.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place };
   if (map.height != null && opts.heightUnit === "unknown") {
-    if (opt.heightUnit === "um" || opt.heightUnit === "mm") opts.heightUnit = opt.heightUnit;
-    else throw Object.assign(new Error("這筆紀錄的高度欄沒有標單位，請選 µm 或 mm"), { code: "height_unit" });
+    if (heightUnit === "um" || heightUnit === "mm") opts.heightUnit = heightUnit;
+    else throw Object.assign(new Error("高度欄沒有標單位，請選 µm 或 mm"), { code: "height_unit" });
   }
   const res = buildRows(tab, map, opts, 5);
   if (!res.rows.length) throw new Error("檔案裡沒有讀到量測資料");
+  const hu = conv && conv.hPct ? "um" : res.info.heightUnit;
+  const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
+  return { rows: res.rows, metrics, heightUnit: hu };
+}
+
+/**
+ * 雲端量測紀錄 → 分析回合。有料號預設規格時套用料號規格，沒有時規格未定。
+ * opt：{ place（parsePlacement 結果或 null）, spec（{ rec, spec } 或 null）, heightUnit（高度欄沒標單位時使用者選的 um／mm）,
+ *        stencil（紀錄與料號規格都沒有鋼板厚度時使用者補填的 µm） }
+ */
+export async function runFromRecord(rec, bytes, opt = {}) {
+  const place = opt.place || null, ps = opt.spec || null;
+  let thk = Number(rec.stencil);
+  if (!thkOk(thk) && ps && thkOk(Number(ps.spec.stencilRef))) thk = Number(ps.spec.stencilRef);
+  if (!thkOk(thk) && thkOk(Number(opt.stencil))) thk = Number(opt.stencil);
+  const raw = await tableOf(rec.name, bytes);
+  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit });
   const stencil = thkOk(thk) ? thk : 120;
   let cfg;
   if (ps) {
@@ -104,10 +116,24 @@ export async function runFromRecord(rec, bytes, opt = {}) {
     cfg = { specSrc: "part", specs: st.specs, htol: st.htol, specsG: st.specsG, partSpec: { id: ps.rec.id, part: ps.rec.part, ver: ps.rec.ver || 0, sha: ps.rec.sha256, isDefault: !!ps.rec.isDefault, user: ps.rec.user || "", created: ps.rec.created || 0, note: ps.spec.note || "", stencilRef: ps.spec.stencilRef, groups: st.groups } };
   } else cfg = { specSrc: "none", partSpec: null, specsG: null };
   const name = [rec.part, rec.rev, rec.side, rec.lot || rec.workOrder].filter(Boolean).join(" ") || String(rec.name || "量測紀錄").replace(/\.(csv|txt|tsv|xlsx)$/i, "");
-  const heightUnit = conv && conv.hPct ? "um" : res.info.heightUnit;
-  const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => heightUnit === "um" || (k !== "height" && k !== "hpct"));
-  const run = makeRun(name, res.rows, metrics, { ...cfg, stencil }, false);
-  run.heightUnit = heightUnit;
+  const run = makeRun(name, t.rows, t.metrics, { ...cfg, stencil }, false);
+  run.heightUnit = t.heightUnit;
+  return run;
+}
+
+/**
+ * 本機量測檔（CSV／TXT／TSV／XLSX）→ 分析回合，規格先用示範規格。
+ * 直排文字檔沿用 parseCSV（與先前相同）；.xlsx 與加工廠橫排走與雲端紀錄相同的換算。
+ * opt：{ stencil（橫排要的鋼板厚度 µm）, heightUnit（高度欄沒標單位時的 um／mm） }
+ */
+export async function runFromFile(name, bytes, opt = {}) {
+  const base = String(name || "").replace(/\.[^.]+$/, "") || "量測檔";
+  const raw = await tableOf(name, bytes);
+  if (!isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes));
+  const thk = Number(opt.stencil);
+  const t = rowsFromTable(raw, { name, side: "", vendor: "", thk, place: null, heightUnit: opt.heightUnit });
+  const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
+  run.heightUnit = t.heightUnit;
   return run;
 }
 

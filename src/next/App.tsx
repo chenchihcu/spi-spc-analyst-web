@@ -10,7 +10,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, runsFromShare, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -65,6 +65,7 @@ export function App() {
   const [layer, setLayer] = useState<Layer>("load");
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
   const [loadError, setLoadError] = useState("");
+  const [fileAsk, setFileAsk] = useState<FileAsk | null>(null);
   const [metric, setMetric] = useState("volume");
   const [chart, setChart] = useState<ChartKind>("xbars");
   const [pad, setPad] = useState<string | null>(null);
@@ -231,14 +232,23 @@ export function App() {
     }
   }
 
+  async function openFile(name: string, bytes: Uint8Array, opt: { stencil?: number; heightUnit?: "um" | "mm" }) {
+    setLoadError("");
+    setFileAsk(null);
+    try {
+      loadRuns([await runFromFile(name, bytes, opt)], false);
+    } catch (err) {
+      const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
+      if (code === "stencil" || code === "height_unit") setFileAsk({ name, bytes, need: code, opt });
+      else setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    try {
-      loadRuns([runFromCsv(file.name.replace(/\.[^.]+$/, ""), await file.text())], false);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
-    }
+    e.target.value = "";
+    await openFile(file.name, new Uint8Array(await file.arrayBuffer()), {});
   }
 
   function go(l: Layer) {
@@ -354,6 +364,9 @@ export function App() {
               setTrace={setTrace}
               check={check}
               loadError={loadError}
+              fileAsk={fileAsk}
+              onFileAnswer={(more) => fileAsk && openFile(fileAsk.name, fileAsk.bytes, { ...fileAsk.opt, ...more })}
+              onFileCancel={() => setFileAsk(null)}
               locked={locked}
               notes={notes}
               runs={runs}
@@ -449,6 +462,58 @@ export function App() {
   );
 }
 
+interface FileAsk {
+  name: string;
+  bytes: Uint8Array;
+  need: "stencil" | "height_unit";
+  opt: { stencil?: number; heightUnit?: "um" | "mm" };
+}
+
+/** 本機量測檔缺資料時請使用者補填：加工廠橫排要鋼板厚度、高度欄沒標單位要選 µm／mm */
+function FileAskBox(props: { ask: FileAsk; onAnswer: (more: { stencil?: number; heightUnit?: "um" | "mm" }) => void; onCancel: () => void }) {
+  const [thk, setThk] = useState("");
+  const n = Number(thk);
+  const ok = thk.trim() !== "" && Number.isFinite(n) && n >= 30 && n <= 300;
+  if (props.ask.need === "height_unit")
+    return (
+      <div className="ask" role="group" aria-label="高度單位" data-testid="file-ask">
+        <p>{props.ask.name} 的高度欄沒有標單位，請選：</p>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ heightUnit: "um" })}>
+          µm
+        </button>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ heightUnit: "mm" })}>
+          mm
+        </button>
+        <button type="button" className="btn ghost" onClick={props.onCancel}>
+          取消
+        </button>
+      </div>
+    );
+  return (
+    <form
+      className="ask"
+      aria-label="鋼板厚度"
+      data-testid="file-ask"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok) props.onAnswer({ stencil: n });
+      }}
+    >
+      <p>{props.ask.name} 是加工廠橫排格式，換算要鋼板厚度：</p>
+      <label className="field">
+        <span>鋼板厚度（µm，30–300）</span>
+        <input type="number" inputMode="decimal" min={30} max={300} value={thk} onChange={(e) => setThk(e.target.value)} />
+      </label>
+      <button type="submit" className="btn" disabled={!ok}>
+        換算並載入
+      </button>
+      <button type="button" className="btn ghost" onClick={props.onCancel}>
+        取消
+      </button>
+    </form>
+  );
+}
+
 function LoadPage(props: {
   run: Run | null;
   facts: ReturnType<typeof runFacts> | null;
@@ -456,6 +521,9 @@ function LoadPage(props: {
   setTrace: (t: TraceInfo) => void;
   check: ReturnType<typeof checkTrace>;
   loadError: string;
+  fileAsk: FileAsk | null;
+  onFileAnswer: (more: { stencil?: number; heightUnit?: "um" | "mm" }) => void;
+  onFileCancel: () => void;
   locked: (keyof TraceInfo)[];
   notes: string[];
   runs: Run[];
@@ -479,10 +547,10 @@ function LoadPage(props: {
         <div>
           <h2>① 載入檔案</h2>
           <div className="drop">
-            <b>SPI 量測紀錄（CSV）</b>
+            <b>SPI 量測紀錄（CSV、Excel）</b>
             <label className="btn">
               選擇檔案
-              <input type="file" accept=".csv,.txt,.tsv" onChange={props.onFile} className="sr" aria-label="選擇 SPI 量測 CSV" />
+              <input type="file" accept=".csv,.txt,.tsv,.xlsx" onChange={props.onFile} className="sr" aria-label="選擇 SPI 量測檔" />
             </label>
             <button type="button" className="btn" onClick={props.onSample}>
               載入範例資料（2 個回合）
@@ -496,6 +564,7 @@ function LoadPage(props: {
               <span className="mute">登入正式站後才能從雲端開啟；預覽頁先用量測檔內的座標。</span>
             </div>
           )}
+          {props.fileAsk && <FileAskBox ask={props.fileAsk} onAnswer={props.onFileAnswer} onCancel={props.onFileCancel} />}
           {props.loadError && <p className="err">{props.loadError}</p>}
           {props.runs.length > 1 && (
             <div className="runs" data-testid="runs">
@@ -598,6 +667,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   const [q, setQ] = useState("");
   const [gen, setGen] = useState(0);
   const [askUnit, setAskUnit] = useState<CloudRecord | null>(null);
+  const [askThk, setAskThk] = useState<{ rec: CloudRecord; unit?: "um" | "mm" } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -616,14 +686,17 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
     };
   }, [gen, props.cloudGen]);
 
-  async function open(r: CloudRecord, unit?: "um" | "mm") {
+  async function open(r: CloudRecord, unit?: "um" | "mm", stencil?: number) {
     setBusy(r.id);
     setErr("");
     setAskUnit(null);
+    setAskThk(null);
     try {
-      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit));
+      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit, stencil));
     } catch (e) {
-      if (e && typeof e === "object" && (e as { code?: string }).code === "height_unit") setAskUnit(r);
+      const code = e && typeof e === "object" ? (e as { code?: string }).code : "";
+      if (code === "height_unit") setAskUnit(r);
+      else if (code === "stencil") setAskThk({ rec: r, unit });
       else setErr(`無法開啟 ${r.part} ${r.rev}：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(null);
@@ -668,6 +741,13 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
             取消
           </button>
         </div>
+      )}
+      {askThk && (
+        <FileAskBox
+          ask={{ name: [askThk.rec.part, askThk.rec.rev, askThk.rec.side].filter(Boolean).join(" ") || askThk.rec.name, bytes: new Uint8Array(), need: "stencil", opt: {} }}
+          onAnswer={(more) => open(askThk.rec, askThk.unit, more.stencil)}
+          onCancel={() => setAskThk(null)}
+        />
       )}
       {recs === null && !err && <p className="mute small">讀取中…</p>}
       {recs && recs.length === 0 && <p className="mute small">雲端還沒有量測紀錄；可按上方「上傳至雲端」匯入並存檔</p>}
