@@ -50,7 +50,7 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     },
   });
   const html = await renderNextHtml({ minify: false });
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true, beforeParse(nw) { Object.assign(nw, { TextDecoder }); } });
   const w = dom.window, d = w.document;
   try {
     const hook = classic.window.SPI_MODULES;
@@ -102,7 +102,7 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     const pick = async (name) => {
       btn(d, "載入").click();
       const inp = await until(() => d.querySelector("input[type=file]"), "檔案欄");
-      Object.defineProperty(inp, "files", { configurable: true, value: [{ name, text: async () => csv }] }); // jsdom 的 File 沒有 text()
+      Object.defineProperty(inp, "files", { configurable: true, value: [{ name, arrayBuffer: async () => new TextEncoder().encode(csv).buffer }] }); // jsdom 的 File 沒有 arrayBuffer()
       inp.dispatchEvent(new w.Event("change", { bubbles: true }));
     };
     await pick("第一批.csv");
