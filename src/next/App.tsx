@@ -10,7 +10,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, sampleRuns } from "./engine.mjs";
+import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, runFacts, runFromCsv, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -18,12 +18,14 @@ import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, Legend, LineLimit, Scatter } from "./charts.tsx";
-import { listMeasurements, matchRecord, openRecord } from "./cloud.mts";
+import { listMeasurements, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
 import { Sim3dCard } from "./sim3d.tsx";
 import { AiPanel } from "./ai.tsx";
 import type { RunSource } from "./exports.tsx";
+import { SpecModal, UploadModal } from "./records-manage.tsx";
+import { SettingsModal } from "./settings.tsx";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -163,6 +165,34 @@ export function App() {
   const [aoiMap, setAoiMap] = useState<Record<number, AoiRow[] | null>>({});
   const [grr, setGrr] = useState<GrrData | null>(null);
   const [aiMap, setAiMap] = useState<Record<number, string>>({});
+  const [showUpload, setShowUpload] = useState(false);
+  const [showSpec, setShowSpec] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [cloudGen, setCloudGen] = useState(0);
+  const [settingsTick, setSettingsTick] = useState(0);
+  void settingsTick;
+
+  useEffect(() => {
+    if (typeof location === "undefined" || typeof fetch !== "function") return;
+    const id = new URLSearchParams(location.search).get("share");
+    if (!id) return;
+    const u = new URL(location.href);
+    u.searchParams.delete("share");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) {
+      setLoadError("分享連結格式不正確");
+      return;
+    }
+    openShare(fetch.bind(globalThis), id)
+      .then((d) => {
+        const list = runsFromShare(d);
+        if (!list.length) throw new Error("分享資料沒有量測值");
+        loadRuns(list, false);
+        setStarted(true);
+        setLayer("l1");
+      })
+      .catch((e) => setLoadError("無法開啟分享連結：" + (e instanceof Error ? e.message : String(e))));
+  }, []);
 
   /** 加入（或切換到）DOE 範例回合；製程資料沿用目前回合，留在「比較與報告」 */
   function addDoeSample() {
@@ -246,6 +276,9 @@ export function App() {
         </nav>
         {ON_SITE && (
           <nav className="site" aria-label="網站">
+            <button type="button" className="btn ghost" onClick={() => setShowSettings(true)}>
+              設定
+            </button>
             <a href="/classic" data-testid="classic-link">
               舊版畫面
             </a>
@@ -329,6 +362,9 @@ export function App() {
               onOpened={onOpened}
               onSample={() => loadRuns(sampleRuns(), true)}
               onFile={onFile}
+              onOpenUpload={() => setShowUpload(true)}
+              onOpenSpec={() => setShowSpec(true)}
+              cloudGen={cloudGen}
               onStart={() => {
                 setStarted(true);
                 setLayer("l1");
@@ -377,12 +413,38 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
         </main>
       </div>
+      {showUpload && (
+        <UploadModal
+          onClose={() => setShowUpload(false)}
+          onUploaded={() => {
+            setShowUpload(false);
+            setCloudGen((g) => g + 1);
+          }}
+        />
+      )}
+      {showSpec && (
+        <SpecModal
+          initialPart={trace.part || ""}
+          onClose={() => setShowSpec(false)}
+          onSaved={() => setCloudGen((g) => g + 1)}
+        />
+      )}
+      {showSettings && (
+        <SettingsModal
+          wipe={Number(run?.cfg.wipe) || 5}
+          onWipeChange={(w) => {
+            if (run) setRuns((old) => old.map((r) => (r.id === run.id ? { ...r, cfg: { ...r.cfg, wipe: w } } : r)));
+          }}
+          onClose={() => setShowSettings(false)}
+          onSaved={() => setSettingsTick((n) => n + 1)}
+        />
+      )}
     </div>
   );
 }
@@ -402,6 +464,9 @@ function LoadPage(props: {
   onOpened: (o: Opened) => void;
   onSample: () => void;
   onFile: (e: ChangeEvent<HTMLInputElement>) => void;
+  onOpenUpload?: () => void;
+  onOpenSpec?: () => void;
+  cloudGen?: number;
   onStart: () => void;
 }) {
   const { run, facts, trace, setTrace, check } = props;
@@ -424,7 +489,7 @@ function LoadPage(props: {
             </button>
           </div>
           {ON_SITE ? (
-            <CloudPanel onOpened={props.onOpened} />
+            <CloudPanel onOpened={props.onOpened} onOpenUpload={props.onOpenUpload} onOpenSpec={props.onOpenSpec} cloudGen={props.cloudGen} />
           ) : (
             <div className="drop dim">
               <b>雲端紀錄與受控座標檔</b>
@@ -499,9 +564,14 @@ function LoadPage(props: {
             ③ 開始分析 →
           </button>
           {noSpec ? (
-            <p className="err" data-testid="no-spec">
-              這個料號還沒有預設規格，不能分析；請在舊版畫面定義料號規格後重新開啟
-            </p>
+            <div className="err" data-testid="no-spec">
+              <p>這個料號還沒有預設規格，不能分析；請先定義料號預設規格後再重新開啟雲端紀錄。</p>
+              {ON_SITE && props.onOpenSpec && (
+                <button type="button" className="btn" onClick={props.onOpenSpec}>
+                  定義料號規格
+                </button>
+              )}
+            </div>
           ) : (
             !check.ready && <p className="mute small">{run ? "必填沒填完時，開始分析的按鈕不能按" : "先載入量測檔"}</p>
           )}
@@ -521,7 +591,7 @@ const SHOW_MAX = 50;
 const fmtWhen = (t: number) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—");
 
 /** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與料號預設規格。 */
-function CloudPanel(props: { onOpened: (o: Opened) => void }) {
+function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () => void; onOpenSpec?: () => void; cloudGen?: number }) {
   const [recs, setRecs] = useState<CloudRecord[] | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -544,7 +614,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void }) {
     return () => {
       live = false;
     };
-  }, [gen]);
+  }, [gen, props.cloudGen]);
 
   async function open(r: CloudRecord, unit?: "um" | "mm") {
     setBusy(r.id);
@@ -570,6 +640,18 @@ function CloudPanel(props: { onOpened: (o: Opened) => void }) {
           重新整理
         </button>
       </div>
+      <div className="charts">
+        {props.onOpenUpload && (
+          <button type="button" className="btn" onClick={props.onOpenUpload}>
+            上傳至雲端
+          </button>
+        )}
+        {props.onOpenSpec && (
+          <button type="button" className="btn" onClick={props.onOpenSpec}>
+            料號規格設定
+          </button>
+        )}
+      </div>
       {err && <p className="err">{err}</p>}
       {askUnit && (
         <div className="ask" role="group" aria-label="高度單位">
@@ -588,7 +670,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void }) {
         </div>
       )}
       {recs === null && !err && <p className="mute small">讀取中…</p>}
-      {recs && recs.length === 0 && <p className="mute small">雲端還沒有量測紀錄；請在舊版畫面匯入並存檔</p>}
+      {recs && recs.length === 0 && <p className="mute small">雲端還沒有量測紀錄；可按上方「上傳至雲端」匯入並存檔</p>}
       {recs && recs.length > 0 && (
         <>
           <p className="mute small">
@@ -890,7 +972,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void }
+interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; onOpenSettings?: () => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -933,7 +1015,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
       ) : tab === "ai" ? (
-        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} />
+        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
         <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (

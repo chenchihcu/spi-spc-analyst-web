@@ -1,6 +1,8 @@
 {
   "watch": [
     "spi-spc.html",
+    "src/next/**",
+    "src/app/**",
     "vendor/**",
     "lib/auth-handler.mjs",
     "tests/ui-baseline/**",
@@ -52,11 +54,12 @@
   "features": [
     {
       "name": "app-shell",
-      "paths": ["spi-spc.html", "vendor/**"],
+      "paths": ["spi-spc.html", "src/next/**", "src/app/**", "vendor/**"],
       "flows": [
         "tests/flows/app-tabs.flow.spec.mjs",
         "tests/flows/duo-landscape.flow.spec.mjs",
-        "tests/flows/header-version.flow.spec.mjs"
+        "tests/flows/header-version.flow.spec.mjs",
+        "tests/flows/next-app.flow.spec.mjs"
       ],
       "persists": false
     },

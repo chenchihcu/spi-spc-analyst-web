@@ -2,14 +2,15 @@
    統計一律交給統計核心，問題數與不良 PPM 直接取現行版同一個 currentAnalysisResult()，
    所以新舊畫面的主數字一定相同。現行版的共用狀態 S 只在這裡設定；畫面元件不直接碰 S。
    之後的階段把範圍判定搬進應用層後，這個檔案會拿掉。 */
-import { DEF_SPECS, FACT, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
-import { aiAnalyzeStream, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, effectiveModelOf, loadAiCfg, mdLite } from "../ui/ai.mjs";
+import { aiAnalyzeStream, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg } from "../ui/ai.mjs";
+import { recCheck as checkMeta } from "../ui/records-db.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
 import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
@@ -550,4 +551,14 @@ export function aiPreview(run, scope, metric, anon) {
   prepAi(run, scope, metric);
   return JSON.stringify(apiPayload(anon, run.name), null, 2);
 }
-export { aiServerInfo, mdLite };
+/** 分享連結內容 → Run 陣列 */
+export function runsFromShare(d) {
+  return (d.runs || []).slice(0, 6).map((r0) => {
+    const rows = Array.isArray(r0.rows) ? r0.rows : [];
+    const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => METRICS[m] && m !== "hpct");
+    const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
+    return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, Boolean(cfg.specSrc === "sample"));
+  });
+}
+
+export { aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT };

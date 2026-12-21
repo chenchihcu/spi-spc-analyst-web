@@ -9,7 +9,7 @@ type ClaudeUse = { use?: (n: string) => Promise<unknown> };
 const errText = (e: unknown) => (e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e));
 const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
 
-export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: boolean; text: string; setText: (t: string) => void; onSite: boolean }) {
+export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: boolean; text: string; setText: (t: string) => void; onSite: boolean; onOpenSettings?: () => void }) {
   const [state, setState] = useState("");
   const [live, setLive] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,15 +77,12 @@ export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: 
           <span className="mute small">隨分析範圍</span>
         </div>
         <p className="small">
-          使用 {setup.label} · 模型 {setup.model}。服務商、模型、金鑰與用量上限在
-          {props.onSite ? (
-            <a href="/classic" target="_blank" rel="noopener">
-              舊版畫面「設定 → AI」
-            </a>
-          ) : (
-            "舊版畫面「設定 → AI」"
+          使用 {setup.label} · 模型 {setup.model}。
+          {props.onOpenSettings && (
+            <button type="button" className="btn ghost" onClick={props.onOpenSettings}>
+              修改 AI 設定
+            </button>
           )}
-          修改，與新版面共用。
         </p>
         <p className="small mute">送出的是統計摘要（試產回合名稱、量測項目與規格、各板統計與製程能力、判異與問題清單，含板號與焊墊名稱），不含原始量測值。</p>
         <label className="small">
