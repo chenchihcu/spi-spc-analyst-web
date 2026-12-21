@@ -5,7 +5,7 @@
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, updatePadCoverageState } from "../core/core.mjs";
-import { apertureRows } from "../domain/stencil-view.mjs";
+import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
@@ -35,8 +35,8 @@ function makeRun(name, rows, metrics, cfg, sample) {
 /** 內建範例：與現行版「載入範例資料」相同的兩個回合 */
 export function sampleRuns() {
   return [
-    makeRun("試產 1 · 鋼板 V1", sampleData(), BASE_METRICS, {}, true),
-    makeRun("試產 2 · V2 BGA 加大＋奈米塗層", sampleData({ variant: "B" }), BASE_METRICS, { aperture: { groups: { "U2 BGA": { red: -8 } } }, wipe: 3 }, true),
+    makeRun("試產 1 · 鋼板 V1", sampleData(), BASE_METRICS, { step: DEF_ZONES() }, true),
+    makeRun("試產 2 · V2 BGA 加大＋奈米塗層", sampleData({ variant: "B" }), BASE_METRICS, { aperture: { groups: { "U2 BGA": { red: -8 } } }, wipe: 3, step: DEF_ZONES() }, true),
   ];
 }
 
@@ -154,8 +154,26 @@ export function stencilView(run) {
     arMin: R.arMin, arMax: Math.max(...R.ars), asp: R.asp, tmax: R.tmax, thk: R.thk, st: R.st, tip: R.tip,
   }));
   const geo = run.cfg.geometryPads && run.cfg.geometryPads.length ? computePadCoverage(run.cfg.geometryPads, [...new Set(run.rows.map((r) => r.pad))]) : null;
-  return { stencil: run.cfg.stencil, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", hPct: !!run.hPctThk, csvAperture: run.rows.some((r) => r.apL != null), rows, geometry: geo };
+  const step = st.step || { on: false, zones: [] };
+  const zc = zonePadCounts({ ...st, step });
+  const zones = step.zones.map((z) => ({ ...z, pads: zc.c[z.id] || 0 }));
+  const groups = [...new Set(run.rows.map((r) => r.group))];
+  return { stencil: run.cfg.stencil, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", hPct: !!run.hPctThk, csvAperture: run.rows.some((r) => r.apL != null), rows, geometry: geo, step: { on: !!step.on, zones, basePads: zc.base }, groups };
 }
+
+/** 階梯鋼板：在 cfg.step 上做一次修改（與現行版同一份 addZone／editZone），回傳新回合 */
+function withStepEdit(run, fn) {
+  const cfg = clone(run.cfg);
+  cfg.step = cfg.step || { on: false, zones: [] };
+  const st = { ...cfg, rows: run.rows };
+  fn(st);
+  cfg.step = st.step;
+  return { ...run, cfg };
+}
+export function withStepOn(run, on) { return withStepEdit(run, (st) => { st.step.on = !!on; }); }
+export function withZoneAdded(run) { return withStepEdit(run, (st) => { addZone(st); }); }
+export function withZoneEdit(run, i, k, value) { return withStepEdit(run, (st) => editZone(st, i, k, value)); }
+export function withZoneRemoved(run, i) { return withStepEdit(run, (st) => { st.step.zones.splice(i, 1); }); }
 
 /** 改本回合鋼板厚度，換算與現行版 applyStencil 相同：高度 % 匯入的量測列依新厚度換算 µm 高度（階梯區域內不換算）；
  *  非料號規格時高度 % 規格取 htol；µm 高度規格由高度 % 規格重算；料號規格的群組覆寫依新厚度重建 */

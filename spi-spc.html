@@ -9232,6 +9232,55 @@ function buildAnalysisResult(input) {
   };
 }
 
+/* 鋼板開孔表的每列數值：現行版「鋼板規格設定 → 鋼板開孔設定」與新版面「鋼板設定」共用同一份，判讀規則與 detectIssues 相同。
+   st：分析狀態（rows、aperture、stencil、step）。每個元件群組一列：
+   g 群組；noGeo 缺焊墊尺寸（0.7 mm 估算幾何不判定面積比）；r 代表焊墊；c 群組開孔設定；a 實際開孔；ars 各焊墊面積比；
+   asp 最小寬厚比；arMin 最小面積比；tmax 面積比 ≥ 0.66 的最大鋼板厚度；thk 鋼板厚度（階梯時以 / 分隔）；st 判讀 na/ok/warn/ng；tip 說明 */
+
+function apertureRows(st) {
+  const groups = [...new Set(st.rows.map((r) => r.group))];
+  return groups.map((g) => {
+    const ps0 = padReps(st.rows.filter((r) => r.group === g)), geo = ps0.filter((p) => !geomAssumed(p, st)), noGeo = !geo.length, ps = noGeo ? ps0 : geo, r = ps[0], c = (st.aperture && st.aperture.groups && st.aperture.groups[g]) || {}, a = aperture(r, st), ars = noGeo ? [NaN] : ps.map((p) => areaRatio(p, st)), asp = noGeo ? NaN : Math.min(...ps.map((p) => aspectRatio(p, st))), arMin = Math.min(...ars), tmax = noGeo ? NaN : Math.min(...ps.map((p) => maxThkForAR(p, st))), thk = [...new Set(ps0.map((p) => padThk(p, st)))].join("/");
+    /* 0.7 mm 估算幾何不判定面積比（與 detectIssues 同一規則） */
+    const lv = noGeo ? "na" : arMin < .66 || asp < 1.5 ? "ng" : arMin < .75 ? "warn" : "ok", tip = noGeo ? "缺焊墊／開孔尺寸，面積比無法判定；請填寫指定 L × W" : arMin < .66 ? `AR 不足：改用 ≤ ${f(tmax, 0)} µm（可用階梯鋼板局部減薄）或加大開孔` : asp < 1.5 ? "寬厚比 < 1.5，細間距易堵孔" : arMin < .75 ? "接近下限，建議使用奈米塗層或電鑄鋼板" : "符合 IPC-7525";
+    return { g, noGeo, r, c, a, ars, asp, arMin, tmax, thk, st: lv, tip };
+  });
+}
+
+/* ---------- 階梯鋼板區域（現行版與新版面共用；st.step = { on, zones: [{ id, name, mode: "group"|"rect", group, x0, y0, x1, y1, t }] }） ---------- */
+
+/** 新回合的預設階梯設定：一個關閉中的「BGA 減薄區」（現行版 DEF_ZONES 與新版面範例資料共用） */
+const DEF_ZONES = () => ({ on: false, zones: [{ id: 1, name: "BGA 減薄區", mode: "group", group: "U2 BGA", x0: 36, y0: 8, x1: 48, y1: 20, t: 100 }] });
+
+/** 板面範圍（量測 X/Y 外擴 3 mm） */
+function boardBoundsOf(rows) { const [xa, xb] = minMax(rows, (r) => r.x), [ya, yb] = minMax(rows, (r) => r.y); return { x0: xa - 3, x1: xb + 3, y0: ya - 3, y1: yb + 3 }; }
+
+/** 區域在板面上的矩形；群組模式取第一片板該群組焊墊外框外擴 0.6 mm，沒有焊墊時回 null */
+function zoneRectOf(z, rows) {
+  if (z.mode !== "group") return { x0: Math.min(z.x0, z.x1), x1: Math.max(z.x0, z.x1), y0: Math.min(z.y0, z.y1), y1: Math.max(z.y0, z.y1) };
+  const ps = rows.filter((r) => r.group === z.group && r.board === rows[0].board); if (!ps.length) return null;
+  return { x0: Math.min(...ps.map((r) => r.x - r.w / 2)) - .6, x1: Math.max(...ps.map((r) => r.x + r.w / 2)) + .6, y0: Math.min(...ps.map((r) => r.y - r.d / 2)) - .6, y1: Math.max(...ps.map((r) => r.y + r.d / 2)) + .6 };
+}
+
+/** 各區域涵蓋的焊墊數（每個焊墊位置算一次；不論階梯是否啟用）；base 為其餘焊墊數 */
+function zonePadCounts(st) { const c = {}, base = { n: 0 }; for (const r of padReps(st.rows)) { const z = zoneOf(r, { ...st, step: { ...st.step, on: true } }); if (z) c[z.id] = (c[z.id] || 0) + 1; else base.n++; } return { c, base: base.n }; }
+
+/** 新增一個座標區域（板面中央 12 × 12 mm，厚度＝基礎厚度），回傳新區域 id */
+function addZone(st) {
+  const id = Math.max(0, ...st.step.zones.map((z) => z.id)) + 1, B = boardBoundsOf(st.rows), cx = (B.x0 + B.x1) / 2, cy = (B.y0 + B.y1) / 2;
+  st.step.zones.push({ id, name: "區域 " + id, mode: "rect", group: (st.rows[0] && st.rows[0].group) || "", x0: +(cx - 6).toFixed(1), y0: +(cy - 6).toFixed(1), x1: +(cx + 6).toFixed(1), y1: +(cy + 6).toFixed(1), t: st.stencil });
+  return id;
+}
+
+/** 改第 i 個區域的一個欄位（name／mode／group／x0／y0／x1／y1／t）；改成座標區域時由群組外框（或板面）帶入座標 */
+function editZone(st, i, k, value) {
+  const z = st.step.zones[i]; if (!z) return;
+  if (k === "name") z.name = safeId(value) || "區域";
+  else if (k === "mode") { z.mode = value; if (z.mode === "rect") { const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); } }
+  else if (k === "group") z.group = value;
+  else { const v = parseFloat(value); if (isFinite(v)) z[k] = v; }
+}
+
 /* render/pareto-cross.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 /* ---------- 柏拉圖 ---------- */
 function drawPareto(id, dim){
@@ -16192,7 +16241,7 @@ const esc=x=>String(x??"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&
 const clone=o=>JSON.parse(JSON.stringify(o));
 const withHpct=m=>m.includes("height")&&!m.includes("hpct")?[...m.slice(0,m.indexOf("height")+1),"hpct",...m.slice(m.indexOf("height")+1)]:m;
 const runMetrics=(metrics,heightUnit)=>heightUnit==="unknown"?metrics.filter(k=>k!=="height"&&k!=="hpct"):withHpct(metrics);
-const DEF_ZONES=()=>({on:false,zones:[{id:1,name:"BGA 減薄區",mode:"group",group:"U2 BGA",x0:36,y0:8,x1:48,y1:20,t:100}]});
+/* 預設階梯設定由 domain/stencil-view.mjs 提供（新版面範例資料同一份） */
 function snapCfg(){return clone({specs:S.specs,specSrc:S.specSrc,partSpec:S.partSpec,specDraft:S.specDraft,specsG:S.specsG,sqDir:S.sqDir,stencil:S.stencil,htol:S.htol,step:S.step,aperture:S.aperture,wipe:S.wipe,geometryPads:S.geometryPads})}
 /* 範例資料的回合設定：內建示範規格（不需使用者定義即可分析） */
 function sampleCfg(){const c=snapCfg();c.specSrc="sample";c.partSpec=null;c.specDraft=null;c.specsG=null;if(S.specSrc!=="sample"){c.specs=clone(DEF_SPECS);c.stencil=120;c.htol={lo:75,hi:125};}return c}
@@ -19130,21 +19179,6 @@ function renderGRR(){const G=S.grr;const ms=G?G.metrics:["volume"];if(!ms.includ
     <tr style="font-weight:700"><td>GR&amp;R 合計</td><td class="num mono">${f(R.grr,3)}</td><td class="num mono">${pc(R.grr)}</td><td></td></tr><tr><td>焊墊間 PV</td><td class="num mono">${f(R.pv,3)}</td><td class="num mono">${pc(R.pv)}</td><td></td></tr></tbody></table></div>
     <p style="margin:10px 0 0"><span class="lbl fact">推論</span> ${worst<10?"SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。":worst<30?"量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。":"量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}</p>`;}
 
-/* 鋼板開孔表的每列數值：現行版「鋼板規格設定 → 鋼板開孔設定」與新版面「鋼板設定」共用同一份，判讀規則與 detectIssues 相同。
-   st：分析狀態（rows、aperture、stencil、step）。每個元件群組一列：
-   g 群組；noGeo 缺焊墊尺寸（0.7 mm 估算幾何不判定面積比）；r 代表焊墊；c 群組開孔設定；a 實際開孔；ars 各焊墊面積比；
-   asp 最小寬厚比；arMin 最小面積比；tmax 面積比 ≥ 0.66 的最大鋼板厚度；thk 鋼板厚度（階梯時以 / 分隔）；st 判讀 na/ok/warn/ng；tip 說明 */
-
-function apertureRows(st) {
-  const groups = [...new Set(st.rows.map((r) => r.group))];
-  return groups.map((g) => {
-    const ps0 = padReps(st.rows.filter((r) => r.group === g)), geo = ps0.filter((p) => !geomAssumed(p, st)), noGeo = !geo.length, ps = noGeo ? ps0 : geo, r = ps[0], c = (st.aperture && st.aperture.groups && st.aperture.groups[g]) || {}, a = aperture(r, st), ars = noGeo ? [NaN] : ps.map((p) => areaRatio(p, st)), asp = noGeo ? NaN : Math.min(...ps.map((p) => aspectRatio(p, st))), arMin = Math.min(...ars), tmax = noGeo ? NaN : Math.min(...ps.map((p) => maxThkForAR(p, st))), thk = [...new Set(ps0.map((p) => padThk(p, st)))].join("/");
-    /* 0.7 mm 估算幾何不判定面積比（與 detectIssues 同一規則） */
-    const lv = noGeo ? "na" : arMin < .66 || asp < 1.5 ? "ng" : arMin < .75 ? "warn" : "ok", tip = noGeo ? "缺焊墊／開孔尺寸，面積比無法判定；請填寫指定 L × W" : arMin < .66 ? `AR 不足：改用 ≤ ${f(tmax, 0)} µm（可用階梯鋼板局部減薄）或加大開孔` : asp < 1.5 ? "寬厚比 < 1.5，細間距易堵孔" : arMin < .75 ? "接近下限，建議使用奈米塗層或電鑄鋼板" : "符合 IPC-7525";
-    return { g, noGeo, r, c, a, ars, asp, arMin, tmax, thk, st: lv, tip };
-  });
-}
-
 /* ui/shell.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
@@ -19257,11 +19291,10 @@ function renderGeomPadStatus(){
   if(box&&tbl&&c.uncovered&&c.uncovered.length){box.hidden=false;tbl.innerHTML=`<thead><tr><th>未涵蓋焊墊</th></tr></thead><tbody>`+c.uncovered.slice(0,200).map(p=>`<tr><td class="mono">${esc(p)}</td></tr>`).join("")+(c.uncovered.length>200?`<tr><td class="note">…另有 ${c.uncovered.length-200} 個</td></tr>`:"")+"</tbody>";}
   else if(box)box.hidden=true;
 }
-function boardBounds(){const[xa,xb]=minMax(S.rows,r=>r.x),[ya,yb]=minMax(S.rows,r=>r.y);return {x0:xa-3,x1:xb+3,y0:ya-3,y1:yb+3}}
-function zoneRect(z){if(z.mode!=="group")return {x0:Math.min(z.x0,z.x1),x1:Math.max(z.x0,z.x1),y0:Math.min(z.y0,z.y1),y1:Math.max(z.y0,z.y1)};
-  const ps=S.rows.filter(r=>r.group===z.group&&r.board===S.rows[0].board);if(!ps.length)return null;
-  return {x0:Math.min(...ps.map(r=>r.x-r.w/2))-.6,x1:Math.max(...ps.map(r=>r.x+r.w/2))+.6,y0:Math.min(...ps.map(r=>r.y-r.d/2))-.6,y1:Math.max(...ps.map(r=>r.y+r.d/2))+.6}}
-function zoneCounts(){S.rows[0]&&S.rows[0].board;const c={},base={n:0};for(const r of padReps(S.rows)){const z=zoneOf(r,{...S,step:{...S.step,on:true}});if(z)c[z.id]=(c[z.id]||0)+1;else base.n++;}return {c,base:base.n}}
+/* 板面範圍、區域矩形與區域焊墊數由 domain/stencil-view.mjs 提供（新版面「鋼板設定」同一份） */
+function boardBounds(){return boardBoundsOf(S.rows)}
+function zoneRect(z){return zoneRectOf(z,S.rows)}
+function zoneCounts(){return zonePadCounts(S)}
 function zonesChanged(){persist();syncControls();recompute();}
 function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base}=zoneCounts();
   $("#zoneTbl").innerHTML=`<thead><tr><th>框選</th><th>名稱</th><th>範圍方式</th><th>位置</th><th>厚度 µm</th><th class="num">焊墊數</th><th></th></tr></thead><tbody>`+S.step.zones.map((z,i)=>`<tr>
@@ -19275,9 +19308,8 @@ function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base
     <td><button data-del="${i}" aria-label="刪除 ${z.name}">刪除</button></td></tr>`).join("")
     +`<tr><td></td><td class="note" colspan="3">其餘焊墊（基礎厚度）</td><td class="mono">${S.stencil}</td><td class="num mono">${base}</td><td></td></tr></tbody>`;
   $("#zoneSum").textContent=S.step.on?"":"目前關閉，設定會保留，勾選後才套用到判定";
-  $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const z=S.step.zones[+el.dataset.i],k=el.dataset.f;
-    if(k==="name")z.name=safeId(el.value)||"區域";else if(k==="mode"){z.mode=el.value;if(z.mode==="rect"){const R=zoneRect({...z,mode:"group"})||boardBounds();Object.assign(z,{x0:+R.x0.toFixed(1),y0:+R.y0.toFixed(1),x1:+R.x1.toFixed(1),y1:+R.y1.toFixed(1)});}}
-    else if(k==="group")z.group=el.value;else {const v=parseFloat(el.value);if(isFinite(v))z[k]=v;}zonesChanged();});
+  $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{S.step.zones[+el.dataset.i];const k=el.dataset.f;
+    editZone(S,+el.dataset.i,k,el.value);zonesChanged();});
   $$("#zoneTbl input[name=selZone]").forEach(el=>el.onchange=()=>{S.selZone=S.step.zones[+el.dataset.i].id;drawZoneMap();});
   $$("#zoneTbl [data-del]").forEach(b=>b.onclick=()=>{S.step.zones.splice(+b.dataset.del,1);zonesChanged();});
   drawZoneMap();}
@@ -19457,8 +19489,7 @@ $("#railSpecBtn").onclick=$("#btnGoStencilThk").onclick=()=>{setTab("data");setS
     const z=S.step.zones.find(z=>z.id===S.selZone)||S.step.zones[0];S.selZone=z.id;Object.assign(z,{mode:"rect",x0:+Math.min(d.x0,d.x1).toFixed(1),y0:+Math.min(d.y0,d.y1).toFixed(1),x1:+Math.max(d.x0,d.x1).toFixed(1),y1:+Math.max(d.y0,d.y1).toFixed(1)});zonesChanged();};
   cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);})();
 $("#chkStep").onchange=e=>setStep(e.target.checked);
-$("#btnAddZone").onclick=()=>{const id=Math.max(0,...S.step.zones.map(z=>z.id))+1,B=boardBounds(),cx=(B.x0+B.x1)/2,cy=(B.y0+B.y1)/2;
-  S.step.zones.push({id,name:"區域 "+id,mode:"rect",group:S.rows[0]?.group||"",x0:+(cx-6).toFixed(1),y0:+(cy-6).toFixed(1),x1:+(cx+6).toFixed(1),y1:+(cy+6).toFixed(1),t:S.stencil});S.selZone=id;zonesChanged();};
+$("#btnAddZone").onclick=()=>{S.selZone=addZone(S);zonesChanged();};
 $("#inStencil2").onchange=e=>applyStencil(parseFloat(e.target.value));
 (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>{if(typeof Worker!=="undefined")detWorker();});
 $("#ctxBack").onclick=()=>{const id=S.ctx&&S.ctx.id;S.ctx=null;setTab("issues/list");if(id)setTimeout(()=>flashIssue(id),60);};

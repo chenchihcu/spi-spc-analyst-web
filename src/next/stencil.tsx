@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import type { Run } from "./engine.mjs";
-import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil } from "./engine.mjs";
+import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil, withStepOn, withZoneAdded, withZoneEdit, withZoneRemoved } from "./engine.mjs";
 
 const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : "—");
 const LV: Record<string, [string, string]> = { na: ["待確認", "mute"], ok: ["正常", "ok"], warn: ["注意", "warn"], ng: ["風險", "ng"] };
@@ -134,6 +134,85 @@ export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onCl
             </table>
           </div>
 
+          <h3>階梯鋼板</h3>
+          <label className="row">
+            <input type="checkbox" checked={v.step.on} onChange={(e) => apply(withStepOn(props.run, e.target.checked), e.target.checked ? "階梯鋼板已啟用" : "階梯鋼板已關閉，區域設定保留")} data-testid="step-on" /> 啟用階梯鋼板
+          </label>
+          {!v.step.on && v.step.zones.length > 0 && <p className="mute small">目前關閉，設定會保留，勾選後才套用到判定。</p>}
+          <div className="scroll">
+            <table data-testid="zone-table">
+              <thead>
+                <tr>
+                  <th>名稱</th>
+                  <th>範圍方式</th>
+                  <th>位置</th>
+                  <th>厚度 µm</th>
+                  <th className="num">焊墊數</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {v.step.zones.map((z, i) => {
+                  const set = (k: string, value: string) => apply(withZoneEdit(props.run, i, k, value), `${z.name} 已更新`);
+                  return (
+                    <tr key={z.id}>
+                      <td>
+                        <TextCell value={z.name} label={"區域 " + (i + 1) + " 名稱"} onCommit={(t) => set("name", t)} />
+                      </td>
+                      <td>
+                        <select value={z.mode} onChange={(e) => set("mode", e.target.value)} aria-label={z.name + " 範圍方式"}>
+                          <option value="group">元件群組</option>
+                          <option value="rect">座標區域</option>
+                        </select>
+                      </td>
+                      <td>
+                        {z.mode === "group" ? (
+                          <>
+                            <select value={z.group} onChange={(e) => set("group", e.target.value)} aria-label={z.name + " 元件群組"}>
+                              {!v.groups.includes(z.group) && <option value={z.group}>（資料中沒有：{z.group}）</option>}
+                              {v.groups.map((g) => (
+                                <option key={g} value={g}>{g}</option>
+                              ))}
+                            </select>
+                            {!v.groups.includes(z.group) && <div className="err small">目前資料無此群組</div>}
+                          </>
+                        ) : (
+                          (["x0", "y0", "x1", "y1"] as const).map((k) => (
+                            <NumCell key={k + z[k]} value={+Number(z[k]).toFixed(1)} step={0.1} label={z.name + " " + k.toUpperCase()} onCommit={(t) => set(k, t)} />
+                          ))
+                        )}
+                      </td>
+                      <td>
+                        <NumCell key={"t" + z.t} value={z.t} min={30} max={300} step={1} label={z.name + " 厚度"} onCommit={(t) => set("t", t)} />
+                      </td>
+                      <td className="num">
+                        {z.pads}
+                        {z.pads === 0 && <span className="err small"> 未涵蓋焊墊</span>}
+                      </td>
+                      <td>
+                        <button type="button" className="btn ghost" onClick={() => apply(withZoneRemoved(props.run, i), `${z.name} 已刪除`)} aria-label={"刪除 " + z.name}>
+                          刪除
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr>
+                  <td colSpan={3} className="mute">其餘焊墊（基礎厚度）</td>
+                  <td>{v.stencil}</td>
+                  <td className="num">{v.step.basePads}</td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="charts">
+            <button type="button" className="btn" onClick={() => apply(withZoneAdded(props.run), "已新增區域")} data-testid="zone-add">
+              新增區域
+            </button>
+          </div>
+          <p className="mute small">座標區域的單位是 mm，與量測資料的 X／Y 相同；階梯區域內的焊墊以區域厚度判讀高度與面積比。</p>
+
           <h3>幾何焊墊清單</h3>
           <p className="mute small" data-testid="geometry-status">
             {v.geometry
@@ -171,8 +250,25 @@ export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onCl
   );
 }
 
+/** 文字欄：離開欄位或按 Enter 才送出 */
+function TextCell(props: { value: string; label: string; onCommit: (s: string) => void }) {
+  const [s, setS] = useState(props.value);
+  return (
+    <input
+      type="text"
+      value={s}
+      aria-label={props.label}
+      onChange={(e) => setS(e.target.value)}
+      onBlur={() => s !== props.value && props.onCommit(s)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && s !== props.value) props.onCommit(s);
+      }}
+    />
+  );
+}
+
 /** 數字欄：離開欄位或按 Enter 才送出（與現行版 onchange 相同時機），空白代表清除 */
-function NumCell(props: { value: unknown; min: number; max?: number; step: number; label: string; onCommit: (s: string) => void }) {
+function NumCell(props: { value: unknown; min?: number; max?: number; step: number; label: string; onCommit: (s: string) => void }) {
   const init = props.value == null ? "" : String(props.value);
   const [s, setS] = useState(init);
   return (

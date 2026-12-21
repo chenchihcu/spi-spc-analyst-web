@@ -1,11 +1,12 @@
 // 新版面「鋼板設定」：開孔表與現行版「鋼板規格設定 → 鋼板開孔設定」同一份計算（apertureRows），
-// 改鋼板厚度、改群組開孔、匯入幾何焊墊清單後，兩邊的表格與第 1 層數字仍相同；不必回舊版畫面。
+// 改鋼板厚度、改群組開孔、階梯鋼板區域、匯入幾何焊墊清單後，兩邊的表格與第 1 層數字仍相同；不必回舊版畫面。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
+import { addZone, editZone } from "../src/domain/stencil-view.mjs";
 const require = createRequire(import.meta.url);
 const { HTML, withIdb } = require("./_load.js");
 
@@ -45,7 +46,7 @@ function classicPage() {
   });
 }
 
-test("鋼板設定：開孔表、改厚度、改群組開孔、幾何焊墊清單，與現行版同一份計算", async () => {
+test("鋼板設定：開孔表、改厚度、改群組開孔、階梯鋼板、幾何焊墊清單，與現行版同一份計算", async () => {
   const classic = classicPage();
   const html = await renderNextHtml({ minify: false });
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true, beforeParse(w) { Object.assign(w, { TextDecoder }); } });
@@ -89,6 +90,30 @@ test("鋼板設定：開孔表、改厚度、改群組開孔、幾何焊墊清�
     red.dispatchEvent(new w.FocusEvent("focusout", { bubbles: true }));
     await until(() => new RegExp(g + " 開孔設定已更新").test(modal.textContent), "已更新開孔");
     same("改開孔後＝現行版");
+
+    // 階梯鋼板：兩邊都啟用、新增一個區域並改成第一個群組、厚度 90 µm
+    hook.S.step.on = true;
+    const zid = addZone(hook.S);
+    editZone(hook.S, hook.S.step.zones.findIndex((z) => z.id === zid), "mode", "group");
+    editZone(hook.S, hook.S.step.zones.findIndex((z) => z.id === zid), "group", g);
+    editZone(hook.S, hook.S.step.zones.findIndex((z) => z.id === zid), "t", "90");
+    modal.querySelector("[data-testid=step-on]").click();
+    await until(() => /階梯鋼板已啟用/.test(modal.textContent), "啟用階梯");
+    modal.querySelector("[data-testid=zone-add]").click();
+    await until(() => modal.querySelectorAll("[data-testid=zone-table] tbody tr").length === 3, "新增區域（範例原有 BGA 減薄區）");
+    setVal(w, modal.querySelector('select[aria-label="區域 2 範圍方式"]'), "group", "HTMLSelectElement");
+    await until(() => modal.querySelector('select[aria-label="區域 2 元件群組"]'), "群組選單");
+    setVal(w, modal.querySelector('select[aria-label="區域 2 元件群組"]'), g, "HTMLSelectElement");
+    const t = modal.querySelector('input[aria-label="區域 2 厚度"]');
+    setVal(w, t, "90");
+    t.dispatchEvent(new w.FocusEvent("focusout", { bubbles: true }));
+    await until(() => /90/.test(norm(table().querySelector("tr").children[6].textContent)), "群組厚度 90");
+    same("階梯鋼板後＝現行版");
+    const zc = hook.zoneCounts();
+    const zrows = modal.querySelectorAll("[data-testid=zone-table] tbody tr"), zrow = zrows[1];
+    assert.equal(norm(zrows[0].children[4].textContent), String(zc.c[1] || 0), "預設 BGA 減薄區焊墊數＝現行版");
+    assert.equal(norm(zrow.children[4].textContent), String(zc.c[zid] || 0), "區域焊墊數＝現行版");
+    assert.equal(norm(zrows[2].children[2].textContent), String(zc.base), "其餘焊墊數＝現行版");
 
     // 幾何焊墊清單：只列一部分焊墊 → 覆蓋率未滿，能力 KPI 標示待查
     const pads = [...new Set(hook.S.rows.map((r) => r.pad))];

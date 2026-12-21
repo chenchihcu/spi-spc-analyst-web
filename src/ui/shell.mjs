@@ -6,7 +6,7 @@ import { openRecord } from "../render/problem-map.mjs";
 import { applyScope, setTab, syncScopeUI } from "./comp-scope.mjs";
 import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "./data-import.mjs";
 import { $, $$, OFFLINE, css } from "./dom.mjs";
-import { apertureRows } from "../domain/stencil-view.mjs";
+import { addZone, apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
 import { RecDB, recFind } from "./records-db.mjs";
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
@@ -119,11 +119,10 @@ function renderGeomPadStatus(){
   if(box&&tbl&&c.uncovered&&c.uncovered.length){box.hidden=false;tbl.innerHTML=`<thead><tr><th>未涵蓋焊墊</th></tr></thead><tbody>`+c.uncovered.slice(0,200).map(p=>`<tr><td class="mono">${esc(p)}</td></tr>`).join("")+(c.uncovered.length>200?`<tr><td class="note">…另有 ${c.uncovered.length-200} 個</td></tr>`:"")+"</tbody>"}
   else if(box)box.hidden=true;
 }
-function boardBounds(){const[xa,xb]=minMax(S.rows,r=>r.x),[ya,yb]=minMax(S.rows,r=>r.y);return{x0:xa-3,x1:xb+3,y0:ya-3,y1:yb+3}}
-function zoneRect(z){if(z.mode!=="group")return{x0:Math.min(z.x0,z.x1),x1:Math.max(z.x0,z.x1),y0:Math.min(z.y0,z.y1),y1:Math.max(z.y0,z.y1)};
-  const ps=S.rows.filter(r=>r.group===z.group&&r.board===S.rows[0].board);if(!ps.length)return null;
-  return{x0:Math.min(...ps.map(r=>r.x-r.w/2))-.6,x1:Math.max(...ps.map(r=>r.x+r.w/2))+.6,y0:Math.min(...ps.map(r=>r.y-r.d/2))-.6,y1:Math.max(...ps.map(r=>r.y+r.d/2))+.6}}
-function zoneCounts(){const b0=S.rows[0]&&S.rows[0].board,c={},base={n:0};for(const r of padReps(S.rows)){const z=zoneOf(r,{...S,step:{...S.step,on:true}});if(z)c[z.id]=(c[z.id]||0)+1;else base.n++}return{c,base:base.n}}
+/* 板面範圍、區域矩形與區域焊墊數由 domain/stencil-view.mjs 提供（新版面「鋼板設定」同一份） */
+function boardBounds(){return boardBoundsOf(S.rows)}
+function zoneRect(z){return zoneRectOf(z,S.rows)}
+function zoneCounts(){return zonePadCounts(S)}
 function zonesChanged(){persist();syncControls();recompute()}
 function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base}=zoneCounts();
   $("#zoneTbl").innerHTML=`<thead><tr><th>框選</th><th>名稱</th><th>範圍方式</th><th>位置</th><th>厚度 µm</th><th class="num">焊墊數</th><th></th></tr></thead><tbody>`+S.step.zones.map((z,i)=>`<tr>
@@ -138,8 +137,7 @@ function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base
     +`<tr><td></td><td class="note" colspan="3">其餘焊墊（基礎厚度）</td><td class="mono">${S.stencil}</td><td class="num mono">${base}</td><td></td></tr></tbody>`;
   $("#zoneSum").textContent=S.step.on?"":"目前關閉，設定會保留，勾選後才套用到判定";
   $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const z=S.step.zones[+el.dataset.i],k=el.dataset.f;
-    if(k==="name")z.name=safeId(el.value)||"區域";else if(k==="mode"){z.mode=el.value;if(z.mode==="rect"){const R=zoneRect({...z,mode:"group"})||boardBounds();Object.assign(z,{x0:+R.x0.toFixed(1),y0:+R.y0.toFixed(1),x1:+R.x1.toFixed(1),y1:+R.y1.toFixed(1)})}}
-    else if(k==="group")z.group=el.value;else{const v=parseFloat(el.value);if(isFinite(v))z[k]=v}zonesChanged()});
+    editZone(S,+el.dataset.i,k,el.value);zonesChanged()});
   $$("#zoneTbl input[name=selZone]").forEach(el=>el.onchange=()=>{S.selZone=S.step.zones[+el.dataset.i].id;drawZoneMap()});
   $$("#zoneTbl [data-del]").forEach(b=>b.onclick=()=>{S.step.zones.splice(+b.dataset.del,1);zonesChanged()});
   drawZoneMap()}

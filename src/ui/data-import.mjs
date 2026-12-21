@@ -1,4 +1,5 @@
 /* ui/data-import.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+import { DEF_ZONES } from "../domain/stencil-view.mjs";
 import { ALL_GRP, AN_STORE, DEF_SPECS, FACT, FIELDS, METRICS, PART_SPEC_METRICS, PLACE_COLS, S, WIDE_KEY_COLS, autoMap, buildRows, csvTable, findCol, guessOpts, headerPlaceUnit, hpctToH, isWide, normH, partSpecBodyCheck, partSpecEncode, partSpecToState, placementSide, safeId, sampleData, specWin, stateToPartSpec, wideCols, wideRole } from "../core/core.mjs";
 import { __set_pmapCache, renderPmap, renderTab } from "../render/issues.mjs";
 import { specDownloadInfo } from "../render/print.mjs";
@@ -160,7 +161,7 @@ const esc=x=>String(x??"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&
 const clone=o=>JSON.parse(JSON.stringify(o));
 const withHpct=m=>m.includes("height")&&!m.includes("hpct")?[...m.slice(0,m.indexOf("height")+1),"hpct",...m.slice(m.indexOf("height")+1)]:m;
 const runMetrics=(metrics,heightUnit)=>heightUnit==="unknown"?metrics.filter(k=>k!=="height"&&k!=="hpct"):withHpct(metrics);
-const DEF_ZONES=()=>({on:false,zones:[{id:1,name:"BGA 減薄區",mode:"group",group:"U2 BGA",x0:36,y0:8,x1:48,y1:20,t:100}]});
+/* 預設階梯設定由 domain/stencil-view.mjs 提供（新版面範例資料同一份） */
 function snapCfg(){return clone({specs:S.specs,specSrc:S.specSrc,partSpec:S.partSpec,specDraft:S.specDraft,specsG:S.specsG,sqDir:S.sqDir,stencil:S.stencil,htol:S.htol,step:S.step,aperture:S.aperture,wipe:S.wipe,geometryPads:S.geometryPads})}
 /* 範例資料的回合設定：內建示範規格（不需使用者定義即可分析） */
 function sampleCfg(){const c=snapCfg();c.specSrc="sample";c.partSpec=null;c.specDraft=null;c.specsG=null;if(S.specSrc!=="sample"){c.specs=clone(DEF_SPECS);c.stencil=120;c.htol={lo:75,hi:125}}return c}
