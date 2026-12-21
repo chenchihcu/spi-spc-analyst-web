@@ -494,7 +494,7 @@ async function route(req, env) {
   if (path === '/api/share') return handleShare(req, repo, user, env);
   if (path === '/api/analyze') return handleAnalyze(req, env, user);
   if (path.startsWith('/api/')) return Response.json({ error: '找不到 API' }, { status: 404 });
-  // 首頁是新版面（含 ?share=… 分享連結開啟）。舊版主畫面已移除（最後版本見 git 標籤 classic-final）：
+  // 首頁是新版面（含 ?share=… 分享連結開啟）。舊版主畫面已移除（最後含舊版的 main 是 commit a01cbf8，v10.62.0）：
   // 舊網址 /classic、/classic/、/spi-spc.html 一律轉到首頁，保留查詢字串（舊分享連結 ?share=… 仍可開）。
   if (path === '/classic' || path === '/classic/' || path === '/spi-spc.html') return Response.redirect(new URL('/' + url.search, url), 301);
   if (path === '/' || path === '/index.html') {

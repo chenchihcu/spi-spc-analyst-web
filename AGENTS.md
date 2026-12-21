@@ -126,7 +126,7 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 - **原始碼在 `src/`，`spi-spc.html` 是建置產物**：改程式一律改 `src/`（`core/` 純統計、`domain/` 資料與流程、`ui/` 互動、`render/` 各分頁繪圖），再執行 `node tools/build-spa.mjs` 重新產生並一併提交 `spi-spc.html`；`node tools/build-spa.mjs --check`（release-check 的 sync 關卡）會擋下兩者不一致。`lib/*.mjs` 由 `src/` 直接匯入，不再有內嵌副本或 `tools/sync-*.mjs`。部署產物（`dist/`、離線版）由 `build:cloudflare`／`build:offline` 從 `src/` 重新打包並壓縮，首頁 gzip 上限見 `tests/home-size.test.mjs`。頁面測試用的建置在 `.build/`，由 `tests/_load.js` 自動重建。
   - 模組載入陷阱：頂層常數若在載入時就會被別的模組讀取，必須放在無依賴的 `src/ui/dom.mjs`（否則循環匯入會造成 TDZ 錯誤）。細節與交接見 `docs/spec-p1-restructure.md`。
   - 檢查：`node tools/build-spa.mjs --check`、`node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`（統計輸出逐位元一致）、`node tools/mutation-check.mjs`。
-  - 舊版主畫面已於 v10.63.0 移除（最後版本在 git 標籤 `classic-final`）：正式站與離線版都只有新版面（`src/next`），舊網址 `/classic`、`/spi-spc.html` 由 Worker 轉到首頁。`spi-spc.html` 仍由 `src/` 建置並提交，只供共用模組（`src/ui`、`src/render`）與新舊數字一致性測試使用，不部署。新版面需要的功能一律從共用模組抽出函式呼叫，不在新版面另寫一份計算。
+  - 舊版主畫面已於 v10.63.0 移除（最後含舊版的 main 是 commit `a01cbf8`，v10.62.0，可用 `git checkout a01cbf8` 取回）：正式站與離線版都只有新版面（`src/next`），舊網址 `/classic`、`/spi-spc.html` 由 Worker 轉到首頁。`spi-spc.html` 仍由 `src/` 建置並提交，只供共用模組（`src/ui`、`src/render`）與新舊數字一致性測試使用，不部署。新版面需要的功能一律從共用模組抽出函式呼叫，不在新版面另寫一份計算。
   - 出處：P1-2／P1-3（2026-12-15）。
   - 檢查：先跑 `node --test tests/ui.smoke.test.js`。
   - 出處：步驟 14 除錯紀錄（2026-10-17）。
