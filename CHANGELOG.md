@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.58.1 — 2026-12-21（統計基準檢查進入發布關卡）
+
+- `release-check` 新增「baseline」項：執行 `node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`，統計輸出與基準檔不一致時整體為 `BLOCKED`。CI 的 `npm run release-check` 因此每次都會比對。
+- 更新 `tests/fixtures/baseline-p1-2.json`：差異只有 v10.56.1 回合比較新增的 `comparable`、`specA`、`specB` 欄位（90 處新增），既有數值逐位元不變。
+- 新版面「匯出與分享」刪掉「對方開啟連結時會在舊版畫面顯示」：v10.58.0 起分享連結已在新版面開啟。
+- AGENTS.md 新增合併規則：PR 等 GitHub `Test & Build` 在最新 commit 上成功才合併。
+
 ## v10.58.0 — 2026-12-21（新版面補齊雲端上傳、料號規格設定、系統設定與分享開啟）
 
 - 新版面「載入」頁新增「上傳至雲端」抽屜（支援 CSV／XLSX 受控匯入、受控座標選取與無座標位號確認，驗證規則與現行版一致）。

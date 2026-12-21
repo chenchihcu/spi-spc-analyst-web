@@ -254,7 +254,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
       ) : (
         <>
           <p className="small">
-            分享「{props.run.name}」全部 {props.run.rows.length.toLocaleString("zh-Hant")} 筆量測值與規格（約 {kb} KB）。對方開啟連結時會在舊版畫面顯示；鋼板檔開孔不隨連結分享。
+            分享「{props.run.name}」全部 {props.run.rows.length.toLocaleString("zh-Hant")} 筆量測值與規格（約 {kb} KB）。鋼板檔開孔不隨連結分享。
           </p>
           <div className="charts">
             <button type="button" className="btn" onClick={make} disabled={busy || !props.ready || props.run.rows.length === 0} data-testid="share-make">

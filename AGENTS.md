@@ -27,6 +27,10 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
   - 檢查：用 `classifyWorkersSync` 寫 Build 狀態。dry-run 且沒有 Build 結果是 `not_deployed`。報告仍寫失敗 check、後續 commit、合併 SHA、Workers Build uuid 與 outcome、正式 URL 的版本。`node --test tests/deploy-verify.test.mjs` 通過。
   - 停止條件：使用者明確說不要合併或不要上正式站；migration 未核准；衝突會改變已審查行為（沿用下一條）；同一 CI 錯誤修完再推後原樣重現且沒有新證據。
   - 出處：2026-11-11 #117。
+- **合併前等 GitHub `Test & Build` 在 PR 最新 commit 上成功**：check 仍在 queued／in_progress 時不合併，也不以本機測試代替；回報寫明 check 結論、head SHA 與完成時間。
+  - 檢查：`gh api repos/chenchihcu/spi-spc-analyst-web/commits/<head SHA>/check-runs` 中 `test` 的 `conclusion` 為 `success`。
+  - 出處：#250（2026-12-21）於 07:42:44 合併，該 commit 的 test 在 07:43:01 才完成且失敗，正式站帶著失敗版本直到 #251 補正。
+
 - **合併失敗先自行修復再重試，不等使用者要求**：已核准合併的 PR，`gh pr merge` 失敗時先讀錯誤輸出，依下列分類修正，再重跑因修正而失效的必要關卡；完整測試與 `release-check` 的安排依下方「驗證避免重複」規則。必要關卡通過就仍在原核准範圍內，直接重試合併，不需要再問。
   - 與 main 衝突（`gh pr view --json mergeStateStatus` 為 `DIRTY`）：在工作分支 `git merge origin/main`。版本檔（`package.json`、`package-lock.json`、`lib/version.mjs`、`spi-spc.html` 的 `#appVer`、`CHANGELOG.md`；`#appBuilt` 固定為預設值，由 build 注入）先採 main 的內容，再把本 PR 的版本改成 main 版本的下一號，保留本 PR 的 CHANGELOG 條目；依「驗證避免重複」完成受影響關卡後 push，再合併。
   - `--match-head-commit` 一律用 `gh pr view --json headRefOid` 的完整 40 碼 SHA（短 SHA 會被 GraphQL 拒絕）。

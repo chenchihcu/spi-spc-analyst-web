@@ -114,3 +114,11 @@ test("UI 整併後共用對話框存在且重複舊對話框與重複匯出按�
   }
   assert.equal(html.includes("panel-subnav"), false, "舊子分頁樣式 .panel-subnav 應統一為 .subtabs/.subtab");
 });
+
+test("新版面不再說分享連結會在舊版畫面開啟", () => {
+  const dir = path.join(ROOT, "src", "next");
+  for (const f of fs.readdirSync(dir).filter((x) => /\.tsx?$/.test(x))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    assert.equal(src.includes("會在舊版畫面顯示"), false, `${f} 仍寫分享連結在舊版畫面開啟`);
+  }
+});
