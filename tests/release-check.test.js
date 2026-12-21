@@ -7,7 +7,7 @@ const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'tools/release-check.js'), 'utf8');
 
 // Exercise the real orchestration without recursively launching this test suite.
-function run(args, { testFailure = false, secret = false, htmlOverride = null, readmeOverride = null, drift = false } = {}) {
+function run(args, { testFailure = false, secret = false, htmlOverride = null, readmeOverride = null, drift = false, baselineDiff = false } = {}) {
   let tests = 0, scans = 0, result, exit;
   const fakeFs = Object.create(fs);
   fakeFs.readFileSync = (file, ...rest) => String(file).endsWith('release-sentinel.txt')
@@ -26,6 +26,10 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null, r
         if (command === 'node tools/build-spa.mjs --check') {
           if (drift) throw Object.assign(new Error('drift'), { status: 1, stdout: 'DRIFT: windows-parity' });
           return 'OK';
+        }
+        if (command === 'node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json') {
+          if (baselineDiff) throw Object.assign(new Error('baseline'), { status: 1, stdout: 'BASELINE DIFF at:\n/compareRuns/x/specA' });
+          return 'BASELINE IDENTICAL';
         }
         if (command.startsWith('node --test ')) {
           tests++;
@@ -51,7 +55,17 @@ test('release scans do not launch tests or claim release readiness', () => {
   assert.equal(r.result.checks.tests.status, 'not-run');
   assert.equal(r.result.overall, 'SCAN ONLY');
   assert.equal(r.exit, 0);
-  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'sync', 'tests', 'ui-gate', 'version']);
+  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'baseline', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'sync', 'tests', 'ui-gate', 'version']);
+});
+
+test('統計輸出與基準檔不一致會阻擋發布', () => {
+  const ok = run(['--scans-only']);
+  assert.equal(ok.result.checks.baseline.status, 'pass');
+  const r = run(['--scans-only'], { baselineDiff: true });
+  assert.equal(r.result.checks.baseline.status, 'fail');
+  assert.ok(r.result.checks.baseline.messages.some((m) => m.includes('/compareRuns/x/specA')));
+  assert.equal(r.result.overall, 'BLOCKED');
+  assert.equal(r.exit, 1);
 });
 
 test('lib／HTML 分岔會阻擋發布', () => {
