@@ -275,6 +275,17 @@ function validateEndpointUrl(rawUrl, fallbackUrl) {
   return { url: parsed.toString() };
 }
 
+// 伺服器金鑰只准送往該服務商的預設網域：自訂端點必須搭配使用者自己的金鑰，
+// 否則任何登入者都能把伺服器金鑰送到自己架的網址（健檢 H1）。
+function resolveTargetEndpoint(req, keyInfo, provCfg) {
+  const ep = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  if (ep.error) return ep;
+  if (keyInfo.source === 'server' && new URL(ep.url).origin !== new URL(provCfg.chatUrl).origin) {
+    return { error: `使用伺服器的 ${provCfg.label} 金鑰時不能改用自訂 API 端點；要用自訂端點，請在「API 金鑰與使用量設定」填入您自己的 API Key` };
+  }
+  return ep;
+}
+
 function resolveModelAndEffort(req, env, provCfg) {
   const hdrModel = (req.headers.get('x-ai-model') || '').trim();
   let model = provCfg.id === 'openai' ? (env?.AI_MODEL || provCfg.defaultModel) : provCfg.defaultModel;
@@ -816,7 +827,7 @@ async function handleProbeModels(req, env, providerId) {
   const keyInfo = resolveApiKey(req, env, providerId);
   if (keyInfo.error) return json({ ok: false, provider: providerId, error: keyInfo.error }, 400);
   if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再驗證模型` }, 400);
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const models = parseFallbackModels(req.headers.get('x-ai-probe-models'), '').slice(0, PROBE_LIMITS.maxModels);
   if (!models.length) return json({ ok: false, provider: providerId, error: '沒有要驗證的模型' }, 400);
@@ -842,7 +853,7 @@ async function handleListModels(req, env, providerId) {
   if (!keyInfo.apiKey) {
     return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再檢查可用模型` }, 400);
   }
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const modelsUrl = modelsUrlFromChatUrl(epCheck.url);
   if (!modelsUrl) return json({ ok: true, provider: providerId, models: null, reason: 'custom_endpoint' });
@@ -959,7 +970,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   const reasoningEffort = effortSent ? modelEffort.reasoningEffort : 'none';
   const reqProfile = provCfg.request;
 
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ error: epCheck.error }, 400);
   const targetUrl = epCheck.url;
 
