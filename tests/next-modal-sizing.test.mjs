@@ -66,7 +66,8 @@ test("視窗內欄位：欄數比欄位多時不拉滿；金鑰欄最小寬度�
   assert.match(css, /\.modal \.form\{grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,180px\),1fr\)\)\}/);
   assert.match(css, /\.modal \.form\.keys\{grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,300px\),1fr\)\)\}/);
   const s = tsx.find(([n]) => n === "settings.tsx")[1];
-  assert.match(s, /各服務商 API 金鑰<\/h4>\s*<div className="form keys">/);
+  // 標題與金鑰欄之間允許一段說明（#280 的明文儲存提示），欄位本身仍要緊接在後
+  assert.match(s, /各服務商 API 金鑰<\/h4>\s*(?:<p className="mute small">[^<]*<\/p>\s*)?<div className="form keys">/);
   assert.match(css, /\.modal \.recs\{max-height:none;overflow:visible\}/);
 });
 
