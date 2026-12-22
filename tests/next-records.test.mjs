@@ -129,6 +129,33 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     await until(() => /已處理刪除 1 筆/.test(modal.textContent), "刪除完成");
     all = await listAll(h);
     assert.ok(!all.some((r) => r.id === first.id), "伺服器已刪除");
+
+    // 座標檔：沒有失效的「設為預設」；刪除仍被量測使用的座標檔，先列出引用、取消不刪、按「仍要刪除」才刪
+    btn(modal, "座標檔").click();
+    await until(() => list() && list().querySelectorAll("li").length === 2, "座標檔 2 筆");
+    assert.ok(!btn(modal, "設為預設"), "受控座標不能設為預設，按鈕不顯示");
+    const usedLi = () => [...list().querySelectorAll("li")].find((li) => /PR V1/.test(li.textContent));
+    const freeLi = () => [...list().querySelectorAll("li")].find((li) => /PR V2/.test(li.textContent));
+    usedLi().querySelector("input[type=checkbox]").click();
+    btn(modal, "刪除選取").click();
+    const warn = await until(() => modal.querySelector("[data-testid=place-refs-warn]"), "引用提醒");
+    assert.match(warn.textContent, /PR V1 TOP：1 筆量測/);
+    assert.match(warn.textContent, /工單 WO-1/);
+    btn(warn, "取消").click();
+    await until(() => !modal.querySelector("[data-testid=place-refs-warn]"), "取消後提醒關閉");
+    assert.ok((await listAll(h)).some((r) => r.id === place.id), "取消不刪除");
+    btn(modal, "刪除選取").click();
+    btn(await until(() => modal.querySelector("[data-testid=place-refs-warn]"), "再次提醒"), "仍要刪除").click();
+    await until(() => /已處理刪除 1 筆/.test(modal.textContent) && list() && list().querySelectorAll("li").length === 1, "座標檔刪除");
+    all = await listAll(h);
+    assert.ok(!all.some((r) => r.id === place.id), "伺服器已刪除座標檔");
+    assert.equal(all.find((r) => r.id === second.id).place_id, place.id, "量測的 place_id 保留");
+
+    // 沒有引用的座標檔：一次確認即刪除，不出現引用提醒
+    freeLi().querySelector("input[type=checkbox]").click();
+    btn(modal, "刪除選取").click();
+    await until(() => list() && list().querySelectorAll("li").length === 0 || /沒有符合的紀錄/.test(modal.textContent), "無引用座標檔刪除");
+    assert.ok(!modal.querySelector("[data-testid=place-refs-warn]"), "無引用不提醒");
   } finally {
     dom.window.close();
     h.close();

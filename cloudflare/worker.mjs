@@ -128,6 +128,12 @@ async function handleRecordsApi(req, repo, user, env) {
       if (!rec || rec.kind !== 'spi') return json({ error: '找不到這筆量測紀錄' }, 404);
       return json(await linkCheck(repo, rec));
     }
+    // 刪除座標檔前：列出仍引用它的量測（筆數與最新 10 筆），exclude＝同批一併刪除的量測
+    const refsFor = url.searchParams.get('place_refs');
+    if (refsFor) {
+      const exclude = (url.searchParams.get('exclude') || '').split(',').filter(Boolean);
+      return json({ id: refsFor, ...(await repo.placeRefs(refsFor, exclude)) });
+    }
     const id = url.searchParams.get('id');
     // 單筆 metadata
     if (id && url.searchParams.get('meta') === '1') {

@@ -433,3 +433,18 @@ test('管理者批次刪除（POST /api/records/batch-delete）：權限、數�
   assert.equal(r2.objects.has(`records/${pl.id}`), false);
   assert.equal((await repo.listAuditLog()).filter(e => e.action === 'delete').length, 2);
 });
+
+test('placeRefs：列出仍引用座標檔的量測筆數與最新 10 筆，可排除同批刪除的量測', async () => {
+  const db = database(), r2 = bucket(), repo = new Repo(db, r2);
+  await repo.bootstrapAdmin('admin@example.com', true, 1);
+  await repo.createRecord(place(1), new Uint8Array([1]));
+  for (let i = 0; i < 12; i++) await repo.createRecord(spi(20 + i, 'sha-r' + i, 'WO-R' + i), new Uint8Array([20 + i]));
+  const all = await repo.placeRefs(id(1));
+  assert.equal(all.count, 12);
+  assert.equal(all.refs.length, 10, '最多列 10 筆');
+  assert.equal(all.refs[0].id, id(31), '新到舊');
+  const ex = await repo.placeRefs(id(1), [id(31), id(30), 'bad id']);
+  assert.equal(ex.count, 10, '排除同批刪除的量測');
+  assert.deepEqual(await repo.placeRefs('bad'), { count: 0, refs: [] });
+  assert.equal((await repo.placeRefs(id(2))).count, 0);
+});
