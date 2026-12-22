@@ -18,6 +18,12 @@ function pointer(win, el, type, kind = "mouse", x = 100, y = 100, related = null
   el.dispatchEvent(e);
 }
 
+// React 的 onPointerEnter／Leave 由「離開的元素 pointerout＋進入的元素 pointerover」配對算出
+function hop(win, from, to, kind = "mouse") {
+  pointer(win, from, "pointerout", kind, 100, 100, to);
+  pointer(win, to, "pointerover", kind, 100, 100, from);
+}
+
 let dom, d, win;
 test.before(async () => {
   dom = new JSDOM(await renderNextHtml({ minify: false }), { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
@@ -52,7 +58,7 @@ test("項目 1：滑鼠移上去立刻顯示板號、數值、界限；判異點
   if (p.classList.contains("flag")) assert.ok(lines.some((l) => /^判異/.test(l)), "判異點標明判異");
   assert.equal(tip.getAttribute("role"), "tooltip");
   // 移到圖的空白處：收起
-  pointer(win, p.ownerSVGElement, "pointerover");
+  hop(win, p, p.ownerSVGElement);
   await until(() => !d.querySelector("[data-testid=chart-tip]"), "移開收起");
 });
 
@@ -71,4 +77,44 @@ test("項目 1：觸控點一下顯示並停住，點別處或按 Esc 收起", a
   await until(() => d.querySelector("[data-testid=chart-tip]"), "再顯示");
   d.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await until(() => !d.querySelector("[data-testid=chart-tip]"), "Esc 收起");
+});
+
+test("項目 2：指到管制圖的一片板，滑動視窗 Cpk 與 T² 標出同一片板", async () => {
+  const roll = d.querySelector("[data-testid=roll-chart]"), t2 = d.querySelector("[data-testid=t2-chart]");
+  assert.ok(roll && t2, "第 2 層有滑動視窗 Cpk 與 T²");
+  const rollLabs = new Set([...roll.querySelectorAll("circle[data-lab]")].map((c) => c.getAttribute("data-lab")));
+  const p = [...d.querySelectorAll("[data-testid=ctl-main] circle")].find((c) => rollLabs.has(c.getAttribute("data-lab")));
+  assert.ok(p, "管制圖與滑動視窗 Cpk 有共同板號");
+  const lab = p.getAttribute("data-lab");
+  hop(win, p.ownerSVGElement, p);
+  await until(() => d.querySelector("[data-testid=roll-chart] .hov"), "滑動視窗 Cpk 畫參考線");
+  assert.equal(d.querySelector("[data-testid=roll-chart] circle.on").getAttribute("data-lab"), lab);
+  assert.equal(d.querySelector("[data-testid=t2-chart] circle.on").getAttribute("data-lab"), lab, "T² 標出同一片板");
+  assert.ok(d.querySelector("[data-testid=ctl-main] .hov"), "管制圖本身也畫參考線");
+  hop(win, p, p.ownerSVGElement);
+  await until(() => !d.querySelector("[data-testid=roll-chart] .hov"), "移開後參考線消失");
+});
+
+test("項目 2：在管制圖上拖曳一段就放大到那段板序，三張圖同步；「顯示全部」還原", async () => {
+  const ctl = d.querySelector("[data-testid=ctl-main]");
+  const n0 = Number(ctl.getAttribute("data-points")), t0 = Number(d.querySelector("[data-testid=t2-chart]").getAttribute("data-points"));
+  assert.match(d.querySelector("[data-testid=ctl-zoom]").textContent, /拖曳/);
+  // 測試環境量不到實際寬度：clientX 直接當座標（寬 680、左邊界約 98）
+  pointer(win, ctl, "pointerdown", "mouse", 250);
+  pointer(win, ctl, "pointermove", "mouse", 420);
+  await until(() => d.querySelector("[data-testid=ctl-brush]"), "拖曳中顯示選取框");
+  pointer(win, ctl, "pointerup", "mouse", 420);
+  await until(() => /放大/.test(d.querySelector("[data-testid=ctl-zoom]").textContent), "放大列");
+  const n1 = Number(d.querySelector("[data-testid=ctl-main]").getAttribute("data-points"));
+  assert.ok(n1 >= 2 && n1 < n0, `管制圖點數 ${n0} → ${n1}`);
+  const t1 = Number(d.querySelector("[data-testid=t2-chart]").getAttribute("data-points"));
+  assert.ok(t1 < t0, `T² 點數 ${t0} → ${t1}`);
+  if (d.querySelector("[data-testid=ctl-second]")) assert.equal(Number(d.querySelector("[data-testid=ctl-second]").getAttribute("data-points")), n1, "第二張管制圖同步");
+  // 短按不放大
+  pointer(win, ctl, "pointerdown", "mouse", 300);
+  pointer(win, ctl, "pointerup", "mouse", 303);
+  assert.equal(Number(d.querySelector("[data-testid=ctl-main]").getAttribute("data-points")), n1, "短按不改範圍");
+  btn(d.querySelector("[data-testid=ctl-zoom]"), "顯示全部").click();
+  await until(() => Number(d.querySelector("[data-testid=ctl-main]").getAttribute("data-points")) === n0, "還原");
+  assert.equal(Number(d.querySelector("[data-testid=t2-chart]").getAttribute("data-points")), t0);
 });
