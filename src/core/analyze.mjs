@@ -77,7 +77,7 @@ function analyzeBase(st){
   const gStat=gList.map(g=>{const v=gRowMap.get(g)||[];return{g,v,mu:mean(v)}});
   const sigmaLT=mixed?Math.sqrt(gStat.reduce((s,x)=>s+x.v.reduce((t,y)=>t+(y-x.mu)**2,0),0)/Math.max(1,N-gList.length)):overallSd;
   // 三向圖：X̄ 的每板界限用板平均移動全距估計的 σ（含板間變異，threeWaySigma）；EWMA/CUSUM 同樣使用板平均 MR 估計的跨板尺度。
-  const isZeroSd=overallSd===0;
+  const isZeroSd=N>1&&overallSd===0;   // 只有 1 筆時 sd() 回 0，但那是資料不足，不是變異為零（健檢 Low）
   const hasWithinSigma=isFinite(sigmaW)&&sigmaW>0;
   const bmr=byBoard.slice(1).map((b,i)=>Math.abs(b.mean-byBoard[i].mean)),sB=isZeroSd?NaN:(bmr.length?mean(bmr):0)/1.128||sigmaW/Math.sqrt(nbar);
   // S 圖：每板的組內合併標準差；中心線 c4(n)·σ̂、界限 ±3σ̂√(1−c4²)，依每板自由度調整
