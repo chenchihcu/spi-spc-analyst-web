@@ -124,3 +124,73 @@ test("3D 與截面圖的 canvas 文字用介面字型 token", () => {
     assert.match(m[1], /font(Body|Mono)\(\)/);
   }
 });
+
+test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁籤，畫面上每段文字的字級、字重、字型都在規則內", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { renderNextHtml } = await import("../tools/build-next.mjs");
+  const page = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(page, {
+    runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true,
+    // 雲端紀錄等 API 在測試裡回「未登入」，視窗仍會打開
+    beforeParse(win) { win.fetch = async () => ({ ok: false, status: 401, headers: { get: () => null }, json: async () => ({}), text: async () => "" }); },
+  });
+  const w = dom.window, d = w.document;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, what, ms = 10000) => { const t0 = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("等不到：" + what); await sleep(30); } };
+  const tok = {};
+  for (const m of page.matchAll(/--(fs-[a-z-]+|fw-[a-z]+|f-[a-z]+):([^;}]+)/g)) tok[m[1]] = m[2].trim();
+  const res = (v) => { let s = v; for (let i = 0; i < 5 && /var\(--/.test(s); i++) s = s.replace(/var\(--([a-z0-9-]+)\)/g, (_, k) => tok[k] ?? "?" + k); return s; };
+  // jsdom 不展開含 var() 的 font 簡寫、也不做繼承：往上找到有設定的祖先，找不到就是 body 的 14px／400／--f-body
+  const ROOT = { fontSize: tok["fs-body"], fontWeight: tok["fw-normal"], fontFamily: tok["f-body"] };
+  let memo = new Map();
+  const own = (x) => { let c = memo.get(x); if (!c) { const cs = w.getComputedStyle(x); c = { fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily }; memo.set(x, c); } return c; };
+  const get = (e, prop) => { for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const v = own(x)[prop]; if (v && v !== "inherit") return res(v); } return ROOT[prop]; };
+  const sizes = new Set(Object.entries(tok).filter(([k]) => k.startsWith("fs-")).map(([, v]) => v));
+  const fams = new Set([tok["f-body"], tok["f-display"], tok["f-mono"]]);
+  const bad = [];
+  let count = 0;
+  const seen = new Set();
+  const sweep = (where) => {
+    memo = new Map();
+    for (const el of d.querySelectorAll("body *")) {
+      if (/^(SCRIPT|STYLE|OPTION)$/.test(el.tagName) || el.closest(".sr")) continue;
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+      count++;
+      // 同一條選擇器路徑（標籤＋class，往上 5 層）樣式相同，只算一次
+      let sig = "";
+      for (let x = el, i = 0; x && i < 6; x = x.parentElement, i++) sig += x.tagName + "." + (x.getAttribute("class") || "") + (x.getAttribute("aria-pressed") || "") + ">";
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      const fs = get(el, "fontSize"), fw = get(el, "fontWeight"), ff = get(el, "fontFamily");
+      if (!sizes.has(fs) || !/^(400|700|normal|bold)$/.test(fw) || !fams.has(ff)) bad.push(`${where}：<${el.tagName.toLowerCase()}> ${fs} ${fw} ${ff.slice(0, 16)}「${el.textContent.trim().slice(0, 16)}」`);
+    }
+  };
+  try {
+    const btn = (t) => [...d.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(t));
+    await until(() => btn("載入範例資料"), "載入頁");
+    sweep("載入頁");
+    for (const m of ["設定", "記錄庫", "料號規格設定", "上傳至雲端", "登錄座標檔"]) {
+      btn(m).click();
+      const mo = await until(() => d.querySelector(".modal"), "視窗 " + m);
+      sweep("視窗 " + m);
+      [...mo.querySelectorAll(".modal-head button")].find((x) => /關閉/.test(x.textContent))?.click();
+      await until(() => !d.querySelector(".modal"), "關閉視窗 " + m);
+    }
+    btn("載入範例資料").click();
+    await until(() => btn("填入範例值"), "製程資料");
+    btn("填入範例值").click();
+    await until(() => btn("③") && !btn("③").disabled, "開始分析");
+    btn("③").click();
+    for (const s of ["1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]) {
+      await until(() => btn(s) && !btn(s).disabled, s);
+      btn(s).click();
+      await sleep(300);
+      sweep(s);
+      for (const t of [...d.querySelectorAll(".tab")]) { t.click(); await sleep(150); sweep(s + "／" + t.textContent.trim()); }
+    }
+    assert.ok(count > 1000, "掃描到的文字太少：" + count);
+    assert.deepEqual([...new Set(bad)].slice(0, 20), [], "不符文字規則的文字");
+  } finally {
+    w.close();
+  }
+});
