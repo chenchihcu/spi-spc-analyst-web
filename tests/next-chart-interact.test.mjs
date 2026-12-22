@@ -118,3 +118,45 @@ test("項目 2：在管制圖上拖曳一段就放大到那段板序，三張圖
   await until(() => Number(d.querySelector("[data-testid=ctl-main]").getAttribute("data-points")) === n0, "還原");
   assert.equal(Number(d.querySelector("[data-testid=t2-chart]").getAttribute("data-points")), t0);
 });
+
+test("項目 3：板面位置圖可放大、平移、捏合；拖曳後不誤點；全板還原", async () => {
+  btn(d, "3 板與焊墊細節").click();
+  const map = await until(() => d.querySelector("[data-testid=bmap]"), "板面位置圖");
+  const vb = () => map.getAttribute("viewBox").split(" ").map(Number);
+  const [, , w0] = vb();
+  const bar = map.previousElementSibling;
+  btn(bar, "＋").click();
+  await until(() => map.getAttribute("data-zoom") === "1.60", "＋ 放大 1.6 倍");
+  assert.ok(vb()[2] < w0, "可視範圍變小");
+  assert.match(d.querySelector("[data-testid=bmap-zoom]").textContent, /放大 1\.6 倍/);
+  // ⌘／Ctrl＋滾輪在指標處放大；沒按修飾鍵時不攔截（頁面照常捲動）
+  map.dispatchEvent(new win.WheelEvent("wheel", { deltaY: -50, bubbles: true, cancelable: true }));
+  assert.equal(map.getAttribute("data-zoom"), "1.60", "一般滾輪不縮放");
+  const wh = new win.WheelEvent("wheel", { deltaY: -50, ctrlKey: true, bubbles: true, cancelable: true });
+  map.dispatchEvent(wh);
+  await until(() => Number(map.getAttribute("data-zoom")) > 1.6, "Ctrl＋滾輪放大");
+  assert.ok(wh.defaultPrevented, "攔下瀏覽器整頁縮放");
+  // 拖曳平移：可視範圍跟著移，拖完放開的 click 不算點選
+  const spot = map.querySelector(".spot");
+  const x0 = vb()[0];
+  pointer(win, spot, "pointerdown", "mouse", 300, 200);
+  pointer(win, spot, "pointermove", "mouse", 360, 200);
+  pointer(win, spot, "pointerup", "mouse", 360, 200);
+  await until(() => vb()[0] < x0, "往右拖，畫面往左移");
+  spot.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  assert.ok(!spot.classList.contains("on"), "拖曳後的 click 不選焊墊");
+  // 短按才是點選
+  pointer(win, spot, "pointerdown", "mouse", 300, 200);
+  pointer(win, spot, "pointerup", "mouse", 301, 200);
+  spot.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  await until(() => map.querySelector(`.spot.on[data-key="${spot.getAttribute("data-key")}"]`), "短按選到焊墊");
+  // 雙指捏合
+  const z1 = Number(map.getAttribute("data-zoom"));
+  const touch = (type, id, x) => { const e = new win.MouseEvent(type, { bubbles: true, clientX: x, clientY: 200 }); Object.defineProperty(e, "pointerType", { value: "touch" }); Object.defineProperty(e, "pointerId", { value: id }); map.dispatchEvent(e); };
+  touch("pointerdown", 11, 300); touch("pointerdown", 12, 340);
+  touch("pointermove", 12, 420);
+  touch("pointerup", 11, 300); touch("pointerup", 12, 420);
+  await until(() => Number(map.getAttribute("data-zoom")) > z1, "雙指拉開放大");
+  btn(bar, "全板").click();
+  await until(() => map.getAttribute("data-zoom") === "1.00" && vb()[0] === 0, "全板還原");
+});
