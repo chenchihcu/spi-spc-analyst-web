@@ -1,6 +1,6 @@
 /* 新版面的資料接口：畫面元件只呼叫這裡的函式，不直接碰統計核心的共用狀態 S。
    統計一律交給統計核心，問題數與不良 PPM 取 currentAnalysisResult()，與報告、匯出同一份。
-   共用狀態 S 只在這裡設定（setScope）；拆成應用層各模組、改為明確傳入狀態見健檢報告 M9 與大型程式碼拆解。 */
+   共用狀態 S 只在這裡設定（setScope）；同步計算以 isolated() 借用後還原（健檢 M9），只有非同步匯出與 3D 保留 S。 */
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
@@ -443,7 +443,7 @@ function setScope(run, scope, extra) {
 }
 
 /** 依回合與範圍算出第 1 層要的全部數字。scope：{ group, comp, from, to }（板序為 1 起算、含頭尾） */
-export function computeView(run, scope) {
+function computeViewRaw(run, scope) {
   const { rows, from, to, total } = setScope(run, scope, {});
   S.A = analyze(S);
   S.F = issuesOf(rows);
@@ -453,25 +453,25 @@ export function computeView(run, scope) {
 }
 
 /** 第 2 層：單一量測項目在範圍內的管制圖、判異、能力、分佈與群組比較。pick：{ metric, chart, pad } */
-export function computeItem(run, scope, pick) {
+function computeItemRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
   return buildItem(analyze(S), S, pick.chart);
 }
 
 /** 第 2 層直方圖：點選第 i 個長條時，列出落在這個區間的量測列（同一套分箱，最多 limit 筆） */
-export function computeBinRows(run, scope, pick, i, limit = 50) {
+function computeBinRowsRaw(run, scope, pick, i, limit = 50) {
   setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
   return binMembers(analyze(S), i, limit);
 }
 
 /** 第 3 層：板面位置圖、逐板統計、單一焊墊與原始資料。pick：{ metric, board, pad } */
-export function computeDetail(run, scope, pick) {
+function computeDetailRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildDetail(analyze(S), S, pick.board || null, pick.pad || null);
 }
 
 /** 第 4 層：相關矩陣、變異來源分解、分層比較、多變異圖與交叉驗證。pick：{ metric } */
-export function computeRelations(run, scope, pick) {
+function computeRelationsRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildRelations(analyze(S), S);
 }
@@ -491,7 +491,7 @@ function issuesOf(rows) {
 }
 
 /** 比較與報告：B 相對 A 的全板比較（compareRuns＋各自的問題清單），與現行版「試產比較」同一組函式 */
-export function computeCompare(runA, runB, metric) {
+function computeCompareRaw(runA, runB, metric) {
   const full = { group: "ALL", comp: null, from: 1, to: 0 };
   setScope(runA, full, {});
   const sa = { ...S }, FA = issuesOf(sa.rows);
@@ -515,7 +515,7 @@ function compareMd(runA, runB, metric) {
 
 /** 第 2 層的多變量與自相關：板序 X̄ 點的 ACF／PACF（隨範圍與項目）、各板平均的 Hotelling T²（dims 為維度，用範圍內全部焊墊）。
  *  與現行版「管制圖 → 多變量／自相關」同一組函式。 */
-export function computeControlExt(run, scope, pick) {
+function computeControlExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   const A = analyze(S);
   const acf = A.xs && A.xs.pts ? calcAcfPacf(A.xs.pts.map((p) => p.v)) : { insufficient: true, reason: "沒有板序資料", n: 0, acf: [], pacf: [], sigLags: [] };
@@ -526,7 +526,7 @@ export function computeControlExt(run, scope, pick) {
 
 /** 第 2 層的製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk。
  *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
-export function computeCapExt(run, scope, pick) {
+function computeCapExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   const A = analyze(S), m = A.m;
   // 常態機率圖：與現行版相同，最多畫約 500 點
@@ -565,7 +565,7 @@ export function computeCapExt(run, scope, pick) {
 
 /** 問題偵測的延伸：高度×面積散佈圖、X̄ 與 P′ 越界板對照、失效模式交叉比對、多視角診斷（板×實體不良矩陣、分層分布、製程因素關聯）。
  *  與現行版「問題偵測 → 交叉驗證／多視角診斷」同一組函式。pick：{ metric, matrixBy, boxBy, factor } */
-export function computeIssueExt(run, scope, pick) {
+function computeIssueExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   const A = analyze(S);
   // 散佈圖：範圍內有高度與面積的焊墊；正常點最多約 1500 點，不良點全畫（與現行版相同）
@@ -604,7 +604,7 @@ export function compsOf(run, group) {
 
 /** 製程跡象：面積比×轉移效率、開孔方向、二維偏移靶心、板面 X／Y 剖面、刮刀前後、擦拭週期、對位分解、LISA、形貌、停線時效、關係圖。
  *  與現行版「製程跡象」頁同一組函式（advAnalyze、calc*、relChartData）。pick：{ metric, bins, alignBoard, rel } */
-export function computeDeepExt(run, scope, pick) {
+function computeDeepExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric, relChart: pick.rel || "specScatter" });
   const A = analyze(S);
   S.A = A;
@@ -669,7 +669,7 @@ export function computeDeepExt(run, scope, pick) {
 const normalizeRel = (k) => (k === "parallel" || k === "radar" ? k : "specScatter");
 
 /** 範圍內的統計異常點清單（前 100 筆）與板號×元件群組不良矩陣，與現行版「統計異常點」頁同一組函式 */
-export function computeStatsList(run, scope, pick) {
+function computeStatsListRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   S.A = analyze(S);
   const data = buildStatsData(S), pfm = passFailMatrix(S);
@@ -683,7 +683,7 @@ export function computeStatsList(run, scope, pick) {
 const FULL = { group: "ALL", comp: null, from: 1, to: 0 };
 
 /** 鋼板開孔修改建議（DFM）與印刷機閉環補償：全板計算，與現行版「改善與實驗 → 開孔建議」同一組函式（dfmTable、calcPrinterCorrection） */
-export function computeDfm(run) {
+function computeDfmRaw(run) {
   const { rows } = setScope(run, FULL, {});
   const A = analyze(S);
   S.A = A;
@@ -704,9 +704,9 @@ const fmtN = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
 /** 讀入回焊後檢查（AOI）結果；格式與現行版相同 */
 export function aoiFromText(text) { return parseAOI(text); }
 /** 示範用 AOI 結果（與現行版「載入範例」相同） */
-export function aoiSample(run) { setScope(run, FULL, {}); return parseAOI(sampleAOI(S)); }
+function aoiSampleRaw(run) { setScope(run, FULL, {}); return parseAOI(sampleAOI(S)); }
 /** SPI × AOI 關聯：全板，與現行版同一個 aoiCorr() */
-export function computeAoi(run, aoi, metric, bw) {
+function computeAoiRaw(run, aoi, metric, bw) {
   setScope(run, FULL, {});
   const ms = run.metrics.filter((k) => k !== "offx" && k !== "offy");
   const m = ms.includes(metric) ? metric : ms.includes("volume") ? "volume" : ms[0];
@@ -716,7 +716,7 @@ export function computeAoi(run, aoi, metric, bw) {
 }
 
 /** 印刷參數實驗（DOE）：各因子主效應、參數組合排序與雙因子交互作用，與現行版同一個 doeAnalyze() */
-export function computeDoe(run, resp) {
+function computeDoeRaw(run, resp) {
   setScope(run, FULL, {});
   const r = RESP[resp] ? resp : "vol";
   const D = doeAnalyze(S, r);
@@ -736,8 +736,8 @@ export function doeSampleRun() { return makeRun("DOE · 印刷參數 2³ 全因�
 
 /** 量測系統分析（GR&R）：重複量測檔，與現行版同一個 grrAnalyze()；公差取目前回合的規格 */
 export function grrFromText(text) { return parseGRR(text); }
-export function grrSample(run) { setScope(run, FULL, {}); return parseGRR(sampleGRR(S)); }
-export function computeGrr(run, grr, metric) {
+function grrSampleRaw(run) { setScope(run, FULL, {}); return parseGRR(sampleGRR(S)); }
+function computeGrrRaw(run, grr, metric) {
   setScope(run, FULL, {});
   const m = grr.metrics.includes(metric) ? metric : grr.metrics[0];
   const sp = S.specs[m], tol = sp && hasTwoSpec(sp) ? sp.usl - sp.lsl : NaN;
@@ -838,7 +838,7 @@ export function dispose3d() {
   T3._eventsBound = false;
 }
 /** 本板 vs 全體：各元件群組在全部板與本板的平均（與現行版「本板 vs 全體」圖同一算法） */
-export function boardVsAll(run, scope, metric, board) {
+function boardVsAllRaw(run, scope, metric, board) {
   const { rows } = setScope(run, scope, { metric });
   const A = analyze(S), m = A.m;
   const groups = [...new Set(rows.map((r) => r.group))];
@@ -863,12 +863,12 @@ export function runAi(run, scope, o) {
   return aiAnalyzeStream({ anon: o.anon, runName: run.name, signal: o.signal, onStatus: o.onStatus, onText: o.onText });
 }
 /** 在 claude.ai 頁面內請 Claude 分析時的提示詞（與現行版相同） */
-export function aiPromptOf(run, scope, metric) {
+function aiPromptOfRaw(run, scope, metric) {
   prepAi(run, scope, metric);
   return aiSamplePrompt(run.name);
 }
 /** 送出內容預覽（與實際送出的統計摘要相同） */
-export function aiPreview(run, scope, metric, anon) {
+function aiPreviewRaw(run, scope, metric, anon) {
   prepAi(run, scope, metric);
   return JSON.stringify(apiPayload(anon, run.name), null, 2);
 }
@@ -883,3 +883,40 @@ export function runsFromShare(d) {
 }
 
 export { adminUsersList, setAdminRole, partSpecBodyCheck, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified };
+
+/* ---------- 共用狀態 S 的隔離（健檢 M9） ----------
+ * 同步的計算函式（畫面 render 期間呼叫）借用 S 算完就還原，不留下改動；
+ * 只有非同步匯出與 3D 檢視會刻意保留 S。這樣匯出 PDF 等待載入的空檔裡，畫面重算不會把匯出用的狀態換掉。 */
+function isolated(fn) {
+  return (...args) => {
+    const saved = { ...S };
+    try {
+      return fn(...args);
+    } finally {
+      for (const k of Object.keys(S)) if (!(k in saved)) delete S[k];
+      Object.assign(S, saved);
+    }
+  };
+}
+export const computeView = isolated(computeViewRaw);
+export const computeItem = isolated(computeItemRaw);
+export const computeBinRows = isolated(computeBinRowsRaw);
+export const computeDetail = isolated(computeDetailRaw);
+export const computeRelations = isolated(computeRelationsRaw);
+export const computeCompare = isolated(computeCompareRaw);
+export const computeControlExt = isolated(computeControlExtRaw);
+export const computeCapExt = isolated(computeCapExtRaw);
+export const computeIssueExt = isolated(computeIssueExtRaw);
+export const computeDeepExt = isolated(computeDeepExtRaw);
+export const computeStatsList = isolated(computeStatsListRaw);
+export const computeDfm = isolated(computeDfmRaw);
+export const aoiSample = isolated(aoiSampleRaw);
+export const computeAoi = isolated(computeAoiRaw);
+export const computeDoe = isolated(computeDoeRaw);
+export const grrSample = isolated(grrSampleRaw);
+export const computeGrr = isolated(computeGrrRaw);
+export const boardVsAll = isolated(boardVsAllRaw);
+export const aiPromptOf = isolated(aiPromptOfRaw);
+export const aiPreview = isolated(aiPreviewRaw);
+/** 測試用：目前共用狀態是哪個回合、哪個量測項目（驗證同步計算不會留下改動） */
+export const __sharedStateForTest = () => ({ source: S.source, metric: S.metric });
