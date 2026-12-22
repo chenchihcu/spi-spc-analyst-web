@@ -1,7 +1,7 @@
 // 系統與 AI 設定的顯示規則：與現行版 updateAiKeyBadge、renderAiUsageUI 同一套判斷。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { barTone, keyBadge, keyStatus, maskKey, themeOf, usageBars } from "../src/app/ai-settings.mts";
+import { barTone, keyBadge, keyStatus, maskKey, usageBars } from "../src/app/ai-settings.mts";
 
 test("金鑰遮蔽與狀態", () => {
   assert.equal(maskKey("sk-proj-abcdefghij"), "sk-pr…hij");
@@ -31,8 +31,4 @@ test("用量進度條：比例、顏色、免費服務商", () => {
   assert.equal(f.monthly.text, "600,000 / 500,000 tokens · 免費");
   assert.equal(usageBars(null, {}, false).daily.text, "0 / 20 次（0%）");
   assert.deepEqual([barTone(79), barTone(80), barTone(100)], ["ok", "warn", "bad"]);
-});
-
-test("主題值", () => {
-  assert.deepEqual(["light", "dark", "auto", null, "x"].map(themeOf), ["light", "dark", "auto", "auto", "auto"]);
 });

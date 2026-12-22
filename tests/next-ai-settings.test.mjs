@@ -19,13 +19,14 @@ function setVal(w, input, v) {
 
 const OPENAI = AI_PROVIDER_CATALOG.find((p) => p.id === "openai");
 
-async function page(calls) {
+async function page(calls, seed = {}) {
   const html = await renderNextHtml({ minify: false });
   const usage = { dailyRequests: 3, monthlyTotalTokens: 1234, monthlyUsd: 0.42 };
   return new JSDOM(html, {
     runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true,
     beforeParse(w) {
       Object.assign(w, { TextDecoder });
+      for (const [k, v] of Object.entries(seed)) w.localStorage.setItem(k, v);
       w.fetch = async (u, o = {}) => {
         const url = String(u), method = (o.method || "GET").toUpperCase();
         calls.push({ url, method, body: o.body ? JSON.parse(o.body) : null });
@@ -83,24 +84,22 @@ test("設定抽屜：模型選單有名稱、伺服器金鑰照實說明、用�
 });
 
 // 2026-12-22 使用者：「系統與 AI 設定這項目的功能不齊全」→ 對照現行版「介面與 AI 服務」補齊：
-// 主題、各服務商金鑰卡（狀態、顯示／隱藏）、自訂模型只在選「自訂」時出現、推理強度（推薦）、自訂 API 端點、
+// 各服務商金鑰卡（狀態、顯示／隱藏）、自訂模型只在選「自訂」時出現、推理強度（推薦）、自訂 API 端點、
 // 清除當前金鑰、免費服務商不能設費用上限、計價基準、模型清單說明、今日／本月用量進度條、各服務商今日次數。
-test("設定抽屜補齊現行版功能：主題、各家金鑰、自訂端點、清除金鑰、計價與用量", async () => {
+test("設定抽屜補齊現行版功能：各家金鑰、自訂端點、清除金鑰、計價與用量", async () => {
   const calls = [];
-  const dom = await page(calls);
+  // 2026-12-22 使用者：「移除深色的介面設定項目, 限定僅有一種」→ 只有明亮配色；舊版存過深色（spi-theme）也不套用
+  const dom = await page(calls, { "spi-theme": "dark" });
   const w = dom.window, d = w.document;
   try {
     (await until(() => btn(d, "設定"), "設定按鈕")).click();
     const modal = await until(() => d.querySelector("[aria-labelledby=h-settings-modal]"), "設定抽屜");
 
-    // 主題：深色 → data-theme 與 localStorage（與現行版同一鍵 spi-theme）；跟隨系統 → 拿掉
-    modal.querySelector("[data-testid=theme-dark]").click();
-    await until(() => d.documentElement.getAttribute("data-theme") === "dark", "深色");
-    assert.equal(w.localStorage.getItem("spi-theme"), "dark");
-    assert.equal(modal.querySelector("[data-testid=theme-dark]").getAttribute("aria-pressed"), "true");
-    modal.querySelector("[data-testid=theme-auto]").click();
-    await until(() => !d.documentElement.hasAttribute("data-theme"), "跟隨系統");
-    assert.equal(w.localStorage.getItem("spi-theme"), null);
+    // 介面只有一種配色：沒有主題選項，存過深色也維持明亮
+    assert.equal(modal.querySelector("[data-testid^=theme-]"), null, "不應有主題選項");
+    assert.equal(modal.querySelector("#h-set-ui"), null, "不應有「介面」區塊");
+    assert.doesNotMatch(modal.textContent, /深色|跟隨系統/);
+    assert.equal(d.documentElement.getAttribute("data-theme"), "light");
 
     // 每個服務商一張金鑰卡；未填的標示未設定；顯示／隱藏切換輸入框型別
     for (const p of AI_PROVIDER_CATALOG) assert.ok(modal.querySelector(`[data-testid=ai-key-${p.id}]`), p.id + " 金鑰卡");
