@@ -1,4 +1,4 @@
-/* 應用層：分析前的製程資料（追溯資訊）。必填欄位沒填完不能開始分析；數量與檔案板數不一致時提醒。 */
+/* 應用層：分析前的製程資料（追溯資訊）。必填欄位沒填完不能開始分析；數量（片）不由人工填寫，一律取量測資料的板數（使用者 2026-12-22 要求）。 */
 export interface TraceInfo {
   part: string;
   rev: string;
@@ -11,7 +11,7 @@ export interface TraceInfo {
   qty: string;
 }
 
-export interface TraceField { key: keyof TraceInfo; label: string; required: boolean; type: "text" | "date" | "time" | "number" }
+export interface TraceField { key: keyof TraceInfo; label: string; required: boolean; type: "text" | "date" | "time" | "number"; /** 由量測資料算出，不能人工填寫 */ auto?: boolean }
 
 export const TRACE_FIELDS: readonly TraceField[] = [
   { key: "part", label: "產品料號", required: true, type: "text" },
@@ -20,9 +20,9 @@ export const TRACE_FIELDS: readonly TraceField[] = [
   { key: "stencil", label: "鋼板厚度 µm", required: true, type: "number" },
   { key: "workOrder", label: "自訂工單號碼", required: true, type: "text" },
   { key: "lot", label: "批號", required: false, type: "text" },
-  { key: "date", label: "量測日期", required: true, type: "date" },
-  { key: "time", label: "量測時間", required: true, type: "time" },
-  { key: "qty", label: "數量（片）", required: true, type: "number" },
+  { key: "date", label: "量測日期", required: false, type: "date" },
+  { key: "time", label: "量測時間", required: false, type: "time" },
+  { key: "qty", label: "數量（片，依量測資料）", required: false, type: "number", auto: true },
 ];
 
 export const EMPTY_TRACE: TraceInfo = { part: "", rev: "", side: "", stencil: "", workOrder: "", lot: "", date: "", time: "", qty: "" };
@@ -31,7 +31,7 @@ export interface TraceCheck {
   required: number;
   filled: number;
   missing: string[];
-  /** 數量與檔案板數不同時的提醒；沒有資料或數量未填時為 null */
+  /** 數量的來源說明；還沒有量測資料時為 null */
   qtyNote: string | null;
   ready: boolean;
 }
@@ -39,20 +39,20 @@ export interface TraceCheck {
 export function checkTrace(t: TraceInfo, boardsInData: number): TraceCheck {
   const req = TRACE_FIELDS.filter((f) => f.required);
   const missing = req.filter((f) => !t[f.key].trim()).map((f) => f.label);
-  const qty = Number(t.qty);
-  let qtyNote: string | null = null;
-  if (boardsInData > 0 && t.qty.trim()) {
-    qtyNote = Number.isFinite(qty) && qty === boardsInData
-      ? `數量 ${qty} 片，檔案讀到 ${boardsInData} 片板`
-      : `數量填 ${t.qty} 片，檔案讀到 ${boardsInData} 片板，請確認`;
-  }
+  const qtyNote = boardsInData > 0 ? `數量 ${boardsInData} 片，依量測資料的板數自動算出` : null;
   return { required: req.length, filled: req.length - missing.length, missing, qtyNote, ready: missing.length === 0 && boardsInData > 0 };
 }
 
-/** 追溯資訊列的文字；未填的欄位顯示「未填」 */
+/** 數量一律取量測資料的板數（沒有資料時留空），蓋掉任何人工或舊紀錄的值 */
+export function withQty(t: TraceInfo, boardsInData: number): TraceInfo {
+  return { ...t, qty: boardsInData > 0 ? String(boardsInData) : "" };
+}
+
+/** 追溯資訊列的文字；必填未填顯示「未填」，選填的量測日期與時間沒填就不列 */
 export function traceLine(t: TraceInfo): string[] {
   const v = (s: string) => s.trim() || "未填";
-  return [v(t.part), v(t.rev), v(t.side), `工單 ${v(t.workOrder)}`, `${v(t.date)} ${t.time.trim()}`.trim(), t.qty.trim() ? `${t.qty.trim()} 片` : "數量未填"];
+  const when = `${t.date.trim()} ${t.time.trim()}`.trim();
+  return [v(t.part), v(t.rev), v(t.side), `工單 ${v(t.workOrder)}`, ...(when ? [`量測 ${when}`] : []), t.qty.trim() ? `${t.qty.trim()} 片` : "數量待讀取"];
 }
 
 /** 雲端紀錄帶入的製程資料。紀錄有值的欄位鎖住不能改（與現行版從資料庫開啟相同），數量與沒記到的欄位由使用者補。 */

@@ -2,7 +2,7 @@
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
-import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine } from "../app/trace.mts";
+import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
@@ -82,8 +82,10 @@ export function App() {
 
   const run = runs.find((r) => r.id === runId) ?? null;
   const cur = (run && meta[run.id]) || NO_META;
-  const { trace, locked, notes } = cur;
+  const { locked, notes } = cur;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
+  // 數量不由人工填寫：一律取目前回合量測資料的板數
+  const trace = withQty(cur.trace, facts ? facts.boards.length : 0);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
   const view = useMemo<View | null>(() => (run && started ? computeView(run, scope) : null), [run, started, scope]);
   const item = useMemo<ItemView | null>(
@@ -766,7 +768,7 @@ function LoadPage(props: {
           </h2>
           <div className="form">
             {TRACE_FIELDS.map((f) => (
-              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) ? " lock" : "")}>
+              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) || f.auto ? " lock" : "")}>
                 <span>
                   {f.label}
                   {f.required ? "＊" : ""}
@@ -774,9 +776,11 @@ function LoadPage(props: {
                 <input
                   type={f.type}
                   value={trace[f.key]}
-                  onChange={(e) => setTrace({ ...trace, [f.key]: e.target.value })}
+                  onChange={f.auto ? undefined : (e) => setTrace({ ...trace, [f.key]: e.target.value })}
                   aria-required={f.required}
-                  readOnly={props.locked.includes(f.key)}
+                  readOnly={f.auto || props.locked.includes(f.key)}
+                  placeholder={f.auto ? "載入量測資料後自動算出" : undefined}
+                  title={f.auto ? "依量測資料的板數自動算出，不能手動填寫" : undefined}
                 />
               </label>
             ))}
