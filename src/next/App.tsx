@@ -22,7 +22,7 @@ import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, ChartTip, Legend, LineLimit, LinkCtx, Scatter, inRange, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
 import type { BoardLink } from "./charts.tsx";
 import { textWidth } from "../app/ticks.mts";
-import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
+import { fetchBytes, listPlaces, openRecord, openShare, pageMeasurements } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
 import { Sim3dCard } from "./sim3d.tsx";
@@ -325,6 +325,7 @@ export function App() {
               className={"step" + (layer === l.key ? " on" : "") + (l.key === "report" ? " side" : "")}
               aria-current={layer === l.key ? "page" : undefined}
               disabled={l.key !== "load" && !started}
+              title={l.key !== "load" && !started ? "載入資料並開始分析後可用" : undefined}
               onClick={() => go(l.key)}
             >
               {l.label}
@@ -861,7 +862,6 @@ const LIFE: Record<string, { text: string; tone: "ok" | "warn" | "ng" }> = {
   superseded: { text: "修正前版本", tone: "warn" },
   pending_review: { text: "待判定", tone: "ng" },
 };
-const SHOW_MAX = 50;
 const fmtWhen = (t: number) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—");
 
 /**
@@ -949,29 +949,64 @@ function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPla
 /** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與料號預設規格。 */
 function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () => void; onOpenSpec?: () => void; cloudGen?: number }) {
   const [recs, setRecs] = useState<CloudRecord[] | null>(null);
+  const [next, setNext] = useState("");
+  const [total, setTotal] = useState<number | null>(null);
+  const [more, setMore] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [qd, setQd] = useState("");
   const [gen, setGen] = useState(0);
   const [askUnit, setAskUnit] = useState<CloudRecord | null>(null);
   const [askThk, setAskThk] = useState<{ rec: CloudRecord; unit?: "um" | "mm" } | null>(null);
 
+  // 關鍵字停止輸入 300 ms 後才向伺服器查；1 個字不查
+  useEffect(() => {
+    const t = setTimeout(() => setQd(q.trim().length >= 2 ? q.trim() : ""), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // 只取最新一頁（50 筆）；要更早的按「載入更多」，不再一次下載全部量測紀錄
   useEffect(() => {
     let live = true;
     setRecs(null);
+    setNext("");
+    setTotal(null);
     setErr("");
     const f = typeof fetch === "function" ? fetch.bind(globalThis) : null;
     if (!f) {
       setErr("此瀏覽器無法連線");
       return;
     }
-    listMeasurements(f)
-      .then((l) => live && setRecs(l))
+    pageMeasurements(f, { q: qd })
+      .then((pg) => {
+        if (!live) return;
+        setRecs(pg.records);
+        setNext(pg.next);
+        setTotal(pg.total);
+      })
       .catch((e) => live && setErr(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
     };
-  }, [gen, props.cloudGen]);
+  }, [gen, qd, props.cloudGen]);
+
+  async function loadMore() {
+    if (!next || more) return;
+    setMore(true);
+    try {
+      const pg = await pageMeasurements(fetch.bind(globalThis), { q: qd, cursor: next });
+      setRecs((old) => {
+        const have = new Set((old || []).map((r) => r.id));
+        return (old || []).concat(pg.records.filter((r) => !have.has(r.id)));
+      });
+      setNext(pg.next);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMore(false);
+    }
+  }
 
   async function open(r: CloudRecord, unit?: "um" | "mm", stencil?: number) {
     setBusy(r.id);
@@ -990,12 +1025,12 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
     }
   }
 
-  const hits = recs ? recs.filter((r) => matchRecord(r, q)) : [];
+  const hits = recs || [];
   return (
     <div className="drop cloud" data-testid="cloud-panel">
       <b>雲端量測紀錄</b>
       <div className="cloud-bar">
-        <input type="search" placeholder="搜尋料號、版次、批號、工單、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋雲端紀錄" />
+        <input type="search" placeholder="搜尋料號、版次、面別、批號、工單、量測日期、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋雲端紀錄" />
         <button type="button" className="btn" onClick={() => setGen((g) => g + 1)} disabled={recs === null && !err}>
           重新整理
         </button>
@@ -1037,15 +1072,16 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
         />
       )}
       {recs === null && !err && <p className="mute small">讀取中…</p>}
-      {recs && recs.length === 0 && <p className="mute small">雲端還沒有量測紀錄；可按上方「上傳至雲端」匯入並存檔</p>}
+      {q.trim().length === 1 && <p className="mute small">關鍵字請輸入至少 2 個字</p>}
+      {recs && recs.length === 0 && <p className="mute small">{qd ? "沒有符合的量測紀錄" : "雲端還沒有量測紀錄；可按上方「上傳至雲端」匯入並存檔"}</p>}
       {recs && recs.length > 0 && (
         <>
           <p className="mute small">
-            {q.trim() ? `符合 ${hits.length}／${recs.length} 筆` : `共 ${recs.length} 筆`}
-            {hits.length > SHOW_MAX ? `，只列最新 ${SHOW_MAX} 筆` : ""}
+            {total == null ? `${recs.length} 筆` : qd ? `符合 ${total} 筆` : `共 ${total} 筆`}
+            {total != null && total > recs.length ? `，已顯示最新 ${recs.length} 筆` : ""}
           </p>
           <ul className="recs" aria-label="雲端量測紀錄">
-            {hits.slice(0, SHOW_MAX).map((r) => {
+            {hits.map((r) => {
               const life = LIFE[r.lifecycle] || LIFE.legacy;
               return (
                 <li key={r.id}>
@@ -1068,6 +1104,11 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
               );
             })}
           </ul>
+          {next && (
+            <button type="button" className="btn" onClick={loadMore} disabled={more} data-testid="cloud-more">
+              {more ? "載入中…" : "載入更多"}
+            </button>
+          )}
         </>
       )}
     </div>

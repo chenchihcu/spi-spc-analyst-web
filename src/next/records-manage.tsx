@@ -5,6 +5,7 @@ import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, checkMeta, partSpecBody
 import type { PartSpecWin } from "./engine.mjs";
 import { fetchBytes, listPlaces, listSpecs, setDefaultSpec, uploadRecord } from "./cloud.mts";
 import type { CloudRecord } from "./cloud.mts";
+import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 
 const METRIC_LABELS: Record<string, string> = {
   volume: "體積 %",
@@ -17,6 +18,7 @@ const METRIC_LABELS: Record<string, string> = {
 const getFetch = () => (typeof fetch === "function" ? fetch.bind(globalThis) : null);
 
 export function UploadModal(props: { onClose: () => void; onUploaded: (rec: CloudRecord) => void }) {
+  const catalog = usePartCatalog();
   const [file, setFile] = useState<File | null>(null);
   const [part, setPart] = useState("");
   const [rev, setRev] = useState("");
@@ -89,6 +91,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
       const chk = checkMeta(metaIn, { controlled: true });
       if (chk.error) throw new Error(chk.error);
       const rec = await uploadRecord(f, bytes, chk.meta!);
+      refreshPartCatalog();
       props.onUploaded(rec);
     } catch (ex) {
       const e2 = ex as Error & { code?: string; missing?: string[] };
@@ -116,8 +119,8 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
             <input type="file" accept=".csv,.txt,.tsv,.xlsx" onChange={onFile} />
           </label>
           <div className="form">
-            <label className="field"><span>產品料號＊</span><input value={part} onChange={(e) => setPart(e.target.value)} required /></label>
-            <label className="field"><span>版次＊</span><input value={rev} onChange={(e) => setRev(e.target.value)} required /></label>
+            <label className="field"><span>產品料號＊</span><input value={part} onChange={(e) => setPart(e.target.value)} required list="upload-parts" autoComplete="off" /></label>
+            <label className="field"><span>版次＊</span><input value={rev} onChange={(e) => setRev(e.target.value)} required list="upload-revs" autoComplete="off" /></label>
             <label className="field">
               <span>面別＊</span>
               <select value={side} onChange={(e) => setSide(e.target.value as "TOP" | "BOT")}>
@@ -142,6 +145,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
               </select>
             </label>
           </div>
+          <PartPick idPrefix="upload" part={part} rev={rev} setPart={setPart} setRev={setRev} catalog={catalog} />
           {places.length === 0 && part.trim() && (
             <p className="mute small">
               尚未登錄此料號的有效受控座標檔？請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔。

@@ -97,17 +97,15 @@ async function json(fetchFn: FetchFn, url: string): Promise<Record<string, unkno
   return j;
 }
 
-/** 列出全部量測紀錄（新到舊）；伺服器分頁，每頁 100 筆 */
-export async function listMeasurements(fetchFn: FetchFn): Promise<CloudRecord[]> {
-  const out: CloudRecord[] = [];
-  let cursor = "";
-  do {
-    const j = await json(fetchFn, `/api/records?kind=spi&limit=100${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
-    const list = Array.isArray(j.records) ? (j.records as Record<string, unknown>[]) : [];
-    out.push(...list.map(recordOf));
-    cursor = str(j.next);
-  } while (cursor);
-  return out.sort((a, b) => b.created - a.created);
+/** 量測紀錄一頁（新到舊，每頁 50 筆）：搜尋在伺服器做（至少 2 個字）；第一頁附同條件總筆數 */
+export async function pageMeasurements(fetchFn: FetchFn, opt: { q?: string; cursor?: string } = {}): Promise<{ records: CloudRecord[]; next: string; total: number | null }> {
+  const p = new URLSearchParams({ view: "page", kind: "spi", limit: "50" });
+  const q = (opt.q || "").trim();
+  if (q.length >= 2) p.set("q", q);
+  if (opt.cursor) p.set("cursor", opt.cursor);
+  const j = await json(fetchFn, "/api/records?" + p.toString());
+  const list = Array.isArray(j.records) ? (j.records as Record<string, unknown>[]) : [];
+  return { records: list.map(recordOf), next: str(j.next), total: j.total == null ? null : Number(j.total) || 0 };
 }
 
 async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
@@ -206,13 +204,6 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
   if (stencil && run.cfg.stencil === stencil) notes.push(`鋼板厚度：依您填的 ${stencil} µm`);
   return { run, rec, notes, place: placed };
-}
-
-/** 搜尋：料號、版次、面別、批號、工單、上傳者、檔名任一包含關鍵字（不分大小寫） */
-export function matchRecord(rec: CloudRecord, q: string): boolean {
-  const s = q.trim().toLowerCase();
-  if (!s) return true;
-  return [rec.part, rec.rev, rec.side, rec.lot, rec.workOrder, rec.measuredDate, rec.user, rec.name].some((v) => v.toLowerCase().includes(s));
 }
 
 /** 匯出前核對來源紀錄目前的狀態（與現行版 save() 相同：每次匯出都重新讀一次，讀不到就停止匯出） */

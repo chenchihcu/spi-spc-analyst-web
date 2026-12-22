@@ -150,10 +150,12 @@ test("D-67 + D-71 / TV-23: 階梯鋼板依區域厚度 × 高度 % 判定，與�
 
   // 3. 測試 renderZones 在找不到群組時插入（資料中沒有：...）選項
   S.step.zones.push({ id: 2, name: "無效區", mode: "group", group: "NON_EXISTENT", t: 150 });
+  S.step.zones[0].name = '<img src=x onerror=alert(1)>';
   hook.renderZones();
   const zoneTblHtml = dom.window.document.getElementById("zoneTbl").innerHTML;
   assert.ok(zoneTblHtml.includes("資料中沒有：NON_EXISTENT"));
   assert.ok(zoneTblHtml.includes("目前資料無此群組"));
+  assert.equal(dom.window.document.querySelectorAll("#zoneTbl img").length, 0, "區域名稱須轉義，不可注入 HTML 元素");
 
   // 4. 測試鋼板厚度 header 與提示
   hook.syncControls();
