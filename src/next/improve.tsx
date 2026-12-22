@@ -60,8 +60,8 @@ export function DfmPanel(props: { run: Run }) {
           </span>
         </div>
         <p className="mute small">全板分析，不隨元件範圍變動。判定依據 IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值依 SPI 資料推算，開鋼板前請與鋼板廠確認。</p>
-        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} digits={1} label="各元件群組風險分數" testid="dfm-chart" />
-        <Legend>風險分數 = 面積比、寬厚比、轉移效率偏離、錫量變異、焊墊 Cpk、不良六項加總；虛線為 2（中）與 4（高）</Legend>
+        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} refKinds={["ref", "lim"]} yTitle="風險分數" digits={1} label="各元件群組風險分數" testid="dfm-chart" />
+        <Legend>風險分數 = 面積比、寬厚比、轉移效率偏離、錫量變異、焊墊 Cpk、不良六項加總；灰線為 2（中）、紅虛線為 4（高）</Legend>
         <div className="scroll">
           <table aria-label="鋼板開孔修改建議" data-testid="dfm-tbl">
             <thead>
@@ -271,7 +271,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
         {esc > 0.5 ? " 過半回焊不良的 SPI 值在現行規格內，代表現行 SPI 規格攔不住這些不良。" : ""}
       </p>
       {win && <p className="mute small">建議窗口只供參考，不會自動套用；要採用時請在規格設定修改並存成新版本。</p>}
-      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : 0))} tones={bins.map((b) => (win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : "bad"))} label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
+      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : 0))} tones={bins.map((b) => (win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : "bad"))} yTitle="回焊不良率 (%)" label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
       <Legend>
         長條為回焊不良率（%）；藍色為建議窗口內。橫軸為 SPI {mshort(ac.metric)}（{u}）
       </Legend>
@@ -282,6 +282,8 @@ function AoiResult(props: { ac: AoiView; u: string }) {
 function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
   const [resp, setResp] = useState("vol");
   const D = useMemo<DoeView>(() => computeDoe(props.run, resp), [props.run, resp]);
+  // 縱軸名：目前選的反應變數（docs/chart-standard.md A2）
+  const respLabel = (D.resps || []).find((o) => o[0] === D.resp)?.[1];
   const hasDoe = props.runs.some((r) => r.name.startsWith("DOE"));
   return (
     <div className="card" data-testid="doe">
@@ -342,7 +344,7 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
             {D.eff.map((e) => (
               <div key={e.k}>
                 <b className="small">{e.label} 主效應</b>
-                <LineLimit labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
+                <LineLimit labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
               </div>
             ))}
           </div>
@@ -383,8 +385,8 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
                     {p.a} × {p.b}{" "}
                     <span className={p.significant ? "note" : "mute"}>（{p.noTestReason ? p.noTestReason : `F = ${fmt(p.F, 2)}, p = ${fmtP(p.p)}${p.significant ? " · 顯著交互" : ""}`}）</span>
                   </b>
-                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, cls: ["s1", "s2", "s3"][k % 3] }))} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
-                  <Legend>{p.series.map((s, k) => `${["藍", "橘", "綠"][k % 3]}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}</Legend>
+                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, cls: ["s1", "s2", "s3"][k % 3] }))} yTitle={respLabel} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
+                  <Legend>{p.series.map((s, k) => `${["藍", "橘", "青"][k % 3]}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}</Legend>
                 </div>
               ))}
             </div>

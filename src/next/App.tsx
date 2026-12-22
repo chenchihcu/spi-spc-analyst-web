@@ -19,7 +19,8 @@ import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMod
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
-import { Bars, Boxes, Legend, LineLimit, Scatter, niceTicks, tickPlan } from "./charts.tsx";
+import { Bars, Boxes, Legend, LineLimit, Scatter, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
+import { textWidth } from "../app/ticks.mts";
 import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
@@ -1540,42 +1541,49 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
 }
 
 function PairBars(props: { title: string; labels: string[]; a: number[]; b: number[]; names: [string, string]; d: number }) {
-  const W = 520, H = 220, L = 46, B = 54, T = 22;
-  const max = Math.max(1e-9, ...props.a.filter(Number.isFinite), ...props.b.filter(Number.isFinite));
-  const n = props.labels.length, bw = (W - L - 8) / n, { step, txt } = tickPlan(props.labels, bw, 10);
+  // 座標寬＝容器寬（S1）；縱軸整齊刻度與格線（A1）；每根長條 ≤ 24px、A／B 之間留 2px（M5）
+  const [svgRef, W] = useFitWidth(520);
+  const H = 240, L = 54, R = 12, B = 40, T = 22;
+  const max = Math.max(1e-9, ...props.a.filter(Number.isFinite), ...props.b.filter(Number.isFinite)) * 1.1;
+  const n = props.labels.length, slot = (W - L - R) / Math.max(1, n);
+  const w = Math.max(2, Math.min(24, slot * 0.35));
   const y = (v: number) => T + (H - T - B) * (1 - (Number.isFinite(v) ? v : 0) / max);
+  const yt = niceTicks(0, max, yTickN(H - T - B));
+  // 數值標籤全標或全不標（V1、V2）：最寬的一組兩個數字並排放得進槽寬才標，否則只留滑鼠提示，避免有的群組有數字、有的沒有
+  const fit = props.labels.every((_, i) => textWidth(fmt(props.a[i], props.d)) + textWidth(fmt(props.b[i], props.d)) + 6 <= slot);
   return (
     <div className="card">
       <h2>{props.title}</h2>
-      <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${props.title}：A ${props.names[0]}，B ${props.names[1]}`}>
-        <line x1={L} x2={W - 4} y1={H - B} y2={H - B} className="axis" />
-        <text x={L - 4} y={T + 4} className="tick" textAnchor="end">
-          {fmt(max, props.d)}
-        </text>
-        <text x={L - 4} y={H - B} className="tick" textAnchor="end">
-          0
-        </text>
+      <svg ref={svgRef} className="bars" viewBox={`0 0 ${W} ${H}`} role="img" data-w={W} aria-label={`${props.title}：A ${props.names[0]}，B ${props.names[1]}`}>
+        {yt.ticks.map((v) => (
+          <g key={"y" + v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grid" />
+            <text x={L - 5} y={y(v) + 4} className="tick" textAnchor="end">{fmt(v, yt.digits)}</text>
+          </g>
+        ))}
         {props.labels.map((g, i) => {
-          const x = L + i * bw + bw * 0.15, w = bw * 0.35;
+          const cx = L + i * slot + slot / 2, xa = cx - w - 1, xb = cx + 1;
+          const ta = fmt(props.a[i], props.d), tb = fmt(props.b[i], props.d);
           return (
             <g key={g}>
-              <rect x={x} y={y(props.a[i])} width={w} height={H - B - y(props.a[i])} className="ba">
-                <title>{`A ${g} ${fmt(props.a[i], props.d)}`}</title>
+              <rect x={xa} y={y(props.a[i])} width={w} height={H - B - y(props.a[i])} rx={Math.min(3, w / 4)} className="ba">
+                <title>{`A ${g} ${ta}`}</title>
               </rect>
-              <rect x={x + w} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} className="bb">
-                <title>{`B ${g} ${fmt(props.b[i], props.d)}`}</title>
+              <rect x={xb} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} rx={Math.min(3, w / 4)} className="bb">
+                <title>{`B ${g} ${tb}`}</title>
               </rect>
               {/* 長條上直接標數值；0 的長條看不到，數值仍會寫出 */}
-              <text x={x + w / 2} y={y(props.a[i]) - 3} className="vlab" textAnchor="middle">{fmt(props.a[i], props.d)}</text>
-              <text x={x + w * 1.5} y={y(props.b[i]) - 3} className="vlab" textAnchor="middle">{fmt(props.b[i], props.d)}</text>
-              {i % step === 0 && (
-                <text x={x + w} y={H - B + 14} className="tick" textAnchor="middle">
-                  {txt[i]}
-                </text>
-              )}
+              {fit && <text x={xa + w / 2} y={y(props.a[i]) - 4} className="vlab" textAnchor="end">{ta}</text>}
+              {fit && <text x={xb + w / 2} y={y(props.b[i]) - 4} className="vlab" textAnchor="start">{tb}</text>}
             </g>
           );
         })}
+        {xLabels(props.labels.map((_, i) => L + i * slot + slot / 2), props.labels, 2, W - 2, 10).map((l) => (
+          <text key={"t" + l.i} x={l.x} y={H - B + 16} className="tick" textAnchor="middle">
+            {l.t}
+          </text>
+        ))}
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} className="axis" />
       </svg>
       <p className="legend small">
         <span className="sw ba" />A {props.names[0]} <span className="sw bb" />B {props.names[1]}
@@ -1911,7 +1919,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
               ? "元件群組混合，常態性不具意義；請選單一群組"
               : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${pv(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${pv(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
           </p>
-          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={item.label} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
         </div>
         <div className="card" data-testid="box">
           <div className="card-head">
@@ -1929,7 +1937,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
               </label>
             </span>
           </div>
-          <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} lsl={specNum(item.dist.spec, "lsl")} usl={specNum(item.dist.spec, "usl")} label={`${item.label} 盒鬚圖`} testid="box-chart" />
+          <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} lsl={specNum(item.dist.spec, "lsl")} usl={specNum(item.dist.spec, "usl")} yTitle={`${item.label}（${item.unit}）`} label={`${item.label} 盒鬚圖`} testid="box-chart" />
           <Legend>
             {x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}
             {specNum(item.dist.spec, "lsl") != null || specNum(item.dist.spec, "usl") != null ? "；紅虛線是規格上下限" : ""}；單位 {item.unit}
@@ -1944,7 +1952,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           <p className="small" data-testid="padcpk-summary">
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
-          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} valueLabels label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" />
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Cpk" label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" />
         </div>
         <div className="card" data-testid="sided">
           <div className="card-head">
@@ -1984,11 +1992,12 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                 refY={1.33}
                 refYLabel="Cp 1.33"
                 refXs={[-25, 25]}
+                refXLabels={["Ca −25%", "Ca +25%"]}
                 xRange={[-xLim, xLim]}
                 yRange={[0, yMax]}
                 testid="cacp-chart"
               />
-              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；橫線 Cp 1.33，直虛線 Ca ±25%</Legend>
+              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；灰橫線 Cp 1.33，紅直虛線 Ca ±25%</Legend>
             </>
           )}
         </div>
@@ -2020,8 +2029,8 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                 {roll.slope != null ? (roll.slope < -0.02 ? `，衰退斜率 ${fmt(roll.slope, 3)}／板` : roll.slope > 0.02 ? `，上升斜率 +${fmt(roll.slope, 3)}／板` : "，趨勢平穩") : ""}
                 {roll.downgraded ? "（總板數少於所選視窗，已自動調整）" : ""}
               </p>
-              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} />
-              <Legend>黑線是各視窗的 Cpk，紅點低於 1.00；藍線是目標 1.33，紅虛線是下限 1.00</Legend>
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Cpk" label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} />
+              <Legend>藍線是各視窗的 Cpk，紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}
         </div>
@@ -2232,7 +2241,7 @@ function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d: DiagS
             排除 {x.missingBox} 筆（量測缺值 {x.missingMetric}
             {x.boxBy === "stroke" ? `、刮刀方向缺值 ${x.missingStroke}，不以奇偶板補值` : ""}）；鬚外點不代表不良
           </p>
-          <Boxes labels={x.box.map((b) => b.label)} q={x.box.map((b) => [b.lo, b.q1, b.med, b.q3, b.hi])} lsl={specNum(props.spec, "lsl")} usl={specNum(props.spec, "usl")} label="分層量測分布盒鬚圖" testid="diag-box-chart" />
+          <Boxes labels={x.box.map((b) => b.label)} q={x.box.map((b) => [b.lo, b.q1, b.med, b.q3, b.hi])} lsl={specNum(props.spec, "lsl")} usl={specNum(props.spec, "usl")} yTitle={props.unit ? `量測值（${props.unit}）` : "量測值"} label="分層量測分布盒鬚圖" testid="diag-box-chart" />
           {(specNum(props.spec, "lsl") != null || specNum(props.spec, "usl") != null) && <Legend>紅虛線是規格上下限{props.unit ? `；單位 ${props.unit}` : ""}</Legend>}
           <div className="scroll">
             <table>
@@ -2329,9 +2338,9 @@ function AcfCard(props: { ext: ControlExt; label: string }) {
             {acfVerdict(a.lbP, a.sigLags)}
           </p>
           <h3 className="sub">ACF</h3>
-          <Bars labels={labs} values={a.acf} band={a.ci95} lo={-1} hi={1} label={`${props.label} 板序自相關`} testid="acf-bars" />
+          <Bars labels={labs} values={a.acf} band={a.ci95} lo={-1} hi={1} yTitle="自相關" label={`${props.label} 板序自相關`} testid="acf-bars" />
           <h3 className="sub">PACF</h3>
-          <Bars labels={labs} values={a.pacf} band={a.ci95} lo={-1} hi={1} label={`${props.label} 板序偏自相關`} testid="pacf-bars" />
+          <Bars labels={labs} values={a.pacf} band={a.ci95} lo={-1} hi={1} yTitle="偏自相關" label={`${props.label} 板序偏自相關`} testid="pacf-bars" />
           <Legend>虛線是 ±95% 信賴帶（±{fmt(a.ci95 ?? NaN, 3)}），紅色長條超出信賴帶</Legend>
         </>
       )}
@@ -2368,7 +2377,7 @@ function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: string) => 
           <p className="small" data-testid="t2-summary">
             <span className={"pill " + (n ? "ng" : "ok")}>{n ? `異常 ${n} 片板` : "全數受控"}</span> 維度 {t.p} 個，{t.m} 片板，UCL＝{fmt(t.uclPhase1, 3)}
           </p>
-          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} />
+          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} yTitle="T²" label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} />
           <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 板與焊墊細節」</Legend>
         </>
       )}
@@ -2383,8 +2392,10 @@ function boardList(b: string[]) {
 /** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），判異點標紅 */
 function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void }) {
   const { panel } = props;
-  // 左邊界要放得下「UCL 105.03」這類標字，太窄會被切掉
-  const W = 680, H = props.small ? 130 : 210, L = 80, R = 12, T = 10, B = 24;
+  // 座標寬＝容器實際寬（docs/chart-standard.md S1）；左邊界要放得下「UCL 105.03」這類 12px 標字與直書單位
+  const [svgRef, W] = useFitWidth(680);
+  const unitT = panel.unit ? 16 : 0;
+  const H = props.small ? 150 : 220, L = 82 + unitT, R = 14, T = 12, B = 26;
   const pts = panel.pts;
   const ys: number[] = [panel.cl];
   for (const p of pts) ys.push(p.v, p.ucl, p.lcl, p.v2 ?? NaN, p.cl ?? NaN);
@@ -2408,11 +2419,12 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
     return d;
   };
   const last = pts[pts.length - 1];
-  const tick = (v: number | undefined, name: string) => (v != null && Number.isFinite(v) ? <text x={L - 6} y={y(v) + 4} textAnchor="end">{`${name} ${fmt(v)}`}</text> : null);
-  const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  // 縱軸只標 UCL／CL／LCL 三條線的數值（SPC 慣例，標準 A1 例外）；界限名紅字、中心線灰字
+  const tick = (v: number | undefined, name: string) => (v != null && Number.isFinite(v) ? <text x={L - 6} y={y(v) + 4} textAnchor="end" className={name === "CL" ? "tc" : "tl"}>{`${name} ${fmt(v)}`}</text> : null);
+
   const nFlag = pts.filter((p) => p.flagged).length;
   return (
-    <svg className="ctl" viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`}>
+    <svg ref={svgRef} className="ctl" viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} data-w={W} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`}>
       <path className="lim" d={path((p) => p.ucl)} />
       <path className="lim" d={path((p) => p.lcl)} />
       {perCl ? <path className="cl" d={path((p) => p.cl)} /> : Number.isFinite(panel.cl) && <line className="cl" x1={L} x2={W - R} y1={y(panel.cl)} y2={y(panel.cl)} />}
@@ -2428,7 +2440,7 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
             className={(p.flagged ? "flag" : "") + (props.onPoint ? " hit" : "")}
             cx={x(i)}
             cy={y(vv)}
-            r={p.flagged ? 4.5 : 2.6}
+            r={p.flagged ? 5 : pts.length <= 60 ? 3.5 : 2.5}
             data-lab={p.lab}
             onClick={props.onPoint ? () => props.onPoint && props.onPoint(p.lab) : undefined}
           >
@@ -2442,15 +2454,13 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
         {tick(last ? last.lcl : NaN, "LCL")}
       </g>
       <g className="xl">
-        {xl.map((i) => {
-          const p = pts[i];
-          return p ? (
-            <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}>
-              {p.lab}
-            </text>
-          ) : null;
-        })}
+        {xLabels(pts.map((_, i) => x(i)), pts.map((p) => p.lab), 2, W - 2).map((l) => (
+          <text key={l.i} x={l.x} y={H - 8} textAnchor="middle">
+            {l.t}
+          </text>
+        ))}
       </g>
+      {panel.unit && <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>{panel.unit}</text>}
     </svg>
   );
 }
@@ -2549,7 +2559,9 @@ function CapPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
 
 function DistPanel(props: { item: ItemView }) {
   const d = props.item.dist;
-  const W = 420, H = 180, L = 8, R = 8, T = 8, B = 22;
+  // 直方圖：座標寬＝容器寬（S1）；加橫軸數值與縱軸筆數刻度（A6）；規格線名稱寫在上緣，不與刻度擠在一起
+  const [svgRef, W] = useFitWidth(420);
+  const H = 240, L = 50, R = 14, T = 22, B = 30;
   const bins = d.bins;
   const first = bins[0], lastBin = bins[bins.length - 1];
   const sp = d.spec;
@@ -2564,11 +2576,13 @@ function DistPanel(props: { item: ItemView }) {
     Number.isFinite(v) && v >= x0 && v <= x1 ? (
       <g className={cls}>
         <line x1={x(v)} x2={x(v)} y1={T} y2={H - B} />
-        <text x={x(v)} y={H - 6} textAnchor={x(v) < L + 30 ? "start" : x(v) > W - R - 30 ? "end" : "middle"}>
+        <text x={x(v)} y={T - 6} textAnchor={x(v) < L + 40 ? "start" : x(v) > W - R - 40 ? "end" : "middle"}>
           {`${name} ${fmt(v, 1)}`}
         </text>
       </g>
     ) : null;
+  const xt = niceTicks(x0, x1, Math.max(3, Math.min(8, Math.round((W - L - R) / 90))));
+  const yt = niceTicks(0, ymax, yTickN(H - T - B));
   const normalNote = Number.isFinite(d.adP) ? (d.adP < 0.05 ? "偏離常態（AD p < 0.05）" : "未偏離常態（AD p ≥ 0.05）") : "樣本不足，無法檢定";
   // 與常態機率圖同一條件：多個元件群組且群組間差異明顯時，常態檢定看的是混合分布
   const mixed = props.item.groups.length > 1 && props.item.eta2 >= 0.06;
@@ -2581,9 +2595,22 @@ function DistPanel(props: { item: ItemView }) {
       {bins.length === 0 ? (
         <p className="mute">沒有資料</p>
       ) : (
-        <svg className="hist" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+          {yt.ticks.filter((v) => Number.isInteger(v)).map((v) => (
+            <g key={"y" + v}>
+              <line className="grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+              <text x={L - 5} y={y(v) + 4} textAnchor="end">{fmtInt(v)}</text>
+            </g>
+          ))}
+          <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>筆數</text>
           {bins.map((b, i) => (
-            <rect key={i} x={x(b.lo) + 0.5} width={Math.max(0, x(b.hi) - x(b.lo) - 1)} y={y(b.count)} height={H - B - y(b.count)} />
+            <rect key={i} x={x(b.lo) + 1} width={Math.max(0, x(b.hi) - x(b.lo) - 2)} y={y(b.count)} height={H - B - y(b.count)}>
+              <title>{`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}：${fmtInt(b.count)} 筆`}</title>
+            </rect>
+          ))}
+          <line className="axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
+          {xt.ticks.map((v) => (
+            <text key={"x" + v} x={x(v)} y={H - B + 16} textAnchor="middle">{fmt(v, xt.digits)}</text>
           ))}
           {d.curve.length > 1 && <polyline className="curve" points={d.curve.map((c) => `${x(c.x).toFixed(1)},${y(c.y).toFixed(1)}`).join(" ")} />}
           {vline(lsl, "spec", "LSL")}
@@ -3104,7 +3131,9 @@ function VarianceCard(props: { rel: RelationsView }) {
 
 function MultiVariCard(props: { rel: RelationsView }) {
   const mv = props.rel.multiVari;
-  const strata = (mv.strata ?? []).slice(0, 8);
+  // 分類色盤只有 7 色（docs/chart-standard.md C5），超過的群組寫「另 N 個未畫出」
+  const strata = (mv.strata ?? []).slice(0, 7);
+  const [svgRef, W] = useFitWidth(680);
   const boards = mv.boards ?? [];
   const head = (
     <div className="card-head">
@@ -3125,36 +3154,57 @@ function MultiVariCard(props: { rel: RelationsView }) {
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (hi === lo) { hi += 1; lo -= 1; }
   { const pd = (hi - lo) * 0.06; lo -= pd; hi += pd; }
-  const W = 680, H = 220, L = 48, R = 12, T = 10, B = 24;
+  // 線端直接標群組名（C6：橘、青、黃、粉對底色低於 3:1，要有名稱）；右側留出名稱寬度
+  const lastPt = (st: (typeof strata)[number]) => [...st.pts].reverse().find((p) => Number.isFinite(p.mean));
+  const R = Math.min(140, Math.max(14, ...strata.map((st) => textWidth(st.key) + 18)));
+  const H = 240, L = 54 + 16, T = 12, B = 26;
   const bi = new Map(boards.map((b, i) => [b, i]));
   const x = (b: string) => L + ((bi.get(b) ?? 0) * (W - L - R)) / Math.max(1, boards.length - 1);
   const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const yt = niceTicks(lo, hi, yTickN(H - T - B));
+  // 線端名稱：依端點高度排序，相鄰至少隔 14px；被推開時畫一小段引線連回線端
+  const ends = strata
+    .map((st, i) => { const p = lastPt(st); return p ? { i, key: st.key, x: x(p.board), y0: y(p.mean), y: y(p.mean) } : null; })
+    .filter((e): e is { i: number; key: string; x: number; y0: number; y: number } => !!e)
+    .sort((a, b) => a.y0 - b.y0);
+  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
+  const over = ends.length ? ends[ends.length - 1].y - (H - B) : 0;
+  if (over > 0) for (const e of ends) e.y = Math.max(T + 6, e.y - over);
+
   return (
     <div className="card">
       {head}
-      <svg className="ctl mv" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="multivari" data-strata={strata.length} aria-label={`多變異圖：${strata.length} 個群組、${boards.length} 片板`}>
-        {niceTicks(lo, hi).ticks.map((t) => (
+      <svg ref={svgRef} className="ctl mv" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="multivari" data-strata={strata.length} data-w={W} aria-label={`多變異圖：${strata.length} 個群組、${boards.length} 片板`}>
+        {yt.ticks.map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid" />
             <text x={L - 6} y={y(t) + 4} textAnchor="end">
-              {fmt(t, niceTicks(lo, hi).digits)}
+              {fmt(t, yt.digits)}
             </text>
           </g>
         ))}
+        <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>{`各板平均（${props.rel.unit}）`}</text>
         {strata.map((s, i) => (
-          <polyline key={s.key} className={"mvl s" + (i % 8)} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")} />
+          <polyline key={s.key} className={"mvl s" + i} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")}>
+            <title>{s.key}</title>
+          </polyline>
         ))}
-        <text x={L} y={H - 6}>
-          {boards[0]}
-        </text>
-        <text x={W - R} y={H - 6} textAnchor="end">
-          {boards[boards.length - 1]}
-        </text>
+        {ends.map((e) => (
+          <g key={"e" + e.key}>
+            {Math.abs(e.y - e.y0) > 3 && <line x1={e.x + 2} y1={e.y0} x2={e.x + 8} y2={e.y} className="grid" />}
+            <text x={e.x + 10} y={e.y + 4} className="elab">{e.key}</text>
+          </g>
+        ))}
+        {xLabels(boards.map((b) => x(b)), boards, 2, W - R, 6).map((l) => (
+          <text key={"x" + l.i} x={l.x} y={H - 8} textAnchor="middle">
+            {l.t}
+          </text>
+        ))}
       </svg>
       <p className="legend">
         {strata.map((s, i) => (
           <span key={s.key} className="lg">
-            <span className={"key s" + (i % 8)} /> {s.key}
+            <span className={"key s" + i} /> {s.key}
           </span>
         ))}
         {(mv.strata ?? []).length > strata.length && <span className="mute">另 {(mv.strata ?? []).length - strata.length} 個群組未畫出</span>}

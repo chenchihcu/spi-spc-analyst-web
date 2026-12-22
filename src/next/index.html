@@ -95,7 +95,7 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .cpk.bad{color:var(--bad);font-weight:700}.cpk.warn{color:var(--warn);font-weight:700}
 .spark{width:160px;height:24px;display:block}
-.spark polyline{fill:none;stroke:var(--acc);stroke-width:1.5}
+.spark polyline{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-linejoin:round}
 .heat th[scope=col]{text-align:center}
 .heat td{padding:2px}
 .cell button{width:100%;min-width:64px;border:0;border-radius:4px;padding:6px 4px;cursor:pointer;font-variant-numeric:tabular-nums}
@@ -126,14 +126,14 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .charts select{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);max-width:100%}
 .sub{font-size:14px;margin:10px 0 2px;color:var(--mute);font-weight:600}
 .ctl,.hist{width:100%;height:auto;display:block}
-.ctl text,.hist text{font-size:11px;fill:var(--mute)}
-.ctl .val{fill:none;stroke:var(--ink);stroke-width:1.4}
-.ctl .v2{fill:none;stroke:var(--mute);stroke-width:1.2;stroke-dasharray:3 3}
-.ctl .cl{stroke:var(--acc);stroke-width:1.2}
-.ctl .lim{fill:none;stroke:var(--bad);stroke-width:1.1;stroke-dasharray:5 4}
-.ctl circle{fill:var(--ink)}.ctl circle.flag{fill:var(--bad)}
-.legend .ln{display:inline-block;width:18px;border-top:2px solid var(--ink);margin-left:8px}
-.legend .ln.cl{border-top-color:var(--acc)}.legend .rsw0{background:var(--acc)}.legend .rsw1{background:var(--warn)}.legend .rsw2{background:var(--ok)}.legend .rsw3{background:var(--bad)}.legend .rsw4{background:var(--ink)}.legend .rsw5{background:var(--mute)}.legend .ln.v2{border-top:2px dashed var(--mute)}.legend .ln.lim{border-top:2px dashed var(--bad)}
+.ctl text,.hist text{font-size:12px;fill:var(--mute)}
+.ctl .val{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}
+.ctl .v2{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4}
+.ctl .cl{fill:none;stroke:var(--mute);stroke-width:1.5}
+.ctl .lim{fill:none;stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4}
+.ctl circle{fill:var(--acc)}.ctl circle.flag{fill:var(--bad);stroke:var(--bg);stroke-width:2}
+.legend .ln{display:inline-block;width:18px;border-top:2px solid var(--acc);margin-left:8px;vertical-align:middle}
+.legend .ln.cl{border-top-color:var(--mute)}.legend .ln.v2{border-top:2px dashed var(--acc)}.legend .ln.lim{border-top:2px dashed var(--bad)}
 .legend .pt{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:8px}
 .rules{list-style:none;margin:0;padding:0}
 .rules li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:2px 10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -141,9 +141,9 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .rules .hint{font-size:13px}
 .kv th{color:var(--mute);font-weight:400;width:45%}
 .kv td{white-space:normal}
-.hist rect{fill:var(--acct);stroke:var(--acc);stroke-width:.6}
-.hist .curve{fill:none;stroke:var(--acc);stroke-width:1.5}
-.hist .spec line{stroke:var(--bad);stroke-dasharray:5 4}.hist .tgt line{stroke:var(--ok);stroke-dasharray:2 3}
+.hist rect{fill:var(--acc);opacity:.75}.hist .axis{stroke:var(--mute)}.hist .grid{stroke:var(--line)}
+.hist .curve{fill:none;stroke:var(--ink);stroke-width:2}
+.hist .spec line{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4}.hist .tgt line{stroke:var(--mute);stroke-width:1.5}.hist .spec text{fill:var(--bad)}.hist .spec text,.hist .tgt text{paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
 .stats{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:4px 12px;margin:6px 0 0;font-size:14px}
 .stats dt{color:var(--mute)}.stats dd{margin:0;font-variant-numeric:tabular-nums}
 .gbars{list-style:none;margin:0;padding:0;display:grid;gap:6px}
@@ -153,31 +153,35 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .whisk{position:absolute;top:6px;height:2px;background:var(--acc)}
 .mdot{position:absolute;top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--acc)}
 .ctl circle.hit{cursor:pointer}
-svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:11px;fill:var(--mute)}.svgc .axis{stroke:var(--line)}
-.svgc .bar{fill:var(--acc);opacity:.75}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--ink);stroke-width:1.4}.svgc .pt{fill:var(--ink)}.svgc circle.bad{cursor:pointer}
-.svgc .cl{stroke:var(--acc);stroke-width:1.2}.svgc .lim{stroke:var(--bad);stroke-width:1.1;stroke-dasharray:5 4;fill:none}.svgc .dot{fill:var(--acc);opacity:.55}
+svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:12px;fill:var(--mute)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
+.svgc .bar{fill:var(--acc)}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.svgc .pt{fill:var(--acc)}.svgc circle.bad{cursor:pointer;stroke:var(--bg);stroke-width:1.5}
+.svgc .cl,.svgc .ref{stroke:var(--mute);stroke-width:1.5;fill:none}.svgc .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4;fill:none}.svgc .dot{fill:var(--acc)}.svgc.dense .dot,.svgc.dense .dot2{opacity:.6}
 .svgc .z-ok{fill:var(--ok)}.svgc .z-warn{fill:var(--warn)}.svgc .z-acc{fill:var(--acc)}.svgc .boxbad{stroke:var(--bad);stroke-width:2}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.chips button.pill{cursor:pointer;background:none}.stack3{display:grid;gap:10px}
 table.dmx td{font-size:12px;white-space:nowrap}.dmx td.hbad{background:var(--badt)}.dmx td.hwarn{background:var(--warnt)}
 details.fm{border-top:1px solid var(--line);padding:6px 0}details.fm summary{cursor:pointer}
-.svgc .s1 path,.svgc path.s1{stroke:var(--acc);stroke-width:1.8}.svgc .s1 circle{fill:var(--acc)}.svgc .ci path{stroke:var(--acc);stroke-width:1;stroke-dasharray:4 4;opacity:.55}.svgc .ci circle{display:none}
-.svgc .s2 path,.svgc path.s2{stroke:var(--warn);stroke-width:1.4;stroke-dasharray:5 3}.svgc .s2 circle{fill:var(--warn)}.svgc .s3 path,.svgc path.s3{stroke:var(--ok);stroke-width:1.4;stroke-dasharray:2 2}.svgc .s3 circle{fill:var(--ok)}
-.svgc path.sbox{stroke:var(--bad);stroke-dasharray:6 4;stroke-width:1.2;fill:none}.svgc .mk path{stroke:var(--bad);stroke-width:2.4}.svgc .mk1 path{stroke:var(--acc);stroke-width:2.4}.svgc .mk2 path{stroke:var(--warn);stroke-width:2.4}
-.svgc .dot2{fill:var(--warn);opacity:.45}.svgc .q-hh{fill:var(--bad)}.svgc .q-ll{fill:var(--acc)}.svgc .q-lh,.svgc .q-hl{fill:var(--warn)}.svgc .q-ns{fill:var(--mute);opacity:.4}
+.svgc .s1 path,.svgc path.s1{stroke:var(--acc);stroke-width:2}.svgc .s1 circle{fill:var(--acc)}.svgc .ci path{stroke:var(--acc);stroke-width:1.5;stroke-dasharray:4 4;opacity:.7}.svgc .ci circle{display:none}
+.svgc .s2 path,.svgc path.s2{stroke:var(--c2);stroke-width:2;stroke-dasharray:6 3}.svgc .s2 circle{fill:var(--c2)}.svgc .s3 path,.svgc path.s3{stroke:var(--c3);stroke-width:2;stroke-dasharray:2 3}.svgc .s3 circle{fill:var(--c3)}
+.svgc path.sbox{stroke:var(--bad);stroke-dasharray:6 4;stroke-width:1.5;fill:none}.svgc .mk path{stroke:var(--ink);stroke-width:2.5}.svgc .mk1 path{stroke:var(--ink);stroke-width:2.5}.svgc .mk2 path{stroke:var(--c2);stroke-width:2.5}
+.svgc .dot2{fill:var(--c2)}.svgc .q-hh{fill:var(--bad)}.svgc .q-ll{fill:var(--acc)}.svgc .q-lh,.svgc .q-hl{fill:var(--warn)}.svgc .q-ns{fill:var(--mute);opacity:.4}
 .svgc .vec{stroke:var(--acc);stroke-width:1.2}.svgc .vbad{stroke:var(--bad);stroke-width:1.4}.svgc .vmain{stroke:var(--ink);stroke-width:3}
-.svgc .pok{stroke:var(--acc);stroke-width:1;opacity:.35}.svgc .pbad{stroke:var(--bad);stroke-width:1.8;opacity:.85}
-.svgc .rs{fill-opacity:.12;stroke-width:1.8}.svgc .rs0{fill:var(--acc);stroke:var(--acc)}.svgc .rs1{fill:var(--warn);stroke:var(--warn)}.svgc .rs2{fill:var(--ok);stroke:var(--ok)}.svgc .rs3{fill:var(--bad);stroke:var(--bad)}.svgc .rs4{fill:var(--ink);stroke:var(--ink)}.svgc .rs5{fill:var(--mute);stroke:var(--mute)}
+.svgc .pok{stroke:var(--acc);stroke-width:1;opacity:.4}.svgc .pbad{stroke:var(--bad);stroke-width:1.8;opacity:.85}
+.svgc .rs{fill-opacity:.08;stroke-width:2}.svgc .refpoly{stroke:var(--mute);stroke-width:1.5}.svgc .frame{fill:none;stroke:var(--line)}.svgc .halo{stroke:var(--bg);stroke-width:5;stroke-linejoin:round;fill:none}.svgc .s1 circle,.svgc .s2 circle,.svgc .s3 circle{stroke:var(--bg);stroke-width:1}
+/* 多系列分類色（C5）：p1–p7，線用 2px；p2、p3 另加虛線、點線，不只靠顏色分 */
+.svgc .p1{fill:var(--c1);stroke:var(--c1)}.svgc .p2{fill:var(--c2);stroke:var(--c2)}.svgc .p3{fill:var(--c3);stroke:var(--c3)}.svgc .p4{fill:var(--c4);stroke:var(--c4)}.svgc .p5{fill:var(--c5);stroke:var(--c5)}.svgc .p6{fill:var(--c6);stroke:var(--c6)}.svgc .p7{fill:var(--c7);stroke:var(--c7)}
+.svgc g.p1 path,.svgc g.p2 path,.svgc g.p3 path{fill:none;stroke-width:2;stroke-linejoin:round}.svgc g.p2 path{stroke-dasharray:6 3}.svgc g.p3 path{stroke-dasharray:2 3}
+.legend .k1{background:var(--c1)}.legend .k2{background:var(--c2)}.legend .k3{background:var(--c3)}.legend .k4{background:var(--c4)}.legend .k5{background:var(--c5)}.legend .k6{background:var(--c6)}.legend .k7{background:var(--c7)}
 h2.sect{margin:28px 0 10px;font-size:1.1rem;border-top:1px solid var(--line);padding-top:16px}
 td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2px 0}tr.sum th,tr.sum td{font-weight:700}.card h3{margin:14px 0 6px}
-.svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
-.ctl .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.ctl .rlab{font-size:11px;fill:var(--bad)}.ctl .flag2{fill:var(--bad)}
+.svgc .grid{stroke:var(--line);stroke-width:1;fill:none}.svgc .rlab{fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl,.svgc .rlab.rref{fill:var(--mute)}.svgc .vlab,.svgc .plab{fill:var(--ink)}
+.ctl .grid{stroke:var(--line);stroke-width:1}.ctl .rlab{fill:var(--bad)}.ctl .flag2{fill:var(--bad)}.ctl .ticks .tl{fill:var(--bad)}.ctl .ticks .tc{fill:var(--mute)}
 /* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
-.svgc,.ctl,.hist,.legend,svg.bars{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a)}
+.svgc,.ctl,.hist,.legend,svg.bars,.spark{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a);--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}
 .bmap .board{fill:var(--panel);stroke:var(--line)}
-.bmap .spot{stroke:var(--line);stroke-width:.6;cursor:pointer}
+.bmap .spot{stroke:var(--line);stroke-width:.6;cursor:pointer;vector-effect:non-scaling-stroke}
 .bmap .spot.bad{stroke:var(--bad);stroke-width:2}
 .bmap .spot.on{stroke:var(--acc);stroke-width:3}
 .sw.lo{background:var(--lo)}.sw.mid{background:var(--panel);border:1px solid var(--line)}.sw.hi{background:var(--hi)}.sw.badline{background:transparent;border:2px solid var(--bad)}
@@ -196,8 +200,9 @@ td.wrap{white-space:normal;min-width:16em}
 .layers li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center}
 .layers li.dom{font-weight:700}
 .key{display:inline-block;width:12px;height:12px;border-radius:2px}
-.s0{background:#4e79a7;stroke:#4e79a7}.s1{background:#f28e2b;stroke:#f28e2b}.s2{background:#59a14f;stroke:#59a14f}.s3{background:#e15759;stroke:#e15759}.s4{background:#76b7b2;stroke:#76b7b2}.s5{background:#b07aa1;stroke:#b07aa1}.s6{background:#edc948;stroke:#edc948}.s7{background:#9c755f;stroke:#9c755f}
-.mv .mvl{fill:none;stroke-width:1.6;background:none}
+/* 分類色盤（docs/chart-standard.md C5）：固定順序、不含紅，s7 為「其他」灰 */
+.s0{background:#257de0;stroke:#257de0}.s1{background:#f47230;stroke:#f47230}.s2{background:#00b894;stroke:#00b894}.s3{background:#f2a600;stroke:#f2a600}.s4{background:#ee7fac;stroke:#ee7fac}.s5{background:#008a17;stroke:#008a17}.s6{background:#6a4ce2;stroke:#6a4ce2}.s7{background:#8a8880;stroke:#8a8880}
+.mv .mvl{fill:none;stroke-width:2;stroke-linejoin:round;background:none}.mv .grid{stroke:var(--line)}.mv .elab{fill:var(--ink)}
 .lg{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
 .xv{list-style:none;margin:0;padding:0}
 .xv li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -220,8 +225,8 @@ td.wrap{white-space:normal;min-width:16em}
 .verdict.ok{border-left:4px solid var(--ok)}.verdict.warn{border-left:4px solid var(--warn)}.verdict.ng{border-left:4px solid var(--bad)}
 .verdict h2{margin:0 0 6px}.verdict p{margin:0}
 table.cmp tr.all{font-weight:600}.up{color:var(--ok)}.down{color:var(--bad)}
-svg.bars{width:100%;height:auto}svg.bars .axis{stroke:var(--line)}svg.bars .tick{fill:var(--mute);font-size:11px}
-svg.bars .vlab{fill:var(--ink);font-size:11px}svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
+svg.bars{width:100%;height:auto;display:block}svg.bars .axis{stroke:var(--mute)}svg.bars .grid{stroke:var(--line)}svg.bars .tick{fill:var(--mute);font-size:12px}
+svg.bars .vlab{fill:var(--ink);font-size:12px}svg.bars .ba,.sw.ba{fill:#8a8880;background:#8a8880}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
 .legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px}
 .report-doc{border:1px solid var(--line);border-radius:8px;padding:16px 20px;line-height:1.6;overflow-wrap:anywhere}
 .report-doc h1{font-size:20px;margin:0 0 10px}.report-doc h2{font-size:16px;margin:18px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
