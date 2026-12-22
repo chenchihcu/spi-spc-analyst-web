@@ -7,7 +7,7 @@ import { execSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { createHmac, pbkdf2Sync } from "node:crypto";
 import { handle as handleAuth, users, configured, lockUntil } from "../lib/auth-handler.mjs";
-import { Repo } from "../lib/repo.mjs";
+import { LOCK_IP_FAILS, LOCK_USER_FAILS, Repo } from "../lib/repo.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const AUTH_SECRET = "s".repeat(40);
@@ -246,25 +246,27 @@ test("AL-3: 帳號鎖定 (第 5 次回 401 且 remaining:0，第 6 次回 429 lo
   assert.ok(j6.unlockAt);
 });
 
+// 健檢 Low：同一網路位置的門檻從 5 次提高到 30 次（LOCK_IP_FAILS）；公司共用出口 IP 時，幾個人各打錯一次不會鎖住整間公司
 test("AL-4: IP 鎖定背景流量與負向對照", async () => {
   const db = createD1Mock();
-  const env = makeEnv(db);
+  // 每分鐘限流（10 次）另有 AL-9 驗證；這裡放寬限流，單看 15 分鐘鎖定門檻
+  const env = makeEnv(db, { limiter: { limit: async () => ({ success: true }) } });
   const t0 = 1000000;
 
-  // 測試 IP T
+  // 測試 IP T：每次不同帳號，帳號各失敗 1 次；剩餘次數取帳號（5）與網路位置（30）兩者較少者
   const testIp = "192.168.1.100";
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < LOCK_IP_FAILS; i++) {
     const r = await doLogin(env, { user: `nonexistent${i}@x.com`, d: "bad", ip: testIp, now: t0 + i * 1000 });
     assert.equal(r.status, 401);
     const j = await r.json();
-    assert.equal(j.remaining, 4 - i);
+    assert.equal(j.remaining, Math.min(LOCK_USER_FAILS - 1, LOCK_IP_FAILS - (i + 1)));
   }
 
-  // 第 6 次
-  const r6 = await doLogin(env, { user: "nonexistent5@x.com", d: "bad", ip: testIp, now: t0 + 5000 });
-  assert.equal(r6.status, 429);
-  const j6 = await r6.json();
-  assert.equal(j6.error, "locked");
+  // 第 31 次：同一網路位置被鎖
+  const rLock = await doLogin(env, { user: "nonexistent-last@x.com", d: "bad", ip: testIp, now: t0 + LOCK_IP_FAILS * 1000 });
+  assert.equal(rLock.status, 429);
+  const jLock = await rLock.json();
+  assert.equal(jLock.error, "locked");
 
   // 負向對照：IP 每次不同時，第 6 次應仍為 401
   const dbNeg = createD1Mock();
@@ -274,6 +276,19 @@ test("AL-4: IP 鎖定背景流量與負向對照", async () => {
   }
   const rNeg6 = await doLogin(envNeg, { user: "u5@x.com", d: "bad", ip: "192.168.2.99", now: t0 + 5000 });
   assert.equal(rNeg6.status, 401);
+});
+
+test("健檢 Low：同公司 5 位同事各打錯一次後，第 6 位用正確密碼仍可從同一網路位置登入", async () => {
+  const db = createD1Mock();
+  const env = makeEnv(db);
+  const t0 = 2000000;
+  const officeIp = "203.0.113.7";
+  for (let i = 0; i < 5; i++) {
+    const r = await doLogin(env, { user: `colleague${i}@example.com`, d: "bad", ip: officeIp, now: t0 + i * 1000 });
+    assert.equal(r.status, 401);
+  }
+  const ok = await doLogin(env, { user: "alice@example.com", d: alice.d, ip: officeIp, now: t0 + 6000 });
+  assert.equal(ok.status, 200, "舊版此時整個網路位置已被鎖 15 分鐘");
 });
 
 test("AL-5: 並行插入競態保護", async () => {
