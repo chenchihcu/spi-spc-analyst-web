@@ -1,9 +1,9 @@
 /* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。帳號權限是系統設定，在「設定」（admin-users.tsx）。
    讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import type { AuditEntry, DbRecord, PlaceRef } from "./engine.mjs";
-import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, placeRefs, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
+import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement } from "./engine.mjs";
 
 type Tab = "spi" | "place" | "layout" | "audit";
 const TABS: [Tab, string][] = [
@@ -27,26 +27,49 @@ const ACT: Record<string, string> = { create: "新增", delete: "刪除", update
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
   const db = recordsDb();
   const [tab, setTab] = useState<Tab>(props.initialTab || "spi");
+  /** 目前分頁已載入的紀錄（伺服器分頁，新到舊）；null＝讀取中 */
   const [all, setAll] = useState<DbRecord[] | null>(null);
+  const [next, setNext] = useState("");
+  const [total, setTotal] = useState<number | null>(null);
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  const [more, setMore] = useState(false);
   const [gen, setGen] = useState(0);
   const [q, setQ] = useState("");
+  const [qd, setQd] = useState("");
   const [life, setLife] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const [dialog, setDialog] = useState<null | { mode: "rename" | "new-batch" | "correct"; rec: DbRecord }>(null);
+  const [dialog, setDialog] = useState<null | { mode: "rename" | "new-batch" | "correct"; rec: DbRecord; choices?: DbRecord[] }>(null);
   /** 刪除的座標檔仍被量測引用時，第二段確認：列出引用，按「仍要刪除」才送出 */
   const [delWarn, setDelWarn] = useState<null | { ids: string[]; items: { place: DbRecord; count: number | null; refs: PlaceRef[] }[] }>(null);
 
+  // 關鍵字停止輸入 300 ms 後才查詢；1 個字不送（伺服器至少 2 個字）
   useEffect(() => {
+    const t = setTimeout(() => setQd(q.trim().length >= 2 ? q.trim() : ""), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // 目前分頁第一頁：篩選與搜尋都在伺服器做，每頁 50 筆
+  useEffect(() => {
+    if (tab === "audit") return;
     let live = true;
     setAll(null);
+    setNext("");
+    setTotal(null);
     (async () => {
       try {
         await db.ready;
-        const l = await db.list();
-        if (live) setAll(l);
+        if (db.mode !== "cloud") {
+          if (live) setAll([]);
+          return;
+        }
+        const pg = await recordsPage({ kind: tab, q: qd, lifecycle: life });
+        if (!live) return;
+        setAll(pg.records);
+        setNext(pg.next);
+        setTotal(pg.total);
       } catch (e) {
         if (live) {
           setAll([]);
@@ -57,17 +80,57 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
     return () => {
       live = false;
     };
+  }, [tab, life, qd, gen]);
+
+  // 分頁按鈕上的筆數：一次查三類
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        await db.ready;
+        if (db.mode !== "cloud") return;
+        const c = await recordCounts();
+        if (live) setCounts(c);
+      } catch {
+        if (live) setCounts(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
   }, [gen]);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { spi: 0, place: 0, layout: 0 };
-    for (const r of all || []) c[r.kind] = (c[r.kind] || 0) + 1;
-    return c;
-  }, [all]);
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return (all || []).filter((r) => r.kind === tab && (!life || (r.lifecycle || "legacy") === life) && (!s || [r.part, r.rev, r.side, r.lot, r.workOrder, r.name, r.user].some((v) => String(v || "").toLowerCase().includes(s))));
-  }, [all, tab, q, life]);
+  async function loadMore() {
+    if (!next || more || tab === "audit") return;
+    setMore(true);
+    try {
+      const pg = await recordsPage({ kind: tab, q: qd, lifecycle: life, cursor: next });
+      setAll((old) => {
+        const have = new Set((old || []).map((r) => r.id));
+        return (old || []).concat(pg.records.filter((r) => !have.has(r.id)));
+      });
+      setNext(pg.next);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setMore(false);
+    }
+  }
+  const shown = all || [];
+
+  async function openCorrect(r: DbRecord) {
+    setBusy(true);
+    setErr("");
+    try {
+      const choices = await correctionCandidates(r);
+      if (choices.length) setDialog({ mode: "correct", rec: r, choices });
+      else setErr("沒有可修正的有效紀錄");
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function act(label: string, fn: () => Promise<unknown>) {
     setBusy(true);
@@ -114,9 +177,9 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
         <div className="modal-body">
           <div className="charts" role="tablist" aria-label="記錄類型">
             {TABS.map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); setDelWarn(null); }}>
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); setDelWarn(null); setMsg(""); }}>
                 {label}
-                {k !== "audit" && all ? ` ${counts[k] || 0}` : ""}
+                {k !== "audit" && counts ? ` ${counts[k] || 0}` : ""}
               </button>
             ))}
           </div>
@@ -128,7 +191,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
           ) : (
             <>
               <div className="cloud-bar">
-                <input type="search" placeholder="搜尋料號、版次、批號、工單、檔名、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋記錄庫" />
+                <input type="search" placeholder="搜尋料號、版次、面別、批號、工單、量測日期、檔名、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋記錄庫" />
                 <select value={life} onChange={(e) => setLife(e.target.value)} aria-label="狀態">
                   <option value="">全部狀態</option>
                   {Object.entries(LIFE).map(([k, [t]]) => (
@@ -139,6 +202,13 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
               </div>
               {tab === "place" && canUse && db.isAdmin && <PlaceRegister onSaved={(r) => act(`已存入座標檔 ${r.part} ${r.rev}（${sideTxt(r.side)}）`, async () => {})} />}
               {tab === "layout" && canUse && <LayoutRegister onSaved={(n) => act(`已存入 ${n} 份板面圖檔`, async () => {})} />}
+              {q.trim().length === 1 && <p className="mute small">關鍵字請輸入至少 2 個字</p>}
+              {all !== null && total != null && shown.length > 0 && (
+                <p className="mute small" data-testid="rec-count">
+                  {qd || life ? `符合 ${total} 筆` : `共 ${total} 筆`}
+                  {total > shown.length ? `，已顯示最新 ${shown.length} 筆` : ""}
+                </p>
+              )}
               {all === null ? (
                 <p className="mute small">讀取中…</p>
               ) : shown.length === 0 ? (
@@ -166,7 +236,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                           {r.kind === "spi" && db.isAdmin && r.lifecycle === "pending_review" && (
                             <>
                               <button type="button" className="btn" disabled={busy} onClick={() => setDialog({ mode: "new-batch", rec: r })}>新一批</button>
-                              <button type="button" className="btn" disabled={busy} onClick={() => (correctionChoices(all || [], r).length ? setDialog({ mode: "correct", rec: r }) : setErr("沒有可修正的有效紀錄"))}>修正既有</button>
+                              <button type="button" className="btn" disabled={busy} onClick={() => openCorrect(r)}>修正既有</button>
                             </>
                           )}
                         </div>
@@ -174,6 +244,11 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                     );
                   })}
                 </ul>
+              )}
+              {next && all !== null && (
+                <button type="button" className="btn" onClick={loadMore} disabled={more} data-testid="rec-more">
+                  {more ? "載入中…" : "載入更多"}
+                </button>
               )}
               {sel.size > 0 && !delWarn && (
                 <div className="charts modal-foot">
@@ -251,7 +326,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
             <RecDialog
               mode={dialog.mode}
               rec={dialog.rec}
-              choices={dialog.mode === "correct" ? correctionChoices(all || [], dialog.rec) : []}
+              choices={dialog.choices || []}
               onCancel={() => setDialog(null)}
               onDone={(label, fn) => {
                 setDialog(null);
