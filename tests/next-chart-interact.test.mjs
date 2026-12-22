@@ -160,3 +160,22 @@ test("項目 3：板面位置圖可放大、平移、捏合；拖曳後不誤點
   btn(bar, "全板").click();
   await until(() => map.getAttribute("data-zoom") === "1.00" && vb()[0] === 0, "全板還原");
 });
+
+test("項目 4：點 1 總覽柏拉圖的一個失效模式，開到板面位置圖只標出這種模式的位置", async () => {
+  btn(d, "1 總覽").click();
+  const row = await until(() => d.querySelector(".pareto .prow"), "柏拉圖列可點");
+  const code = row.getAttribute("data-code"), label = row.querySelector(".plabel").textContent;
+  row.click();
+  const sel = await until(() => d.querySelector("[data-testid=bmap-mode]"), "位置圖的失效模式選單");
+  assert.equal(sel.value, code, "帶入點選的模式");
+  const map = d.querySelector("[data-testid=bmap]");
+  const spots = [...map.querySelectorAll(".spot")], lit = spots.filter((s) => !s.classList.contains("dim"));
+  assert.ok(lit.length > 0 && lit.length < spots.length, `標出 ${lit.length} / ${spots.length} 個位置`);
+  assert.ok(lit.every((s) => s.getAttribute("data-tip").includes(label)), "標出的位置提示都寫著這個模式");
+  assert.match(d.querySelector("[data-testid=bmap-mode-note]").textContent, new RegExp(`${label}.*${lit.length} 個位置`));
+  // 選單上的處數＝標出的位置數
+  assert.match(sel.selectedOptions[0].textContent, new RegExp(`（${lit.length} 個位置）`));
+  btn(d.querySelector("[data-testid=bmap-mode-note]"), "顯示全部位置").click();
+  await until(() => !d.querySelector("[data-testid=bmap] .spot.dim"), "取消篩選");
+  assert.equal(d.querySelector("[data-testid=bmap-mode]").value, "");
+});

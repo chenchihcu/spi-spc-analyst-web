@@ -82,6 +82,8 @@ export function App() {
   const [pad, setPad] = useState<string | null>(null);
   const [board, setBoard] = useState<string | null>(null);
   const [spot, setSpot] = useState<string | null>(null);
+  // 板面位置圖只看某個失效模式（從 1 總覽的柏拉圖點進來，或在位置圖上選）
+  const [mode, setMode] = useState<string | null>(null);
 
   const run = runs.find((r) => r.id === runId) ?? null;
   const cur = (run && meta[run.id]) || NO_META;
@@ -146,6 +148,7 @@ export function App() {
     setPad(null);
     setBoard(null);
     setSpot(null);
+    setMode(null);
     setStarted(false);
     setLayer("load");
     setLoadError("");
@@ -235,6 +238,7 @@ export function App() {
     setScope({ group: "ALL", comp: null, from: 1, to: 0 });
     setBoard(null);
     setSpot(null);
+    setMode(null);
     if (!readyRun(r)) {
       setStarted(false);
       setLayer("load");
@@ -444,6 +448,10 @@ export function App() {
                   }}
                   onMetric={pickMetric}
                   onRelate={() => go("l4")}
+                  onMode={(code) => {
+                    setMode(code);
+                    go("l3");
+                  }}
                 />
               )}
               {layer === "l2" && item && (
@@ -470,7 +478,7 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
+                <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
               {layer === "report" && (
@@ -1148,7 +1156,7 @@ function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void;
   );
 }
 
-function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) => void; onMetric: (m: string) => void; onRelate: () => void }) {
+function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) => void; onMetric: (m: string) => void; onRelate: () => void; onMode: (code: string) => void }) {
   const { result, overview } = props.view;
   const verdict = result.verdict;
   return (
@@ -1175,7 +1183,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) 
       {/* 依使用者要求上下排列，不併排：熱圖欄位多，全寬較好讀 */}
       <div className="vstack" data-testid="l1-heat-pareto">
         <Heatmap overview={overview} onGroup={props.onGroup} />
-        <Pareto overview={overview} />
+        <Pareto overview={overview} onMode={props.onMode} />
       </div>
 
       <div className="card">
@@ -1198,7 +1206,7 @@ function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) 
           ))}
         </ul>
       </div>
-      <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 單項分析」。</p>
+      <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 單項分析」；點柏拉圖的一列，會開到「3 板與焊墊細節」的板面位置圖，只標出這種失效模式的位置。</p>
     </section>
   );
 }
@@ -1331,7 +1339,7 @@ function Heatmap(props: { overview: Overview; onGroup: (g: string, metric: strin
   );
 }
 
-function Pareto(props: { overview: Overview }) {
+function Pareto(props: { overview: Overview; onMode: (code: string) => void }) {
   const bars = props.overview.pareto;
   const max = Math.max(1, ...bars.map((b) => b.count));
   return (
@@ -1344,9 +1352,11 @@ function Pareto(props: { overview: Overview }) {
       <ul className="pareto">
         {bars.map((b) => (
           <li key={b.code}>
-            <span className="plabel">{b.label}</span>
-            <span className="bar" style={{ width: `${(b.count / max) * 100}%` }} />
-            <span className="pval">{b.count} 處</span>
+            <button type="button" className="prow" data-code={b.code} onClick={() => props.onMode(b.code)} aria-label={`${b.label} ${b.count} 處，在板面位置圖上看位置`}>
+              <span className="plabel">{b.label}</span>
+              <span className="bar" style={{ width: `${(b.count / max) * 100}%` }} />
+              <span className="pval">{b.count} 處</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -2827,6 +2837,8 @@ function DetailPage(props: {
   setMetric: (m: string) => void;
   setBoard: (b: string | null) => void;
   setSpot: (k: string | null) => void;
+  mode: string | null;
+  setMode: (m: string | null) => void;
   issx: IssueExt | null;
   diagSel: DiagSel;
   setDiagSel: (d: DiagSel) => void;
@@ -2867,7 +2879,7 @@ function DetailPage(props: {
       </div>
 
       <div className="two wide-first">
-        <BoardMap detail={d} onSpot={props.setSpot} />
+        <BoardMap detail={d} onSpot={props.setSpot} mode={props.mode} setMode={props.setMode} />
         <PadCard detail={d} />
       </div>
 
@@ -2998,7 +3010,7 @@ function useMapView(W: number, H: number, key: string) {
   };
 }
 
-function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
+function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
   const { detail: d } = props;
   const { points, box, level } = d.map;
   const title = d.board ? `板面位置圖：${d.label}（${d.board}）` : `板面位置圖：${d.label}（各板平均）`;
@@ -3025,6 +3037,9 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
   const fill = (p: MapPoint) => (p.t < 0 ? `color-mix(in srgb, var(--lo) ${Math.round(-p.t * 100)}%, var(--panel))` : `color-mix(in srgb, var(--hi) ${Math.round(p.t * 100)}%, var(--panel))`);
   const sel = d.pad ? d.pad.key : null;
   const nBad = points.filter((p) => p.bad).length;
+  // 失效模式篩選（標準 I7）：其他位置淡化，留著看相對位置
+  const modes = d.map.modes, modeLabel = new Map(modes.map((m) => [m.code, m.label]));
+  const mode = props.mode ?? null, nMode = mode ? points.filter((p) => p.codes.includes(mode)).length : 0;
   return (
     <div className="card">
       <div className="card-head">
@@ -3032,7 +3047,31 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
         <span className="mute small">
           {points.length} 個{level === "comp" ? "元件（元件中心座標）" : "焊墊"}，{nBad} 個有不良
         </span>
+        {props.setMode && (modes.length > 0 || mode) && (
+          <span className="charts">
+            <label>
+              失效模式
+              <select value={mode ?? ""} onChange={(e) => props.setMode && props.setMode(e.target.value || null)} data-testid="bmap-mode">
+                <option value="">全部位置</option>
+                {mode && !modeLabel.has(mode) && <option value={mode}>{mode}（0 個位置）</option>}
+                {modes.map((m) => (
+                  <option key={m.code} value={m.code}>
+                    {m.label}（{m.count} 個位置）
+                  </option>
+                ))}
+              </select>
+            </label>
+          </span>
+        )}
       </div>
+      {mode && (
+        <p className="zoombar small" data-testid="bmap-mode-note">
+          <span>{nMode ? `只標出有「${modeLabel.get(mode) ?? mode}」的 ${nMode} 個位置，其他位置淡化` : `這個範圍沒有「${modeLabel.get(mode) ?? mode}」的位置`}</span>
+          <button type="button" className="link" onClick={() => props.setMode && props.setMode(null)}>
+            顯示全部位置
+          </button>
+        </p>
+      )}
       <div className="zoombar small" role="group" aria-label="板面位置圖縮放">
         <button type="button" className="btn sm" onClick={mv.zoomIn} disabled={mv.view.s >= 12} aria-label="放大">＋</button>
         <button type="button" className="btn sm" onClick={mv.zoomOut} disabled={mv.view.s <= 1} aria-label="縮小">－</button>
@@ -3043,8 +3082,8 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
-          const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "");
-          const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}`;
+          const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
+          const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
           return p.round ? (
             <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
           ) : (
