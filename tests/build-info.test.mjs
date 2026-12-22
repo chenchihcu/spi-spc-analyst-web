@@ -9,7 +9,7 @@ import { build, formatBuilt } from '../tools/build-cloudflare.mjs';
 import { APP_VERSION, APP_BUILT } from '../lib/version.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const builtOf = (html) => (html.match(/id="appBuilt">([^<]+)</) || [])[1];
+const builtOf = (html) => (html.match(/id="appBuilt">([^<]*)</) || [])[1];
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'spi-build-'));
 
 test('更新時間以台北時間（UTC+8）格式化，跨日與 0 時正確', () => {
@@ -20,7 +20,7 @@ test('更新時間以台北時間（UTC+8）格式化，跨日與 0 時正確', 
 test('原始碼只保留預設時間，不在提交時寫入實際時間', () => {
   const html = fs.readFileSync(path.join(ROOT, 'spi-spc.html'), 'utf8');
   assert.equal(builtOf(html), APP_BUILT, '主頁與 lib/version.mjs 的預設值一致');
-  assert.equal(APP_BUILT, '0000-00-00 00:00:00', '實際時間由 build 注入');
+  assert.equal(APP_BUILT, '', '未注入時不顯示佔位時間，實際時間由 build 注入');
 });
 
 test('build 產物的主頁與 build-info 都寫入本次 build 時間', async () => {

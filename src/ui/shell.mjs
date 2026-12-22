@@ -126,14 +126,14 @@ function zoneCounts(){return zonePadCounts(S)}
 function zonesChanged(){persist();syncControls();recompute()}
 function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base}=zoneCounts();
   $("#zoneTbl").innerHTML=`<thead><tr><th>框選</th><th>名稱</th><th>範圍方式</th><th>位置</th><th>厚度 µm</th><th class="num">焊墊數</th><th></th></tr></thead><tbody>`+S.step.zones.map((z,i)=>`<tr>
-    <td><label class="row"><input type="radio" name="selZone" data-i="${i}" ${S.selZone===z.id?"checked":""} aria-label="選取 ${z.name} 以框選位置"><i class="sq" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${ZCOL[i%ZCOL.length]}"></i></label></td>
-    <td><input type="text" id="zn-${z.id}" data-i="${i}" data-f="name" value="${z.name.replace(/"/g,"&quot;")}" style="width:120px"></td>
+    <td><label class="row"><input type="radio" name="selZone" data-i="${i}" ${S.selZone===z.id?"checked":""} aria-label="選取 ${esc(z.name)} 以框選位置"><i class="sq" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${ZCOL[i%ZCOL.length]}"></i></label></td>
+    <td><input type="text" id="zn-${z.id}" data-i="${i}" data-f="name" value="${esc(z.name)}" style="width:120px"></td>
     <td><select id="zm-${z.id}" data-i="${i}" data-f="mode"><option value="group" ${z.mode==="group"?"selected":""}>元件群組</option><option value="rect" ${z.mode==="rect"?"selected":""}>座標區域</option></select></td>
     <td style="white-space:nowrap">${z.mode==="group"?`<select id="zg-${z.id}" data-i="${i}" data-f="group">${!groups.includes(z.group)?`<option value="${esc(z.group)}" selected>（資料中沒有：${esc(z.group)}）</option>`:""}${groups.map(g=>`<option value="${esc(g)}" ${g===z.group?"selected":""}>${esc(g)}</option>`).join("")}</select>${!groups.includes(z.group)?'<div class="note" style="color:var(--ng)">⚠️ 目前資料無此群組</div>':""}`
       :["x0","y0","x1","y1"].map(k=>`<input type="number" step="0.1" id="z${k}-${z.id}" data-i="${i}" data-f="${k}" value="${f(z[k],1)}" style="width:68px" aria-label="${k.toUpperCase()}">`).join(" ")}</td>
     <td><input type="number" id="zt-${z.id}" data-i="${i}" data-f="t" value="${z.t}" min="30" max="300" step="1" list="stencilList"></td>
     <td class="num mono">${c[z.id]||0}${c[z.id]===0?' <span class="note" style="color:var(--ng)" title="階梯區域未涵蓋任何焊墊">⚠️ 0</span>':""}</td>
-    <td><button data-del="${i}" aria-label="刪除 ${z.name}">刪除</button></td></tr>`).join("")
+    <td><button data-del="${i}" aria-label="刪除 ${esc(z.name)}">刪除</button></td></tr>`).join("")
     +`<tr><td></td><td class="note" colspan="3">其餘焊墊（基礎厚度）</td><td class="mono">${S.stencil}</td><td class="num mono">${base}</td><td></td></tr></tbody>`;
   $("#zoneSum").textContent=S.step.on?"":"目前關閉，設定會保留，勾選後才套用到判定";
   $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const z=S.step.zones[+el.dataset.i],k=el.dataset.f;
@@ -154,7 +154,7 @@ function drawZoneMap(){const cv=$("#zoneMap");if(!cv||!cv.offsetParent||!S.rows.
     ctx.font="18px IBM Plex Mono";const lab=`${z.name} ${z.t}µm`,tw=ctx.measureText(lab).width;ctx.fillStyle=css("--surface");const ty=Math.min(b,d2);ctx.fillRect(Math.min(a,c2),ty-22,tw+10,22);ctx.fillStyle=col;ctx.fillText(lab,Math.min(a,c2)+5,ty-6)});
   if(zDrag){const[a,b]=X.toPx(zDrag.x0,zDrag.y0),[c2,d2]=X.toPx(zDrag.x1,zDrag.y1);ctx.strokeStyle=css("--accent");ctx.lineWidth=2;ctx.setLineDash([4,3]);ctx.strokeRect(a,b,c2-a,d2-b);ctx.setLineDash([])}
   ctx.fillStyle=css("--muted");ctx.font="16px IBM Plex Mono";ctx.fillText(`X ${f(X.B.x0,0)}–${f(X.B.x1,0)} mm · Y ${f(X.B.y0,0)}–${f(X.B.y1,0)} mm · 全部焊墊位置`,X.pad,cv.height-6);
-  $("#zoneLeg").innerHTML=S.step.zones.map((z,i)=>`<span><i class="sq" style="background:${ZCOL[i%ZCOL.length]}"></i>${z.name}（${z.mode==="group"?"群組 "+z.group:"座標區域"}）${z.t} µm</span>`).join("")+`<span><i class="sq" style="background:${css("--muted")}"></i>基礎厚度 ${S.stencil} µm</span><span><i style="border-color:${css("--muted")}" class="dash"></i>虛線＝依群組自動範圍</span>`}
+  $("#zoneLeg").innerHTML=S.step.zones.map((z,i)=>`<span><i class="sq" style="background:${ZCOL[i%ZCOL.length]}"></i>${esc(z.name)}（${z.mode==="group"?"群組 "+esc(z.group):"座標區域"}）${z.t} µm</span>`).join("")+`<span><i class="sq" style="background:${css("--muted")}"></i>基礎厚度 ${S.stencil} µm</span><span><i style="border-color:${css("--muted")}" class="dash"></i>虛線＝依群組自動範圍</span>`}
 
 function setStep(on){S.step.on=on;if(on&&S.metric==="height")S.metric="hpct";zonesChanged()}
 

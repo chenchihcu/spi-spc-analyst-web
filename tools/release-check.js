@@ -18,12 +18,14 @@ const put = (k, status, messages) => (out[k] = { status, messages });
 
 // 1. 版本與封裝
 {
-  const m = [], ver = (html.match(/id="appVer">([^<]+)</) || [])[1], built = (html.match(/id="appBuilt">([^<]+)</) || [])[1];
+  const m = [], ver = (html.match(/id="appVer">([^<]+)</) || [])[1], built = (html.match(/id="appBuilt">([^<]*)</) || [])[1];
   let st = "pass";
   if (!ver) { st = "fail"; m.push("FACT: 主頁找不到版本號 #appVer"); }
   else if (!/^v\d+\.\d+\.\d+$/.test(ver)) { st = "fail"; m.push(`FACT: 版本號 ${ver} 不是語意化版本 vMAJOR.MINOR.PATCH`); }
   else m.push(`FACT: 主頁版本 ${ver}`);
-  if (!built || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(built)) { st = "fail"; m.push(`FACT: 更新時間「${built}」不是 YYYY-MM-DD HH:MM:SS`); }
+  // v10.79.0（#280）起原始碼的更新時間留空，build 時才注入；留空或合法時間都算通過，其他值仍擋下
+  if (built === "") m.push("FACT: 主頁更新時間留空（實際時間於 build 時注入）");
+  else if (!built || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(built)) { st = "fail"; m.push(`FACT: 更新時間「${built}」不是 YYYY-MM-DD HH:MM:SS`); }
   else m.push(`FACT: 主頁更新時間預設值 ${built}（實際時間於 build 時注入）`);
   const hard = (html.match(/版本：v\d+|系統版本：v\d+/g) || []);
   if (hard.length) { st = st === "fail" ? st : "warn"; m.push(`FACT: 報告中仍有 ${hard.length} 處寫死的版本字串，應改讀主頁版本`); }

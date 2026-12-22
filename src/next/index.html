@@ -281,11 +281,12 @@ html:has(.modal-bg){overflow:hidden}
    觸控裝置與窄螢幕的輸入框、選單 16px，避免 iOS Safari 點選時自動放大。 */
 svg text,svg tspan{font-family:var(--f-body)}
 @media(pointer:coarse),(max-width:767px){body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){font-size:var(--fs-input)}}
+.ver .built:has(> #appBuilt:empty){display:none}
 </style>
 </head>
 <body>
 <div id="root"></div>
-<p class="ver">版本 <b id="appVer">@APP_VERSION@</b> · 更新 <b id="appBuilt">0000-00-00 00:00:00</b></p>
+<p class="ver">版本 <b id="appVer">@APP_VERSION@</b><span class="built"> · 更新 <b id="appBuilt"></b></span></p>
 <script>/*@APP_SCRIPT@*/</script>
 </body>
 </html>
