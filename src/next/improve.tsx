@@ -436,6 +436,7 @@ function GrrCard(props: { run: Run; grr: GrrData | null; setGrr: (g: GrrData | n
         </div>
       </div>
       {err && <p className="err">{err}</p>}
+      {props.grr && props.grr.skipped ? <p className="err" data-testid="grr-skipped">有 {props.grr.skipped} 個量測值不是數字，已略過，請檢查檔案。</p> : null}
       {!R ? <p className="mute small" data-testid="grr-none">尚未載入重複量測資料。</p> : R.err ? <p className="err" data-testid="grr-err">{R.err}</p> : <GrrResult R={R} />}
     </div>
   );
