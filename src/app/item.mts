@@ -110,7 +110,8 @@ function capView(cap: Capability | null): CapView | null {
   };
 }
 
-function distView(A: Analysis): DistView {
+/** 直方圖分箱：distView 與 binMembers 共用同一套切法，點選區間列出的筆數才會和長條高度一致 */
+function binning(A: Analysis) {
   const vals: number[] = [];
   for (const r of A.rows) {
     const v = r[A.m];
@@ -121,10 +122,27 @@ function distView(A: Analysis): DistView {
   for (const v of vals) { if (v < lo) lo = v; if (v > hi) hi = v; }
   const k = n ? Math.min(30, Math.max(8, Math.ceil(Math.log2(n)) + 1)) : 0;
   const w = n && hi > lo ? (hi - lo) / k : 1;
+  return { vals, n, lo, hi, k, w, binOf: (v: number) => Math.min(k - 1, Math.floor((v - lo) / w)) };
+}
+
+export interface BinMember { board: string; pad: string; group: string; v: number }
+/** 直方圖第 i 個長條裡的量測列（依數值由小到大，最多 limit 筆）與總筆數 */
+export function binMembers(A: Analysis, i: number, limit = 50): { total: number; lo: number; hi: number; rows: BinMember[] } {
+  const bn = binning(A);
+  const rows: BinMember[] = [];
+  for (const r of A.rows) {
+    const v = r[A.m];
+    if (typeof v === "number" && Number.isFinite(v) && bn.binOf(v) === i) rows.push({ board: String(r.board), pad: String(r.pad), group: String(r.group ?? ""), v });
+  }
+  rows.sort((a, b) => a.v - b.v || a.board.localeCompare(b.board) || a.pad.localeCompare(b.pad));
+  return { total: rows.length, lo: bn.lo + i * bn.w, hi: bn.lo + (i + 1) * bn.w, rows: rows.slice(0, limit) };
+}
+
+function distView(A: Analysis): DistView {
+  const { vals, n, lo, hi, k, w, binOf } = binning(A);
   const bins = Array.from({ length: k }, (_, i) => ({ lo: lo + i * w, hi: lo + (i + 1) * w, count: 0 }));
   for (const v of vals) {
-    const i = Math.min(k - 1, Math.floor((v - lo) / w));
-    const b = bins[i];
+    const b = bins[binOf(v)];
     if (b) b.count++;
   }
   const mu = A.gMean, s = A.overallSd;
