@@ -170,6 +170,17 @@ async function readAllProvidersQuota(db, env, user, now = new Date()) {
   return out;
 }
 
+// 伺服器金鑰的成本由站方承擔：一般使用者自訂上限再高，實際執行仍夾在 DEFAULT_LIMITS 硬上限內；
+// 管理者（admin_roles）不受硬上限限制。自備金鑰走使用者自己的額度，保留自訂範圍。
+export const SERVER_KEY_LIMITS = { ...DEFAULT_LIMITS };
+
+async function isAdminUser(db, user) {
+  if (!db || typeof db.prepare !== 'function' || !user) return false;
+  try {
+    return Boolean(await db.prepare(`SELECT 1 AS ok FROM admin_roles WHERE user = ? LIMIT 1`).bind(user).first());
+  } catch { return false; }
+}
+
 async function saveUserLimits(db, user, limits, provider = 'openai') {
   const p = normProvider(provider);
   const cleanLim = sanitizeLimits(limits);
@@ -182,17 +193,44 @@ async function saveUserLimits(db, user, limits, provider = 'openai') {
   return cleanLim;
 }
 
-async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), provCfg = PROVIDERS.openai, modelId = provCfg.defaultModel) {
+const STATS_UPSERT = `INSERT INTO stats(key, value, updated) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + excluded.value, updated = excluded.updated`;
+
+/**
+ * 呼叫上游前先預留一次請求（健檢 M3）：以單一 UPSERT 只在今日次數未達上限時 +1（RETURNING 有值才算預留成功），
+ * 同時送出的多個請求不會都通過「先查再記」的檢查。資料庫不可用時與讀取用量相同，不擋（fail-open）。
+ */
+async function reserveRequest(db, keys, dailyLimit, nowMs = Date.now()) {
+  if (!db || typeof db.prepare !== 'function') return true;
+  try {
+    const row = await db.prepare(
+      `INSERT INTO stats(key, value, updated) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + 1, updated = excluded.updated WHERE stats.value < ? RETURNING value`
+    ).bind(keys.kDayReq, nowMs, dailyLimit).first();
+    if (!row) return false;
+    await db.prepare(STATS_UPSERT).bind(keys.kMonReq, 1, nowMs).run();
+  } catch {}
+  return true;
+}
+
+/** 上游完全沒有回應（連線失敗、全部模型不可用）時退回預留的次數，不佔使用者的額度 */
+async function releaseRequest(db, keys, nowMs = Date.now()) {
+  if (!db || typeof db.prepare !== 'function') return;
+  try {
+    for (const k of [keys.kDayReq, keys.kMonReq]) {
+      await db.prepare(`UPDATE stats SET value = MAX(value - 1, 0), updated = ? WHERE key = ?`).bind(nowMs, k).run();
+    }
+  } catch {}
+}
+
+async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), provCfg = PROVIDERS.openai, modelId = provCfg.defaultModel, { countRequest = true } = {}) {
   if (!db || typeof db.prepare !== 'function') return;
   const inT = Math.max(0, Math.round(Number(inTokens) || 0));
   const outT = Math.max(0, Math.round(Number(outTokens) || 0));
   const rates = lookupModelPricing(provCfg.id, modelId, new Date(nowMs));
   const ucost = Math.round(inT * rates.inputPricePerM + outT * rates.outputPricePerM);
-  const upsert = `INSERT INTO stats(key, value, updated) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + excluded.value, updated = excluded.updated`;
+  const upsert = STATS_UPSERT;
   try {
     const stmts = [
-      db.prepare(upsert).bind(keys.kDayReq, 1, nowMs),
-      db.prepare(upsert).bind(keys.kMonReq, 1, nowMs),
+      ...(countRequest ? [db.prepare(upsert).bind(keys.kDayReq, 1, nowMs), db.prepare(upsert).bind(keys.kMonReq, 1, nowMs)] : []),
       db.prepare(upsert).bind(keys.kMonIn, inT, nowMs),
       db.prepare(upsert).bind(keys.kMonOut, outT, nowMs),
       db.prepare(upsert).bind(keys.kMonCost, ucost, nowMs),
@@ -262,6 +300,17 @@ function validateEndpointUrl(rawUrl, fallbackUrl) {
     return { error: '自訂 API 端點不可指向本機或內部網路位址' };
   }
   return { url: parsed.toString() };
+}
+
+// 伺服器金鑰只准送往該服務商的預設網域：自訂端點必須搭配使用者自己的金鑰，
+// 否則任何登入者都能把伺服器金鑰送到自己架的網址（健檢 H1）。
+function resolveTargetEndpoint(req, keyInfo, provCfg) {
+  const ep = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  if (ep.error) return ep;
+  if (keyInfo.source === 'server' && new URL(ep.url).origin !== new URL(provCfg.chatUrl).origin) {
+    return { error: `使用伺服器的 ${provCfg.label} 金鑰時不能改用自訂 API 端點；要用自訂端點，請在「API 金鑰與使用量設定」填入您自己的 API Key` };
+  }
+  return ep;
 }
 
 function resolveModelAndEffort(req, env, provCfg) {
@@ -805,7 +854,7 @@ async function handleProbeModels(req, env, providerId) {
   const keyInfo = resolveApiKey(req, env, providerId);
   if (keyInfo.error) return json({ ok: false, provider: providerId, error: keyInfo.error }, 400);
   if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再驗證模型` }, 400);
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const models = parseFallbackModels(req.headers.get('x-ai-probe-models'), '').slice(0, PROBE_LIMITS.maxModels);
   if (!models.length) return json({ ok: false, provider: providerId, error: '沒有要驗證的模型' }, 400);
@@ -831,7 +880,7 @@ async function handleListModels(req, env, providerId) {
   if (!keyInfo.apiKey) {
     return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再檢查可用模型` }, 400);
   }
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const modelsUrl = modelsUrlFromChatUrl(epCheck.url);
   if (!modelsUrl) return json({ ok: true, provider: providerId, models: null, reason: 'custom_endpoint' });
@@ -948,7 +997,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   const reasoningEffort = effortSent ? modelEffort.reasoningEffort : 'none';
   const reqProfile = provCfg.request;
 
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ error: epCheck.error }, 400);
   const targetUrl = epCheck.url;
 
@@ -959,15 +1008,27 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
   const { limits: dbLimits, usage, keys } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
   const hdrLimits = parseHeaderLimits(req);
-  const activeLimits = hdrLimits ? {
+  let activeLimits = hdrLimits ? {
     dailyReqLimit: Math.min(dbLimits.dailyReqLimit, hdrLimits.dailyReqLimit),
     monthlyTokenLimit: Math.min(dbLimits.monthlyTokenLimit, hdrLimits.monthlyTokenLimit),
     monthlyUsdLimit: Math.min(dbLimits.monthlyUsdLimit, hdrLimits.monthlyUsdLimit),
   } : dbLimits;
+  // 成本閘門：用伺服器金鑰且非管理者時，自助調高的上限不生效，一律夾回硬上限
+  const serverKeyCapped = keyInfo.source === 'server' && !(await isAdminUser(env?.DB, user));
+  if (serverKeyCapped) {
+    activeLimits = {
+      dailyReqLimit: Math.min(activeLimits.dailyReqLimit, SERVER_KEY_LIMITS.dailyReqLimit),
+      monthlyTokenLimit: Math.min(activeLimits.monthlyTokenLimit, SERVER_KEY_LIMITS.monthlyTokenLimit),
+      monthlyUsdLimit: Math.min(activeLimits.monthlyUsdLimit, SERVER_KEY_LIMITS.monthlyUsdLimit),
+    };
+  }
+  const raiseHint = serverKeyCapped
+    ? '伺服器金鑰上限由管理者控管，請改用自備金鑰或聯絡管理者。'
+    : '請切換其他服務商金鑰，或在設定介面調高每日上限。';
 
   if (usage.dailyRequests >= activeLimits.dailyReqLimit) {
     return json({
-      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。請切換其他服務商金鑰，或在設定介面調高每日上限。`,
+      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
       provider: providerId,
       usage,
@@ -993,6 +1054,16 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
     }, 429);
   }
 
+  if (!(await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit))) {
+    return json({
+      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${activeLimits.dailyReqLimit} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
+      code: 'daily_limit_exceeded',
+      provider: providerId,
+      usage: { ...usage, dailyRequests: Math.max(usage.dailyRequests, activeLimits.dailyReqLimit) },
+      limits: activeLimits,
+    }, 429);
+  }
+
   const userMessages = buildMessages(payload);
   const estInputTokens = Math.max(100, Math.ceil((SYSTEM_PROMPT.length + JSON.stringify(userMessages).length) / 3.5));
 
@@ -1012,6 +1083,8 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
       let usageReported = null;
       let finishReason = null;
       let effortNote = '';
+      // 上游有回應後一律記帳（含使用者中途取消）：以前讀完才記，取消串流時 AbortError 被略過、不記帳（健檢 M3）
+      let gotUpstream = false;
       try {
         const upstreamHeaders = {
           'Content-Type': 'application/json',
@@ -1042,11 +1115,12 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
             effortNote = `（${provCfg.label} 以推理強度 ${fromEffort} 超過 100 秒未回應，已自動改用推理強度 ${toEffort} 重試）\n\n`;
           },
         );
-        if (upstream.aborted) return;
+        if (upstream.aborted) { gotUpstream = true; return; }
         if (!upstream.res) {
           controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${upstream.error}］`));
           return;
         }
+        gotUpstream = true;
         const res = upstream.res;
         usedModel = upstream.model;
         if (upstream.tried.length) {
@@ -1106,15 +1180,19 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
           controller.enqueue(enc.encode('\n\n（回覆已達長度上限，內容可能不完整）'));
         }
 
-        const inTok = usageReported?.prompt_tokens ?? usageReported?.input_tokens ?? estInputTokens;
-        const outTok = usageReported?.completion_tokens ?? usageReported?.output_tokens ?? Math.max(50, Math.ceil(outChars / 2));
-        await recordUsage(env?.DB, keys, inTok, outTok, Date.now(), provCfg, usedModel);
       } catch (e) {
         if (e?.name !== 'AbortError') {
-          controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${e?.status ? e.status + ' ' : ''}${e?.message || e}］`));
+          try { controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${e?.status ? e.status + ' ' : ''}${e?.message || e}］`)); } catch {}
         }
       } finally {
-        controller.close();
+        if (gotUpstream) {
+          const inTok = usageReported?.prompt_tokens ?? usageReported?.input_tokens ?? estInputTokens;
+          const outTok = usageReported?.completion_tokens ?? usageReported?.output_tokens ?? Math.max(50, Math.ceil((outChars + reasoningChars) / 2));
+          await recordUsage(env?.DB, keys, inTok, outTok, Date.now(), provCfg, usedModel, { countRequest: false });
+        } else {
+          await releaseRequest(env?.DB, keys); // 上游沒有回應（連線失敗、全部模型不可用）：退回預留的次數
+        }
+        try { controller.close(); } catch {}
       }
     },
     cancel() {

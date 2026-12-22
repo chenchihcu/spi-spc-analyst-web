@@ -10,7 +10,12 @@ import { aiProvidersMetaPlugin } from "./build-spa.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-export async function renderNextHtml({ minify = true } = {}) {
+export async function renderNextHtml(opts = {}) {
+  return (await renderNextBundle(opts)).html;
+}
+
+/** 新版面首頁與打包進去的模組清單（發布檢查用 modules 掃本專案自己的原始碼，不掃第三方套件） */
+export async function renderNextBundle({ minify = true } = {}) {
   const out = await build({
     root,
     configFile: false,
@@ -35,7 +40,8 @@ export async function renderNextHtml({ minify = true } = {}) {
   // 版本號取自 lib/version.mjs（與舊版主畫面同一個來源）；更新時間由 tools/build-cloudflare.mjs 部署時注入
   const { APP_VERSION } = await import("../lib/version.mjs");
   if (tpl.split("@APP_VERSION@").length !== 2) throw new Error("src/next/index.html 的 @APP_VERSION@ 標記應恰好 1 個");
-  return tpl.replace("@APP_VERSION@", APP_VERSION).replace(marker, () => "\n" + code.trim() + "\n");
+  const html = tpl.replace("@APP_VERSION@", APP_VERSION).replace(marker, () => "\n" + code.trim() + "\n");
+  return { html, modules: Object.keys(chunk.modules || {}) };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
