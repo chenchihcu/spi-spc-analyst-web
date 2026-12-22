@@ -1,5 +1,5 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 關聯分析」五頁。
-   畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
+/* 展示層：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入資料」到「比較與報告」六頁。
+   畫面只讀資料接口（engine）算好的結果，不自己算統計。 */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
@@ -11,11 +11,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
+import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
@@ -63,7 +63,13 @@ const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", 
 
 /** 部署在正式站（有登入後端）時才顯示舊版入口與登出；claude.ai 預覽頁與本機檔案不顯示 */
 // 離線版（window.SPI_OFFLINE）即使放在網站上開啟也不連雲端
-const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && (window as unknown as { SPI_OFFLINE?: boolean }).SPI_OFFLINE);
+declare global {
+  interface Window {
+    /** 離線版單檔：不連雲端 */
+    SPI_OFFLINE?: boolean;
+  }
+}
+const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && window.SPI_OFFLINE);
 
 const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const fmtInt = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
@@ -193,8 +199,8 @@ export function App() {
   const localSrc = useRef(new Map<number, { name: string; bytes: Uint8Array; opt: FileOpt }>());
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
-  const [settingsTick, setSettingsTick] = useState(0);
-  void settingsTick;
+  // 目前的 AI 服務商與模型：設定存檔後更新這個狀態，AI 面板跟著重繪（取代以前只為了強制重繪的計數器）
+  const [aiSel, setAiSel] = useState(() => aiSetup());
 
   useEffect(() => {
     if (typeof location === "undefined" || typeof fetch !== "function") return;
@@ -494,7 +500,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -532,7 +538,7 @@ export function App() {
             if (run) setRuns((old) => old.map((r) => (r.id === run.id ? { ...r, cfg: { ...r.cfg, wipe: w } } : r)));
           }}
           onClose={() => setShowSettings(false)}
-          onSaved={() => setSettingsTick((n) => n + 1)}
+          onSaved={() => setAiSel(aiSetup())}
         />
       )}
     </div>
@@ -1383,7 +1389,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; onOpenSettings?: () => void }
+interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; aiSel: AiSel; onOpenSettings?: () => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -1426,7 +1432,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
       ) : tab === "ai" ? (
-        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} onOpenSettings={props.out.onOpenSettings} />
+        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
         <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (

@@ -1,7 +1,7 @@
 /* 展示層：「比較與報告」頁的「AI 診斷」。送出內容、請求、串流與去識別化都沿用現行版 ui/ai.mjs；服務商、模型與金鑰的設定存在瀏覽器，與舊版畫面共用。 */
 import { useEffect, useRef, useState } from "react";
-import { aiPreview, aiPromptOf, aiServerInfo, aiSetup, mdLite, runAi } from "./engine.mjs";
-import type { Run, Scope } from "./engine.mjs";
+import { aiPreview, aiPromptOf, aiServerInfo, mdLite, runAi } from "./engine.mjs";
+import type { AiSel, Run, Scope } from "./engine.mjs";
 
 type Sample = (prompt: string, o: { modelTier: string; signal: AbortSignal; onText: (x: { text: string }) => void }) => Promise<{ text: string; truncated?: boolean }>;
 type ClaudeUse = { use?: (n: string) => Promise<unknown> };
@@ -9,7 +9,7 @@ type ClaudeUse = { use?: (n: string) => Promise<unknown> };
 const errText = (e: unknown) => (e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e));
 const codeOf = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
 
-export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: boolean; text: string; setText: (t: string) => void; onSite: boolean; onOpenSettings?: () => void }) {
+export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: boolean; text: string; setText: (t: string) => void; onSite: boolean; setup: AiSel; onOpenSettings?: () => void }) {
   const [state, setState] = useState("");
   const [live, setLive] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export function AiPanel(props: { run: Run; scope: Scope; metric: string; ready: 
   const [srvErr, setSrvErr] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const setup = aiSetup();
+  const setup = props.setup;
 
   // 讀網站的 AI 服務狀態（是否有伺服器金鑰等），與舊版畫面開啟 AI 頁時相同
   useEffect(() => {

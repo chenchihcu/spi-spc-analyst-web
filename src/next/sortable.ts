@@ -35,7 +35,7 @@ function headerCells(table: HTMLTableElement): HTMLTableCellElement[] {
 }
 
 /** 依目前狀態排序表格的第一個 tbody；回傳是否有動到 DOM */
-export function applySort(table: HTMLTableElement): boolean {
+function applySort(table: HTMLTableElement): boolean {
   const st = STATE.get(table);
   const body = table.tBodies[0];
   if (!st || !body) return false;
@@ -68,7 +68,7 @@ function sortable(table: HTMLTableElement | null): table is HTMLTableElement {
 }
 
 /** 點表頭：第一次由小到大，再點一次由大到小 */
-export function sortBy(table: HTMLTableElement, col: number) {
+function sortBy(table: HTMLTableElement, col: number) {
   const old = STATE.get(table);
   const dir: Dir = old && old.col === col && old.dir === "asc" ? "desc" : "asc";
   const st: SortState = old ? { ...old, col, dir } : { col, dir, obs: null, busy: false };
