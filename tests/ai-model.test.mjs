@@ -161,9 +161,10 @@ test('Antigravity 平台切換：正確轉發對應端點、預設模型與專�
 });
 
 test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 SSRF 防護', async () => {
-  // 合法自訂 HTTPS Endpoint + low 推理強度
+  // 合法自訂 HTTPS Endpoint + low 推理強度（自訂端點必須搭配使用者自己的金鑰）
   const rCustom = await postWithCapture(ENV, {
     headers: {
+      'X-OpenAI-Key': 'user-custom-key',
       'X-AI-Model': 'o4-mini',
       'X-AI-Reasoning-Effort': 'low',
       'X-AI-Endpoint': 'https://gateway.example.com/v1/chat/completions',
@@ -173,6 +174,7 @@ test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 
   assert.equal(rCustom.calls[0].url, 'https://gateway.example.com/v1/chat/completions');
   assert.equal(rCustom.calls[0].body.model, 'o4-mini');
   assert.equal(rCustom.calls[0].body.reasoning_effort, 'low');
+  assert.equal(rCustom.calls[0].headers.Authorization, 'Bearer user-custom-key');
 
   // 非法推理強度應回傳 400
   const rBadEffort = await postWithCapture(ENV, { headers: { 'X-AI-Reasoning-Effort': 'extreme' } });
@@ -906,4 +908,43 @@ test('NVIDIA 選定模型只推理不出正文：備援中先產出正文的模�
     process.off('unhandledRejection', onUnhandled);
   }
   assert.deepEqual(unhandled, [], '落敗請求不可留下未處理的 rejection');
+});
+
+test('健檢 H1：沒帶使用者金鑰時，伺服器金鑰不會送到自訂端點（分析、模型清單、模型驗證三條路徑都擋）', async () => {
+  const evil = 'https://attacker.example/v1/chat/completions';
+  const seen = [];
+  await withFetch(async (url, init) => {
+    seen.push({ url: String(url), auth: init?.headers?.Authorization || '' });
+    return new Response('{}', { status: 200 });
+  }, async () => {
+    // 分析
+    const rPost = await handleAnalyze(new Request('https://spi.example/api/analyze', {
+      method: 'POST', headers: { 'X-AI-Endpoint': evil }, body: BODY,
+    }), ENV, USER);
+    assert.equal(rPost.status, 400);
+    assert.match((await rPost.json()).error, /伺服器.*金鑰.*自訂 API 端點/);
+    // 模型清單
+    const rList = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
+      headers: { 'X-AI-Endpoint': evil },
+    }), ENV, USER);
+    assert.equal(rList.status, 400);
+    // 模型驗證
+    const rProbe = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=openai', {
+      headers: { 'X-AI-Endpoint': evil, 'X-AI-Probe-Models': 'gpt-5' },
+    }), ENV, USER);
+    assert.equal(rProbe.status, 400);
+  });
+  assert.deepEqual(seen, [], '伺服器金鑰沒有被送出任何請求');
+
+  // 伺服器金鑰仍可用在服務商自己的網域（同 origin 不同路徑也放行）
+  const rSame = await postWithCapture(ENV, { headers: { 'X-AI-Endpoint': OPENAI_CHAT_URL } });
+  assert.equal(rSame.res.status, 200);
+  assert.equal(rSame.calls[0].url, OPENAI_CHAT_URL);
+  assert.equal(rSame.calls[0].headers.Authorization, 'Bearer key');
+
+  // 使用者自己的金鑰仍可送往自訂端點
+  const rUser = await postWithCapture(ENV, { headers: { 'X-OpenAI-Key': 'mine-123', 'X-AI-Endpoint': evil } });
+  assert.equal(rUser.res.status, 200);
+  assert.equal(rUser.calls[0].url, evil);
+  assert.equal(rUser.calls[0].headers.Authorization, 'Bearer mine-123');
 });
