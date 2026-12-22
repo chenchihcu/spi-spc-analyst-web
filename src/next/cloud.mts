@@ -174,7 +174,7 @@ async function defaultSpec(fetchFn: FetchFn, part: string) {
  * 開啟一筆量測紀錄成為分析回合，步驟與現行版相同：
  * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 料號預設規格（沒有就規格未定）→ 換算與建立量測列。
  */
-export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number): Promise<Opened> {
+export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number, decimalSep?: "comma" | "dot"): Promise<Opened> {
   if (rec.lifecycle === "pending_review") throw new Error("待判定紀錄不能套用到正式分析");
   const notes: string[] = [];
   const bytes = await fetchBytes(fetchFn, rec);
@@ -200,8 +200,9 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
       notes.push(`規格：無法取回料號規格（${e instanceof Error ? e.message : String(e)}），判定與能力指標要等規格定義`);
     }
   }
-  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil });
+  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil, decimalSep });
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
+  if (decimalSep) notes.push(`數值逗號：依您選的${decimalSep === "comma" ? "小數點" : "千分位"}`);
   if (stencil && run.cfg.stencil === stencil) notes.push(`鋼板厚度：依您填的 ${stencil} µm`);
   return { run, rec, notes, place: placed };
 }
