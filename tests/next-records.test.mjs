@@ -80,11 +80,12 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     // 座標檔：重新命名、登錄新座標檔
     btn(modal, "座標檔").click();
     await until(() => list() && list().querySelectorAll("li").length === 1, "座標檔 1 筆");
-    btn(list().querySelector("li"), "重新命名").click();
-    const rn = await until(() => modal.querySelector("[data-testid=rec-dialog]"), "改名對話框");
-    setVal(w, rn.querySelector("input"), "受控座標_PR.csv");
+    btn(list().querySelector("li"), "編輯").click();
+    const rn = await until(() => modal.querySelector("[data-testid=rec-dialog]"), "編輯對話框");
+    assert.equal([...rn.querySelectorAll(".field span")].map((x) => x.textContent).join("|"), "顯示檔名|備註", "座標檔只可改檔名與備註");
+    setVal(w, fieldIn(rn, "顯示檔名"), "受控座標_PR.csv");
     btn(rn, "儲存").click();
-    await until(() => /已重新命名/.test(modal.textContent), "改名完成");
+    await until(() => /已儲存修改/.test(modal.textContent), "改名完成");
     all = await listAll(h);
     assert.equal(all.find((r) => r.id === place.id).name, "受控座標_PR.csv");
 
@@ -129,6 +130,33 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     await until(() => /已處理刪除 1 筆/.test(modal.textContent), "刪除完成");
     all = await listAll(h);
     assert.ok(!all.some((r) => r.id === first.id), "伺服器已刪除");
+
+    // 座標檔：沒有失效的「設為預設」；刪除仍被量測使用的座標檔，先列出引用、取消不刪、按「仍要刪除」才刪
+    btn(modal, "座標檔").click();
+    await until(() => list() && list().querySelectorAll("li").length === 2, "座標檔 2 筆");
+    assert.ok(!btn(modal, "設為預設"), "受控座標不能設為預設，按鈕不顯示");
+    const usedLi = () => [...list().querySelectorAll("li")].find((li) => /PR V1/.test(li.textContent));
+    const freeLi = () => [...list().querySelectorAll("li")].find((li) => /PR V2/.test(li.textContent));
+    usedLi().querySelector("input[type=checkbox]").click();
+    btn(modal, "刪除選取").click();
+    const warn = await until(() => modal.querySelector("[data-testid=place-refs-warn]"), "引用提醒");
+    assert.match(warn.textContent, /PR V1 TOP：1 筆量測/);
+    assert.match(warn.textContent, /工單 WO-1/);
+    btn(warn, "取消").click();
+    await until(() => !modal.querySelector("[data-testid=place-refs-warn]"), "取消後提醒關閉");
+    assert.ok((await listAll(h)).some((r) => r.id === place.id), "取消不刪除");
+    btn(modal, "刪除選取").click();
+    btn(await until(() => modal.querySelector("[data-testid=place-refs-warn]"), "再次提醒"), "仍要刪除").click();
+    await until(() => /已處理刪除 1 筆/.test(modal.textContent) && list() && list().querySelectorAll("li").length === 1, "座標檔刪除");
+    all = await listAll(h);
+    assert.ok(!all.some((r) => r.id === place.id), "伺服器已刪除座標檔");
+    assert.equal(all.find((r) => r.id === second.id).place_id, place.id, "量測的 place_id 保留");
+
+    // 沒有引用的座標檔：一次確認即刪除，不出現引用提醒
+    freeLi().querySelector("input[type=checkbox]").click();
+    btn(modal, "刪除選取").click();
+    await until(() => list() && list().querySelectorAll("li").length === 0 || /沒有符合的紀錄/.test(modal.textContent), "無引用座標檔刪除");
+    assert.ok(!modal.querySelector("[data-testid=place-refs-warn]"), "無引用不提醒");
   } finally {
     dom.window.close();
     h.close();
@@ -253,6 +281,118 @@ test("設定：一般使用者看不到帳號權限區", async () => {
     await sleep(200);
     assert.equal(modal.querySelector("[data-testid=admin-users]"), null, "非管理者不顯示帳號權限");
     assert.doesNotMatch(modal.textContent, /帳號權限/);
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("記錄庫：伺服器分頁（每頁 50 筆、載入更多）、伺服器搜尋與分頁筆數", async () => {
+  const h = await createCloudHarness();
+  const place = await h.upload({ kind: "place", part: "PG", rev: "V1", side: "TOP", unit: "mm", name: "pl.csv" }, PLACE);
+  for (let i = 1; i <= 52; i++) await h.upload({ kind: "spi", part: "PG", rev: "V1", side: "TOP", placeId: place.id, workOrder: `WO-${String(i).padStart(2, "0")}`, lot: "LG", measuredDate: "2026-12-02", stencil: 120, name: `G${i}.csv` }, wideCsv(i));
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
+    const lis = () => (modal.querySelector("[data-testid=rec-list]") || { querySelectorAll: () => [] }).querySelectorAll("li");
+    await until(() => lis().length === 50, "第一頁 50 筆");
+    await until(() => /量測紀錄 52/.test(btn(modal, "量測紀錄").textContent), "分頁筆數 52");
+    assert.match(btn(modal, "座標檔").textContent, /1/);
+    assert.match(modal.querySelector("[data-testid=rec-count]").textContent, /共 52 筆，已顯示最新 50 筆/);
+    modal.querySelector("[data-testid=rec-more]").click();
+    await until(() => lis().length === 52, "載入更多後 52 筆");
+    assert.ok(!modal.querySelector("[data-testid=rec-more]"), "沒有更多時不顯示載入更多");
+    setVal(w, modal.querySelector("input[type=search]"), "wo-07");
+    await until(() => lis().length === 1, "伺服器搜尋到 1 筆");
+    assert.match(lis()[0].textContent, /工單 WO-07/);
+    assert.match(modal.querySelector("[data-testid=rec-count]").textContent, /符合 1 筆/);
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("記錄庫：欄位編輯、量測與座標檔對應、伺服器排序、料號近似提示", async () => {
+  const h = await createCloudHarness();
+  const v1 = await h.upload({ kind: "place", part: "PR", rev: "V1", side: "TOP", unit: "mm", name: "v1.csv" }, PLACE);
+  const v2 = await h.upload({ kind: "place", part: "PR", rev: "V2", side: "TOP", unit: "mm", name: "v2.csv" }, PLACE.replace("10,20", "12,22"));
+  const base = { kind: "spi", part: "PR", rev: "V1", side: "TOP", placeId: v1.id, lot: "L-1", vendor: "lirong", stencil: 120 };
+  const a = await h.upload({ ...base, workOrder: "WO-A", measuredDate: "2026-12-05", name: "A.csv" }, wideCsv());
+  await h.upload({ ...base, workOrder: "WO-B", measuredDate: "2026-12-01", name: "B.csv" }, wideCsv(5));
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+    w.confirm = () => true;
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
+    const lis = () => [...((modal.querySelector("[data-testid=rec-list]") || { querySelectorAll: () => [] }).querySelectorAll("li"))];
+    await until(() => lis().length === 2, "量測 2 筆");
+    assert.ok(lis().every((li) => /座標檔 PR V1 TOP/.test(li.querySelector("[data-testid=rec-place]").textContent)), "量測列標出所用座標檔");
+    assert.match(lis()[0].textContent, /工單 WO-B/, "預設依上傳時間新到舊");
+
+    // 伺服器排序：量測日期新到舊
+    setVal(w, modal.querySelector("select[aria-label=排序]"), "measured");
+    await until(() => lis().length === 2 && /工單 WO-A/.test(lis()[0].textContent), "依量測日期排序");
+
+    // 編輯量測欄位：工單、量測日期、批號、備註；兩項都清空時擋下
+    btn(lis().find((li) => /WO-A/.test(li.textContent)), "編輯").click();
+    let dlg = await until(() => modal.querySelector("[data-testid=rec-dialog]"), "編輯對話框");
+    setVal(w, fieldIn(dlg, "製令工單"), "");
+    setVal(w, fieldIn(dlg, "量測日期"), "");
+    btn(dlg, "儲存").click();
+    await until(() => /製令工單與量測日期至少填一項/.test(dlg.textContent), "至少一項");
+    setVal(w, fieldIn(dlg, "製令工單"), "WO-A2");
+    setVal(w, fieldIn(dlg, "量測日期"), "2026-12-06");
+    setVal(w, fieldIn(dlg, "批號"), "L-9");
+    setVal(w, fieldIn(dlg, "備註"), "重測");
+    btn(dlg, "儲存").click();
+    await until(() => /已儲存修改/.test(modal.textContent), "儲存完成");
+    const saved = (await (await h.fetch(`/api/records?id=${a.id}&meta=1`)).json()).record;
+    assert.deepEqual([saved.work_order, saved.measured_date, saved.lot, JSON.parse(saved.meta).note], ["WO-A2", "2026-12-06", "L-9", "重測"]);
+
+    // 座標檔：被幾筆量測使用，點下去只看那些量測；依料號排序
+    btn(modal, "座標檔").click();
+    await until(() => lis().length === 2 && lis().every((li) => li.querySelector("[data-testid=place-used]")), "座標檔 2 筆");
+    assert.match(lis()[0].textContent, /PR V2/, "預設新到舊");
+    assert.match(lis()[0].querySelector("[data-testid=place-used]").textContent, /沒有量測使用/);
+    setVal(w, modal.querySelector("select[aria-label=排序]"), "part");
+    await until(() => lis().length === 2 && /PR V1/.test(lis()[0].textContent), "依料號版次排序");
+    const used = lis()[0].querySelector("[data-testid=place-used]");
+    assert.match(used.textContent, /被 2 筆量測使用/);
+    used.click();
+    await until(() => modal.querySelector("[data-testid=place-filter]") && lis().length === 2 && lis().every((li) => li.querySelector("[data-testid=rec-place]")), "只看使用 V1 的量測");
+    assert.match(modal.querySelector("[data-testid=place-filter]").textContent, /PR V1 TOP/);
+    btn(modal.querySelector("[data-testid=place-filter]"), "看全部量測").click();
+    await until(() => !modal.querySelector("[data-testid=place-filter]"), "取消篩選");
+
+    // 登錄座標檔：料號只差大小寫時提示改用既有料號
+    btn(modal, "座標檔").click();
+    const reg = await until(() => modal.querySelector("form[aria-label=登錄座標檔]"), "登錄座標檔表單");
+    setVal(w, fieldIn(reg, "產品料號"), "pr ");
+    const near = await until(() => reg.querySelector("[data-testid=near-part]"), "近似料號提示");
+    btn(near, "改用 PR").click();
+    await until(() => fieldIn(reg, "產品料號").value === "PR" && !reg.querySelector("[data-testid=near-part]"), "改用既有料號");
+    assert.ok([...reg.querySelectorAll("datalist option")].some((o) => o.value === "PR"), "料號選單有既有料號");
+    setVal(w, fieldIn(reg, "版次"), "v1");
+    await until(() => reg.querySelector("[data-testid=near-rev]"), "近似版次提示");
+
+    // 座標檔刪除後，量測列標出座標檔已刪除
+    assert.equal((await h.fetch(`/api/records?id=${v2.id}`, { method: "DELETE" })).status, 200);
+    assert.equal((await h.fetch(`/api/records?id=${v1.id}`, { method: "DELETE" })).status, 200);
+    btn(modal, "量測紀錄").click();
+    await until(() => lis().length === 2 && lis().every((li) => /座標檔已刪除/.test(li.textContent)), "座標檔已刪除");
   } finally {
     dom.window.close();
     h.close();

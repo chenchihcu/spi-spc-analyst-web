@@ -125,6 +125,7 @@ test("設定抽屜補齊現行版功能：各家金鑰、自訂端點、清除�
     assert.match(modal.querySelector("[data-testid=ai-price]").textContent, /^計價基準：/);
     assert.match(modal.querySelector("[data-testid=ai-list-note]").textContent, /^推薦型錄 \d+ 個模型 · 尚未檢查$/);
     assert.equal(modal.querySelectorAll("[data-testid=ai-all-usage] .chip").length, AI_PROVIDER_CATALOG.length, "各服務商今日次數");
+    assert.match(modal.textContent, /明文存在這台裝置的瀏覽器/, "金鑰明文儲存風險明示");
 
     btn(modal, "儲存設定").click();
     await until(() => calls.some((c) => c.method === "PUT"), "存檔");
