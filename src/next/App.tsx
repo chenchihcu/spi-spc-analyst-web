@@ -1,7 +1,7 @@
 /* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 關聯分析」五頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ChangeEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { placeLight } from "../app/place-match.mts";
@@ -19,7 +19,8 @@ import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMod
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
-import { Bars, Boxes, ChartTip, Legend, LineLimit, Scatter, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
+import { Bars, Boxes, ChartTip, Legend, LineLimit, LinkCtx, Scatter, inRange, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
+import type { BoardLink } from "./charts.tsx";
 import { textWidth } from "../app/ticks.mts";
 import { fetchBytes, listMeasurements, listPlaces, matchRecord, openRecord, openShare } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
@@ -1771,7 +1772,17 @@ function ItemPage(props: {
   const { item } = props;
   const flagged = item.main.pts.filter((p) => p.flagged).length;
   const flagged2 = item.second ? item.second.pts.filter((p) => p.flagged).length : 0;
+  // 板序連動：管制圖、滑動視窗 Cpk、T² 共用「指到的板」與「放大範圍」；板序換了（換管制圖或焊墊）就取消放大
+  const boardOrder = useMemo(() => item.main.pts.map((p) => p.lab), [item.main]);
+  const orderKey = boardOrder.join("\u0001");
+  const [hoverLab, setHoverLab] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<{ key: string; r: [number, number] } | null>(null);
+  const link = useMemo<BoardLink>(
+    () => ({ lab: hoverLab, setLab: setHoverLab, range: zoom && zoom.key === orderKey ? zoom.r : null, setRange: (r) => setZoom(r ? { key: orderKey, r } : null), order: new Map(boardOrder.map((b, i) => [b, i])) }),
+    [hoverLab, zoom, orderKey, boardOrder],
+  );
   return (
+    <LinkCtx.Provider value={link}>
     <section className="page l2" aria-labelledby="h-l2">
       <h1 id="h-l2" className="sr">
         2 單項分析
@@ -1814,11 +1825,12 @@ function ItemPage(props: {
         </div>
         {item.rejected && <p className="note">無法判定：{item.reason}</p>}
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
-        <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} rules={item.rules} />
+        <ZoomBar order={boardOrder} />
+        <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} rules={item.rules} brush />
         {item.second && (
           <>
             <h3 className="sub">{item.second.title}</h3>
-            <ChartSvg panel={item.second} testid="ctl-second" small />
+            <ChartSvg panel={item.second} testid="ctl-second" small brush />
           </>
         )}
         <p className="legend">
@@ -1878,6 +1890,7 @@ function ItemPage(props: {
         </div>
       )}
     </section>
+    </LinkCtx.Provider>
   );
 }
 
@@ -2026,7 +2039,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                 {roll.slope != null ? (roll.slope < -0.02 ? `，衰退斜率 ${fmt(roll.slope, 3)}／板` : roll.slope > 0.02 ? `，上升斜率 +${fmt(roll.slope, 3)}／板` : "，趨勢平穩") : ""}
                 {roll.downgraded ? "（總板數少於所選視窗，已自動調整）" : ""}
               </p>
-              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Cpk" label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} />
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Cpk" label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
               <Legend>藍線是各視窗的 Cpk，紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}
@@ -2374,7 +2387,7 @@ function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: string) => 
           <p className="small" data-testid="t2-summary">
             <span className={"pill " + (n ? "ng" : "ok")}>{n ? `異常 ${n} 片板` : "全數受控"}</span> 維度 {t.p} 個，{t.m} 片板，UCL＝{fmt(t.uclPhase1, 3)}
           </p>
-          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} yTitle="T²" label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} />
+          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} yTitle="T²" label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} link />
           <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 板與焊墊細節」</Legend>
         </>
       )}
@@ -2395,13 +2408,19 @@ function ctlTip(panel: ChartPanel, p: ChartPanel["pts"][number], rules?: RuleHit
   return [p.lab, `${val}${panel.unit ? " " + panel.unit : ""}`, lim, p.flagged ? `判異${hits.length ? "：" + hits.join("、") : ""}` : ""].filter(Boolean).join("\n");
 }
 
-function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void; rules?: RuleHit[] }) {
+function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void; rules?: RuleHit[]; brush?: boolean }) {
   const { panel } = props;
   // 座標寬＝容器實際寬（docs/chart-standard.md S1）；左邊界要放得下「UCL 105.03」這類 12px 標字與直書單位
   const [svgRef, W] = useFitWidth(680);
+  // 板序連動（標準 I4、I5）：放大時只畫範圍內的板；指到的板在同頁各圖畫同一條垂直參考線
+  const link = useContext(LinkCtx);
+  // 拖曳位置同時放在 ref：連續的移動事件可能比重畫早到，不能只讀 state
+  const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
+  const dragRef = useRef<{ a: number; b: number } | null>(null);
+  const putDrag = (v: { a: number; b: number } | null) => { dragRef.current = v; setDrag(v); };
   const unitT = panel.unit ? 16 : 0;
   const H = props.small ? 150 : 220, L = 82 + unitT, R = 14, T = 12, B = 26;
-  const pts = panel.pts;
+  const pts = panel.pts.filter((p) => inRange(link, p.lab));
   const ys: number[] = [panel.cl];
   for (const p of pts) ys.push(p.v, p.ucl, p.lcl, p.v2 ?? NaN, p.cl ?? NaN);
   const perCl = pts.some((p) => p.cl != null && Number.isFinite(p.cl));
@@ -2426,13 +2445,48 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
   const last = pts[pts.length - 1];
   // 縱軸只標 UCL／CL／LCL 三條線的數值（SPC 慣例，標準 A1 例外）；界限名紅字、中心線灰字
   const tick = (v: number | undefined, name: string) => (v != null && Number.isFinite(v) ? <text x={L - 6} y={y(v) + 4} textAnchor="end" className={name === "CL" ? "tc" : "tl"}>{`${name} ${fmt(v)}`}</text> : null);
+  const hov = link && link.lab != null ? pts.findIndex((p) => p.lab === link.lab) : -1;
+
+  // 框選放大：在圖上左右拖曳一段（超過 8px）就放大到那段板序；短按仍是點選
+  const canBrush = !!(props.brush && link && pts.length > 2);
+  const toX = (clientX: number) => {
+    const el = svgRef.current, r = el ? el.getBoundingClientRect() : null;
+    return r && r.width > 0 ? ((clientX - r.left) * W) / r.width : clientX;
+  };
+  const idxAt = (sx: number) => Math.max(0, Math.min(pts.length - 1, Math.round(((sx - L) / (W - L - R)) * (pts.length - 1))));
+  const brushEnd = () => {
+    const dg = dragRef.current;
+    putDrag(null);
+    if (!dg || !link) return;
+    const a = Math.min(dg.a, dg.b), b = Math.max(dg.a, dg.b);
+    if (b - a < 8) return;
+    const i0 = idxAt(a), i1 = idxAt(b);
+    const o0 = link.order.get(pts[i0].lab), o1 = link.order.get(pts[i1].lab);
+    if (o0 == null || o1 == null || o1 - o0 < 1) return;
+    link.setRange([o0, o1]);
+  };
+  const brushProps = canBrush
+    ? {
+        onPointerDown: (e: RPointerEvent<SVGSVGElement>) => {
+          if (e.button !== 0) return;
+          const sx = toX(e.clientX);
+          putDrag({ a: sx, b: sx });
+          const el = e.currentTarget as Element & { setPointerCapture?: (id: number) => void };
+          if (el.setPointerCapture && e.pointerId != null) { try { el.setPointerCapture(e.pointerId); } catch { /* 沒有指標可擷取（測試環境） */ } }
+        },
+        onPointerMove: (e: RPointerEvent<SVGSVGElement>) => { const dg = dragRef.current; if (dg) putDrag({ a: dg.a, b: toX(e.clientX) }); },
+        onPointerUp: brushEnd,
+        onPointerCancel: () => putDrag(null),
+      }
+    : {};
 
   const nFlag = pts.filter((p) => p.flagged).length;
   return (
-    <svg ref={svgRef} className="ctl" viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} data-w={W} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`}>
+    <svg ref={svgRef} className={"ctl" + (canBrush ? " brushable" : "")} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} data-w={W} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`} {...brushProps}>
       <path className="lim" d={path((p) => p.ucl)} />
       <path className="lim" d={path((p) => p.lcl)} />
       {perCl ? <path className="cl" d={path((p) => p.cl)} /> : Number.isFinite(panel.cl) && <line className="cl" x1={L} x2={W - R} y1={y(panel.cl)} y2={y(panel.cl)} />}
+      {hov >= 0 && <line className="hov" x1={x(hov)} x2={x(hov)} y1={T} y2={H - B} />}
       {panel.names && <path className="v2" d={path((p) => p.v2)} />}
       <path className="val" d={path((p) => p.v)} />
       {pts.map((p, i) => {
@@ -2441,17 +2495,20 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
         const vv = onV2 ? (p.v2 as number) : p.v;
         return Number.isFinite(vv) ? (
           <circle
-            key={i}
-            className={(p.flagged ? "flag" : "") + (props.onPoint ? " hit" : "")}
+            key={p.lab + i}
+            className={(p.flagged ? "flag" : "") + (props.onPoint ? " hit" : "") + (i === hov ? " on" : "")}
             cx={x(i)}
             cy={y(vv)}
             r={p.flagged ? 5 : pts.length <= 60 ? 3.5 : 2.5}
             data-lab={p.lab}
             data-tip={ctlTip(panel, p, props.rules)}
+            onPointerEnter={link ? () => link.setLab(p.lab) : undefined}
+            onPointerLeave={link ? () => link.setLab(null) : undefined}
             onClick={props.onPoint ? () => props.onPoint && props.onPoint(p.lab) : undefined}
           />
         ) : null;
       })}
+      {drag && Math.abs(drag.b - drag.a) >= 1 && <rect className="brush" data-testid="ctl-brush" x={Math.min(drag.a, drag.b)} y={T} width={Math.abs(drag.b - drag.a)} height={H - T - B} />}
       <g className="ticks">
         {tick(last ? last.ucl : NaN, "UCL")}
         {tick(perCl && last ? last.cl : panel.cl, "CL")}
@@ -2466,6 +2523,29 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
       </g>
       {panel.unit && <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>{panel.unit}</text>}
     </svg>
+  );
+}
+
+/** 板序放大列：放大時寫出目前範圍與「顯示全部」；沒放大時提示可以拖曳 */
+function ZoomBar(props: { order: string[] }) {
+  const link = useContext(LinkCtx);
+  if (!link) return null;
+  const r = link.range;
+  return (
+    <p className="zoombar small" data-testid="ctl-zoom">
+      {r ? (
+        <>
+          <span>
+            放大：{props.order[r[0]]}–{props.order[r[1]]}（{r[1] - r[0] + 1} / {props.order.length} 片，管制圖、滑動視窗 Cpk、T² 同步）
+          </span>
+          <button type="button" className="link" onClick={() => link.setRange(null)}>
+            顯示全部
+          </button>
+        </>
+      ) : (
+        <span className="mute">在管制圖上左右拖曳，可放大一段板序</span>
+      )}
+    </p>
   );
 }
 
