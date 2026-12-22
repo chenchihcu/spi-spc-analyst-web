@@ -2874,10 +2874,97 @@ function DetailPage(props: {
   );
 }
 
+/** 板面位置圖的縮放與平移（標準 I6）：以 viewBox 放大，倍率 1–12。
+    ＋／－／重設按鈕（鍵盤、手機都能用）；⌘ 或 Ctrl 加滾輪、觸控板雙指在指標處縮放；放大後拖曳平移、雙指捏合縮放。
+    拖曳超過 4px 時不當成點選。key 改變（換了板面範圍）就回到全板。 */
+function useMapView(W: number, H: number, key: string) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [v, setV] = useState({ s: 1, x: 0, y: 0, key });
+  const view = v.key === key ? v : { s: 1, x: 0, y: 0, key };
+  const vRef = useRef(view);
+  vRef.current = view;
+  const moved = useRef(false);
+  const ptrs = useRef(new Map<number, { x: number; y: number }>());
+  const start = useRef<{ x: number; y: number; vx: number; vy: number; dist: number; s: number } | null>(null);
+  const clamp = (s: number, x: number, y: number) => {
+    const ss = Math.max(1, Math.min(12, s)), vw = W / ss, vh = H / ss;
+    return { s: ss, x: Math.max(0, Math.min(W - vw, x)), y: Math.max(0, Math.min(H - vh, y)), key };
+  };
+  const set = (s: number, x: number, y: number) => setV(clamp(s, x, y));
+  // 螢幕座標 → 目前 viewBox 座標（量不到大小時取中心）
+  const toSvg = (cx: number, cy: number) => {
+    const c = vRef.current, r = svgRef.current ? svgRef.current.getBoundingClientRect() : null;
+    if (!r || !r.width || !r.height) return { x: c.x + W / c.s / 2, y: c.y + H / c.s / 2 };
+    return { x: c.x + ((cx - r.left) / r.width) * (W / c.s), y: c.y + ((cy - r.top) / r.height) * (H / c.s) };
+  };
+  const zoomAt = (f: number, px?: number, py?: number) => {
+    const c = vRef.current, ns = Math.max(1, Math.min(12, c.s * f));
+    const ax = px ?? c.x + W / c.s / 2, ay = py ?? c.y + H / c.s / 2;
+    set(ns, ax - (ax - c.x) * (c.s / ns), ay - (ay - c.y) * (c.s / ns));
+  };
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const p = toSvg(e.clientX, e.clientY);
+      zoomAt(Math.exp(-e.deltaY * 0.01), p.x, p.y);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  });
+  const handlers = {
+    onPointerDown: (e: RPointerEvent<SVGSVGElement>) => {
+      ptrs.current.set(e.pointerId ?? 0, { x: e.clientX, y: e.clientY });
+      moved.current = false;
+      const c = vRef.current, ps = [...ptrs.current.values()];
+      const dist = ps.length > 1 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0;
+      start.current = { x: e.clientX, y: e.clientY, vx: c.x, vy: c.y, dist, s: c.s };
+    },
+    onPointerMove: (e: RPointerEvent<SVGSVGElement>) => {
+      if (!ptrs.current.has(e.pointerId ?? 0) || !start.current) return;
+      ptrs.current.set(e.pointerId ?? 0, { x: e.clientX, y: e.clientY });
+      const st = start.current, ps = [...ptrs.current.values()];
+      if (ps.length > 1 && st.dist > 0) {
+        // 雙指捏合：以兩指中點縮放
+        const dist = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y), mid = toSvg((ps[0].x + ps[1].x) / 2, (ps[0].y + ps[1].y) / 2);
+        moved.current = true;
+        const c = vRef.current, ns = Math.max(1, Math.min(12, (st.s * dist) / st.dist));
+        set(ns, mid.x - (mid.x - c.x) * (c.s / ns), mid.y - (mid.y - c.y) * (c.s / ns));
+        return;
+      }
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 4) moved.current = true;
+      const c = vRef.current;
+      if (c.s <= 1 || !moved.current) return;
+      const r = svgRef.current ? svgRef.current.getBoundingClientRect() : null;
+      const kx = r && r.width ? W / c.s / r.width : 1 / c.s, ky = r && r.height ? H / c.s / r.height : 1 / c.s;
+      set(c.s, st.vx - (e.clientX - st.x) * kx, st.vy - (e.clientY - st.y) * ky);
+    },
+    onPointerUp: (e: RPointerEvent<SVGSVGElement>) => { ptrs.current.delete(e.pointerId ?? 0); if (!ptrs.current.size) start.current = null; },
+    onPointerCancel: (e: RPointerEvent<SVGSVGElement>) => { ptrs.current.delete(e.pointerId ?? 0); if (!ptrs.current.size) start.current = null; },
+  };
+  return {
+    svgRef,
+    view,
+    viewBox: `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${(W / view.s).toFixed(1)} ${(H / view.s).toFixed(1)}`,
+    handlers,
+    zoomIn: () => zoomAt(1.6),
+    zoomOut: () => zoomAt(1 / 1.6),
+    reset: () => set(1, 0, 0),
+    /** 剛才是拖曳（或捏合），這次 click 不算點選 */
+    wasDrag: () => { const m = moved.current; moved.current = false; return m; },
+  };
+}
+
 function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
   const { detail: d } = props;
   const { points, box, level } = d.map;
   const title = d.board ? `板面位置圖：${d.label}（${d.board}）` : `板面位置圖：${d.label}（各板平均）`;
+  const W = 680, P = 14;
+  const bw = Math.max(box[2] - box[0], 1), bh = Math.max(box[3] - box[1], 1);
+  const H = Math.round(Math.min(460, Math.max(220, (W * bh) / bw)));
+  const mv = useMapView(W, H, box.join(","));
   if (level === "none" || !points.length) {
     return (
       <div className="card">
@@ -2890,9 +2977,6 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
       </div>
     );
   }
-  const W = 680, P = 14;
-  const bw = Math.max(box[2] - box[0], 1), bh = Math.max(box[3] - box[1], 1);
-  const H = Math.round(Math.min(460, Math.max(220, (W * bh) / bw)));
   const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
   const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
   const X = (x: number) => ox + (x - box[0]) * k;
@@ -2908,16 +2992,22 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
           {points.length} 個{level === "comp" ? "元件（元件中心座標）" : "焊墊"}，{nBad} 個有不良
         </span>
       </div>
-      <svg className="bmap" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="bmap" data-points={points.length} data-bad={nBad} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`}>
+      <div className="zoombar small" role="group" aria-label="板面位置圖縮放">
+        <button type="button" className="btn sm" onClick={mv.zoomIn} disabled={mv.view.s >= 12} aria-label="放大">＋</button>
+        <button type="button" className="btn sm" onClick={mv.zoomOut} disabled={mv.view.s <= 1} aria-label="縮小">－</button>
+        <button type="button" className="btn sm" onClick={mv.reset} disabled={mv.view.s <= 1}>全板</button>
+        <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
+      </div>
+      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="img" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}`;
           return p.round ? (
-            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => props.onSpot(p.key)} />
+            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
           ) : (
-            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => props.onSpot(p.key)} />
+            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
           );
         })}
       </svg>
