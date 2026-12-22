@@ -400,7 +400,16 @@ export function runFacts(run) {
   return { boards: [...boards], groups: [...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true })), comps: comps.size, pads: run.rows.length };
 }
 
+// 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
+// 只認量測列會在改設定後沿用舊問題卡（健檢 H3），所以再以回合設定（run.cfg）與高度單位的簽章區分。
 const DETECT = new WeakMap();
+const CFG_SIG = new WeakMap();
+let CUR_SIG = "";
+function detectSig(run) {
+  let s = CFG_SIG.get(run.cfg);
+  if (s == null) { s = JSON.stringify(run.cfg); CFG_SIG.set(run.cfg, s); }
+  return `${run.heightUnit || "um"}|${s}`;
+}
 
 /** 依回合與範圍設定現行版的共用狀態 S，回傳範圍內的量測列與板序 */
 function setScope(run, scope, extra) {
@@ -416,6 +425,7 @@ function setScope(run, scope, extra) {
   }
   Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null }, extra);
   if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
+  CUR_SIG = detectSig(run);
   return { rows, from, to, total: allBoards.length };
 }
 
@@ -455,8 +465,15 @@ export function computeRelations(run, scope, pick) {
 
 /** 回合全板的問題清單（同一份量測列只算一次） */
 function issuesOf(rows) {
-  let F = DETECT.get(rows);
-  if (!F) { F = detectIssues(S); F.rowsRef = rows; DETECT.set(rows, F); }
+  let bySig = DETECT.get(rows);
+  if (!bySig) { bySig = new Map(); DETECT.set(rows, bySig); }
+  let F = bySig.get(CUR_SIG);
+  if (!F) {
+    F = detectIssues(S);
+    F.rowsRef = rows;
+    if (bySig.size >= 8) bySig.delete(bySig.keys().next().value); // 同一份量測列最多留 8 組設定的結果
+    bySig.set(CUR_SIG, F);
+  }
   return F;
 }
 
