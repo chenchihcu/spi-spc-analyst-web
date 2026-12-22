@@ -412,3 +412,23 @@ test("D-37 / D-49：AI_ENABLED=false 回 403、cf-aig-collect-log-payload 標頭
   }
 });
 
+
+// 健檢 M4：分享的管理者判斷與其他路由相同，用 D1 的 admin_roles（repo.isAdmin），不讀環境變數 ADMIN_USERS
+test("健檢 M4：admin_roles 的管理者可撤銷他人分享與列出全部；一般使用者不行（ADMIN_USERS 為空也一樣）", async () => {
+  const rows = new Map([["S1", { id: "S1", user: "owner@x.com", exp: Date.now() + 86400_000 }]]);
+  const calls = [];
+  const repo = {
+    async isAdmin(u) { return u === "boss@x.com"; },
+    async revokeShare(id, user, isAdmin) { calls.push({ id, user, isAdmin }); if (!isAdmin && rows.get(id)?.user !== user) return { error: "無權限", status: 403 }; return { ok: true }; },
+    async listShares({ all }) { return all ? [...rows.values()] : []; },
+  };
+  const del = (u) => handleShare(new Request("https://s.example/api/share?id=S1", { method: "DELETE" }), repo, u);
+  const all = (u) => handleShare(new Request("https://s.example/api/share?all=1"), repo, u);
+  assert.equal((await del("someone@x.com")).status, 403);
+  assert.equal((await del("boss@x.com")).status, 200, "admin_roles 的管理者可撤銷他人的分享");
+  assert.deepEqual(calls.map((c) => c.isAdmin), [false, true]);
+  assert.equal((await all("someone@x.com")).status, 403);
+  const ra = await all("boss@x.com");
+  assert.equal(ra.status, 200);
+  assert.equal((await ra.json()).shares.length, 1);
+});

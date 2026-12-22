@@ -56,31 +56,42 @@ function groupBasisForRows(rows){const b=new Set((rows||[]).map(groupBasisOfRow)
 function groupBasisLabel(basis){return GROUP_BASIS_LABELS[basis]||"其他"}
 function currentGroupBasis(){const r=typeof curRun==="function"?curRun():null;return r&&r.info&&r.info.groupBasis||groupBasisForRows(S&&S.rows||[])}
 function buildRows(tab,map,opts={},sub=5){
-  const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",...opts},col=k=>map[k];
+  const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",decimalSep:"auto",...opts},col=k=>map[k];
   const mets=["height","area","volume","offx","offy"].filter(k=>col(k)!=null);
   if(!mets.length){const ni=(tab.data[0]||[]).findIndex((v,i)=>v!==""&&isFinite(+v)&&!Object.values(map).includes(i));if(ni<0)throw new Error("找不到數值欄位（高度 / 面積 / 體積 / 偏移），請在欄位對應中指定");map={...map,volume:ni};mets.push("volume")}
 
   const isSemi=tab.delim===";";
   const activeNumFields=NUMF.filter(k=>col(k)!=null);
   const numColModes={};
+  /* 逗號是小數點還是千分位：「0,125」「1,5」「1,2345」只可能是小數；「1,234,567」「1,234.5」只可能是千分位；
+     整欄只有「125,000」這種一組三位數時兩種都說得通，不猜，丟出 code="decimal_sep" 請使用者選（健檢 H2：
+     以前一律當千分位，mm 三位小數 0,125 會變成 125000，放大 1000 倍且沒有警告）。 */
+  const ambiguousDec=[];
   for(const k of activeNumFields){
     const cIdx=col(k);
-    let hasCommaDec=false;
-    if(!isSemi){
+    let hasCommaDec=false,hasThousands=false,amb=null;
+    if(!isSemi&&o.decimalSep==="auto"){
       let checked=0;
-      for(let i=0;i<tab.data.length&&checked<200;i++){
+      for(let i=0;i<tab.data.length&&checked<2000;i++){
         const row=tab.data[i];
         if(!row||row[cIdx]==null)continue;
-        const v=String(row[cIdx]).trim();
+        const v=String(row[cIdx]).trim().replace(/%$/,"").trim();
         if(!v)continue;
         checked++;
-        if(/^-?\d+,\d{1,2}$/.test(v)||/^-?\d+,\d{4,}$/.test(v)){
+        if(/^-?\d+,\d{1,2}$/.test(v)||/^-?\d+,\d{4,}$/.test(v)||/^-?0,\d+$/.test(v)){
           hasCommaDec=true;
           break;
         }
+        if(/^-?\d{1,3}(,\d{3}){2,}(\.\d+)?$/.test(v)||/^-?\d{1,3}(,\d{3})+\.\d+$/.test(v))hasThousands=true;
+        else if(amb==null&&/^-?\d{1,3},\d{3}$/.test(v))amb=v;
       }
+      if(!hasCommaDec&&!hasThousands&&amb!=null)ambiguousDec.push({col:k,colName:tab.head[cIdx],sample:amb});
     }
-    numColModes[k]=isSemi||hasCommaDec;
+    numColModes[k]=isSemi||hasCommaDec||(!isSemi&&o.decimalSep==="comma");
+  }
+  if(ambiguousDec.length){
+    const a=ambiguousDec[0];
+    throw Object.assign(new Error(`「${a.colName}」欄的「${a.sample}」可能是小數（${a.sample.replace(",",".")}）也可能是千分位（${a.sample.replace(",","")}），請選逗號的意思`),{code:"decimal_sep",cols:ambiguousDec});
   }
   const unparsed=[];
 
@@ -343,5 +354,5 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   return{rows,metrics:mets,info}}
-function parseCSV(text,sub=5){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,guessOpts(tab.head,map),sub)}
+function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };

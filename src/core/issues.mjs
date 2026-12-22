@@ -568,10 +568,9 @@ function calcNonNormalCapability(vals, lsl, usl, mode = "auto") {
   const clean = vals.filter(v => v != null && isFinite(v));
   if (clean.length < 10) return { valid: false, reason: `樣本數不足（需 ≥10，目前 n=${clean.length}）` };
 
-  // 大數據抽樣守衛（與 Anderson-Darling 4000 點策略一致），防止超大型資料集計算逾時
-  const fitClean = clean.length > 4000
-    ? clean.filter((_, i) => i % Math.ceil(clean.length / 4000) === 0)
-    : clean;
+  // 大數據抽樣守衛（與 Anderson-Darling 同一個 adSample：依資料內容決定的隨機 4000 點），防止超大型資料集計算逾時。
+  // 以前固定跨步（每 Math.ceil(n/4000) 筆取 1 筆），量測列按板 × 焊墊排列時跨步剛好等於焊墊數，只抽到同一個焊墊位置（健檢 M6）
+  const fitClean = clean.length > 4000 ? adSample(clean, 4000) : clean;
 
   let model = null;
   if (mode === "boxcox") {
