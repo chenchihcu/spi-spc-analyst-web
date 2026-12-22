@@ -407,7 +407,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
               <button type="button" className="btn" onClick={props.onClose}>關閉</button>
             </div>
           </form>
-          <p className="mute small">稽核紀錄與帳號權限在頁首「記錄庫」。</p>
+          <p className="mute small">稽核紀錄在頁首「記錄庫」，帳號權限在頁首「設定」。</p>
         </div>
       </div>
     </div>

@@ -201,16 +201,25 @@ test("料號規格：以預設版為底稿，群組覆寫帶入、可新增與�
   }
 });
 
-test("記錄庫：管理者在「帳號權限」授予與撤銷管理者", async () => {
+// 2026-12-22 使用者：「記錄庫有帳號權限的設定頁面，帳號權限應屬於『設定』」→ 帳號權限移到「系統與 AI 設定」，記錄庫不再有這個分頁
+test("設定：管理者在「帳號權限」授予與撤銷管理者；記錄庫不再有帳號權限分頁", async () => {
   const h = await createCloudHarness();
   const dom = await openPage(h);
   const w = dom.window, d = w.document;
   const roleOf = async (u) => (await (await h.fetch("/api/admin/users")).json()).users.find((x) => x.user === u).isAdmin;
   try {
     (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
-    const modal = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
-    (await until(() => btn(modal, "帳號權限"), "管理者看得到帳號權限")).click();
-    const pane = await until(() => { const p = modal.querySelector("[data-testid=admin-users]"); return p && p.querySelector("tbody tr") && p; }, "帳號清單");
+    const rec = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
+    // 這個測試台沒有任何紀錄，清單不會出現；分頁標上筆數代表記錄庫已讀完
+    await until(() => /量測紀錄\s*\d/.test(btn(rec, "量測紀錄").textContent), "記錄庫讀取完成");
+    assert.equal(btn(rec, "帳號權限"), undefined, "記錄庫不再有帳號權限分頁");
+    assert.equal(rec.querySelector("[data-testid=admin-users]"), null);
+    btn(rec, "關閉").click();
+
+    (await until(() => [...d.querySelectorAll("nav.site button")].find((b) => b.textContent.trim() === "設定"), "頁首設定")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-settings-modal]"), "設定抽屜");
+    const pane = await until(() => { const p = modal.querySelector("[data-testid=admin-users]"); return p && p.querySelector("tbody tr") && p; }, "設定裡的帳號清單");
+    assert.match(pane.querySelector("h3").textContent, /帳號權限/);
     const row = () => [...pane.querySelectorAll("tbody tr")].find((tr) => tr.textContent.includes(VIEWER));
     assert.match(row().textContent, /一般使用者/);
     btn(row(), "授予管理者").click();
@@ -219,6 +228,31 @@ test("記錄庫：管理者在「帳號權限」授予與撤銷管理者", async
     btn(row(), "撤銷管理者").click();
     await until(() => /一般使用者/.test(row().textContent), "已撤銷");
     assert.equal(await roleOf(VIEWER), false);
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("設定：一般使用者看不到帳號權限區", async () => {
+  const h = await createCloudHarness();
+  const html = await renderNextHtml({ minify: false });
+  let asked = 0;
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    w.fetch = (input, options) => { if (String(input).includes("/api/admin/users")) asked++; return h.fetch(input, options, true); };
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+    w.confirm = () => true;
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => [...d.querySelectorAll("nav.site button")].find((b) => b.textContent.trim() === "設定"), "頁首設定")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-settings-modal]"), "設定抽屜");
+    await until(() => asked > 0, "向伺服器確認角色");
+    await sleep(200);
+    assert.equal(modal.querySelector("[data-testid=admin-users]"), null, "非管理者不顯示帳號權限");
+    assert.doesNotMatch(modal.textContent, /帳號權限/);
   } finally {
     dom.window.close();
     h.close();
