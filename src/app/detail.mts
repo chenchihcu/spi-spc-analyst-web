@@ -26,7 +26,11 @@ export interface MapPoint {
   bad: boolean;
   /** 有幾片板在這個位置判為不良（選了板時為 0 或 1） */
   badBoards: number;
+  /** 這個位置出現過的失效模式代碼（DEFECTS 的鍵，依代碼排序；選了板時只看該板） */
+  codes: string[];
 }
+/** 位置圖可篩選的失效模式：count＝出現這個模式的位置數 */
+export interface MapMode { code: string; label: string; count: number }
 export interface BoardRow { board: string; n: number; mean: number; sd: number; defects: number; p: number }
 export interface PadValue { key: string; label: string; unit: string; v: number; spec: Spec | null; out: boolean }
 export interface PadDetail {
@@ -49,7 +53,7 @@ export interface DetailView {
   unit: string;
   board: string | null;
   boards: BoardRow[];
-  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; tgt: number; span: number; nBoards: number };
+  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; tgt: number; span: number; nBoards: number; modes: MapMode[] };
   pad: PadDetail | null;
   rawCols: { key: string; label: string; unit: string }[];
   raw: RawRow[];
@@ -61,6 +65,13 @@ export const RAW_LIMIT = 200;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
 const avg = (a: number[]) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN);
 const isOut = (v: number, sp: Spec | null) => Number.isFinite(v) && sp != null && ((hasLsl(sp) && v < (sp.lsl as number)) || (hasUsl(sp) && v > (sp.usl as number)));
+
+/** 位置圖上出現的失效模式，依位置數由多到少 */
+function mapModes(points: MapPoint[]): MapMode[] {
+  const n = new Map<string, number>();
+  for (const p of points) for (const c of p.codes) n.set(c, (n.get(c) ?? 0) + 1);
+  return [...n].map(([code, count]) => ({ code, label: (DEFECTS as Record<string, string>)[code] ?? code, count })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+}
 
 /** 把 analyze(st) 的輸出整理成第 3 層畫面。st 必須是產生 A 的同一份狀態。board 為 null 表示全部板，pad 為位置圖上的 key。 */
 export function buildDetail(A: Analysis, st: AnalysisState, board: string | null, pad: string | null): DetailView {
@@ -90,6 +101,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   // 不良外框：與現行版相同，取 analyze() 的不良列（選了板時只看該板）
   const badKeys = new Set<string>();
   const badBoards = new Map<string, Set<string>>();
+  const codesAt = new Map<string, Set<string>>();
   for (const d of A.defRows) {
     if (boardOk && d.board !== boardOk) continue;
     const k = keyOf(d);
@@ -97,6 +109,12 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     let s = badBoards.get(k);
     if (!s) badBoards.set(k, (s = new Set()));
     s.add(d.board);
+    const cs = (d as Row & { codes?: string[] }).codes;
+    if (cs && cs.length) {
+      let c = codesAt.get(k);
+      if (!c) codesAt.set(k, (c = new Set()));
+      for (const code of cs) c.add(code);
+    }
   }
   const by = new Map<string, { r: Row; v: number[] }>();
   for (const r of mapRows) {
@@ -113,7 +131,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const v = avg(e.v.filter(Number.isFinite));
     const t = Math.max(-1, Math.min(1, (v - tgt) / ((span || 1) * 0.6)));
-    points.push({ key: k, x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k), badBoards: badBoards.get(k)?.size ?? 0 });
+    points.push({ key: k, x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k), badBoards: badBoards.get(k)?.size ?? 0, codes: [...(codesAt.get(k) ?? [])].sort() });
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
   }
 
@@ -170,7 +188,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     unit: metricUnit(m, st),
     board: boardOk,
     boards,
-    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], tgt, span, nBoards: boardOk ? 1 : A.boards.length },
+    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], tgt, span, nBoards: boardOk ? 1 : A.boards.length, modes: mapModes(points) },
     pad: padView,
     rawCols: metrics.map((k) => ({ key: k, label: METRICS[k] ? (METRICS[k] as { label: string }).label : k, unit: metricUnit(k, st) })),
     raw,
