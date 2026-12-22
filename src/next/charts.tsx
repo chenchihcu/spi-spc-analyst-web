@@ -1,7 +1,7 @@
 /* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
    顏色用 CSS 變數（.svgc 下的 class）。尺寸、字級、線寬、參考線與色盤依 docs/chart-standard.md。 */
 import type { ReactNode, RefObject } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 export { tickPlan, tickShown, xLabels };
 
@@ -156,9 +156,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         const vt = fmt(props.values[i], props.digits ?? 2);
         return (
           <g key={i}>
-            <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={props.tones ? props.tones[i] : red[i] ? "bad" : "bar"} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined}>
-              <title>{`${props.labels[i]}：${fmt(props.values[i], props.digits ?? 3)}`}</title>
-            </rect>
+            <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={props.tones ? props.tones[i] : red[i] ? "bad" : "bar"} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
             {props.valueLabels && Number.isFinite(props.values[i]) && textWidth(vt) <= slot - 2 && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );
@@ -195,9 +193,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
       <path d={path(props.values)} className="ln" fill="none" />
       {props.values.map((v, i) =>
         Number.isFinite(v) ? (
-          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={red[i] ? "bad" : "pt"} onClick={props.onPoint ? () => props.onPoint!(props.labels[i]) : undefined}>
-            <title>{`${props.labels[i]}：${fmt(v, props.digits ?? 3)}${props.limit ? `（界限 ${fmt(props.limit[i], props.digits ?? 3)}）` : ""}`}</title>
-          </circle>
+          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={red[i] ? "bad" : "pt"} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(v, props.digits ?? 3)}${props.limit ? `\n${props.limitLabel ? props.limitLabel.replace(/\s*[-\d.,]+$/, "") : "界限"} ${fmt(props.limit[i], props.digits ?? 3)}` : ""}${red[i] ? "\n越過界限" : ""}`} onClick={props.onPoint ? () => props.onPoint!(props.labels[i]) : undefined} />
         ) : null,
       )}
       {props.center != null && Number.isFinite(props.center) && props.centerLabel && <RefLabel y={y(props.center)} x1={W - R} top={T} kind="ref" text={props.centerLabel} />}
@@ -211,7 +207,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
 export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string }[]; marks?: { x: number; y: number; cls: string; label: string }[] }) {
   const [svgRef, W] = useFitWidth();
   const L0 = L + YT;
-  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : ""] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : "", i] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
   const xsv = pts.map((p) => p[0]), ysv = pts.map((p) => p[1]);
   // 參考線一律畫進範圍（例如 AR 0.66、規格上下限），否則圖說提到的線看不到
   const rxs = [props.refX ?? NaN, ...(props.refXs || [])].filter(Number.isFinite), rys = [props.refY ?? NaN, ...(props.refYs || [])].filter(Number.isFinite);
@@ -246,12 +242,10 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {(props.refXs || []).map((v, i) => <line key={"rx" + i} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="lim" />)}
       {(props.refYs || []).map((v, i) => <line key={"ry" + i} x1={pl} x2={pr} y1={sy(v)} y2={sy(v)} className="lim" />)}
       {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="ref" />}
-      {pts.map(([a, b, h, c], i) => (
-        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={c || (h ? "bad" : "dot")}>
-          {props.names && props.names[i] && <title>{props.names[i]}</title>}
-        </circle>
+      {pts.map(([a, b, h, c, k], i) => (
+        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={c || (h ? "bad" : "dot")} data-tip={`${props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}`} />
       ))}
-      {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b], i) => ({ x: sx(a), y: sy(b), t: props.names![i] || "" })), pr, props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
+      {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}
       {(props.paths || []).map((pa, i) => {
         const d = pa.pts.map((q, j) => `${j ? "L" : "M"}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join("");
@@ -267,9 +261,8 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
         return (
           <g key={"m" + i}>
             <path d={d} className="halo" fill="none" />
-            <g className={mk.cls}>
+            <g className={mk.cls} data-tip={mk.label}>
               <path d={d} />
-              <title>{mk.label}</title>
             </g>
           </g>
         );
@@ -298,9 +291,7 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
         return (
           <g key={i}>
             <line x1={cx} x2={cx} y1={y(mx)} y2={y(mn)} className="whisk" />
-            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className={props.hl && props.hl[i] ? "box boxbad" : "box"}>
-              <title>{props.tip ? props.tip(i) : `${props.labels[i]}：中位 ${fmt(md, 1)}，Q1 ${fmt(q1, 1)}，Q3 ${fmt(q3, 1)}，範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`}</title>
-            </rect>
+            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className={props.hl && props.hl[i] ? "box boxbad" : "box"} data-tip={props.tip ? props.tip(i) : `${props.labels[i]}\n中位 ${fmt(md, 1)}\nQ1 ${fmt(q1, 1)}、Q3 ${fmt(q3, 1)}\n範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`} />
             <line x1={cx - w / 2} x2={cx + w / 2} y1={y(md)} y2={y(md)} className="med" />
           </g>
         );
@@ -315,6 +306,72 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
 }
 
 /** 圖下方的圖例列 */
+/** 圖表即時提示：任何圖裡帶 data-tip 的元素（點、長條、盒子、焊墊），滑鼠移上去立刻顯示；
+    手機與觸控筆點一下顯示、點別處收起；捲動或按 Esc 收起。整頁只掛一個（App 最外層）。
+    內容是純文字，用「\n」分行。取代原生 <title>（要停約 1 秒才出現，觸控裝置看不到）。 */
+export function ChartTip() {
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  const pinned = useRef(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const find = (t: EventTarget | null) => (t && (t as Element).closest ? (t as Element).closest("svg [data-tip]") : null);
+    const touchy = (e: Event) => { const k = (e as PointerEvent).pointerType; return k === "touch" || k === "pen"; };
+    const show = (el: Element, e: MouseEvent) => setTip({ text: el.getAttribute("data-tip") || "", x: e.clientX, y: e.clientY });
+    const over = (e: Event) => {
+      if (touchy(e)) return;
+      const el = find(e.target);
+      if (el) { pinned.current = false; show(el, e as MouseEvent); } else if (!pinned.current) setTip(null);
+    };
+    const move = (e: Event) => {
+      if (touchy(e) || pinned.current) return;
+      const el = find(e.target);
+      if (el) show(el, e as MouseEvent);
+    };
+    const out = (e: Event) => {
+      if (touchy(e) || pinned.current) return;
+      if (!find((e as MouseEvent).relatedTarget)) setTip(null);
+    };
+    const down = (e: Event) => {
+      if (!touchy(e)) return;
+      const el = find(e.target);
+      if (el) { pinned.current = true; show(el, e as MouseEvent); } else { pinned.current = false; setTip(null); }
+    };
+    const hide = () => { pinned.current = false; setTip(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    document.addEventListener("pointerover", over);
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerout", out);
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", hide, true);
+    return () => {
+      document.removeEventListener("pointerover", over);
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerout", out);
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("scroll", hide, true);
+    };
+  }, []);
+  // 放在指標右下方；超出視窗時改放左邊或上方
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !tip) return;
+    const w = el.offsetWidth, h = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, gap = 14;
+    let left = tip.x + gap, top = tip.y + gap;
+    if (left + w > vw - 8) left = Math.max(8, tip.x - gap - w);
+    if (top + h > vh - 8) top = Math.max(8, tip.y - gap - h);
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }, [tip]);
+  if (!tip || !tip.text) return null;
+  return (
+    <div ref={box} className="ctip" role="tooltip" data-testid="chart-tip" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+      {tip.text.split("\n").map((l, i) => (i === 0 ? <b key={i}>{l}</b> : <span key={i}>{l}</span>))}
+    </div>
+  );
+}
+
 export function Legend(props: { children: ReactNode }) {
   return <p className="legend small">{props.children}</p>;
 }
@@ -339,7 +396,7 @@ export function Lines(props: { labels: string[]; series: { name: string; values:
       {props.series.map((s, k) => (
         <g key={k} className={s.cls}>
           <path d={path(s.values)} fill="none" />
-          {s.values.map((v, i) => (ok(v) ? <circle key={i} cx={x(i)} cy={y(v)} r={r0}><title>{`${s.name} ${props.labels[i]}：${fmt(v, props.digits ?? 2)}`}</title></circle> : null))}
+          {s.values.map((v, i) => (ok(v) ? <circle key={i} cx={x(i)} cy={y(v)} r={r0} data-tip={`${props.labels[i]}\n${s.name} ${fmt(v, props.digits ?? 2)}`} /> : null))}
         </g>
       ))}
       <XTicks xs={props.labels.map((_, i) => x(i))} labels={props.labels} w={W} y={H - B + 16} maxChars={7} />
@@ -395,9 +452,7 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
         </g>
       ))}
       {order.map((s, k) => (
-        <path key={k} className={s.bad ? "pbad" : "pok"} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")}>
-          <title>{s.label}</title>
-        </path>
+        <path key={k} className={s.bad ? "pbad" : "pok"} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${fmt(s.data[i], 1)}%`).join("\n")}`} />
       ))}
     </svg>
   );
@@ -425,9 +480,7 @@ export function Radar(props: { axes: string[]; series: { label: string; data: nu
       })}
       <text x={cx + 4} y={at(0, 100)[1] - 3} className="tick">100%</text>
       {props.series.map((s, k) => (
-        <polygon key={k} points={s.data.map((v, i) => at(i, v).map((q) => q.toFixed(1)).join(",")).join(" ")} className={"rs p" + ((k % 7) + 1)}>
-          <title>{`${s.label}：${s.data.map((v) => fmt(v, 1) + "%").join("、")}`}</title>
-        </polygon>
+        <polygon key={k} points={s.data.map((v, i) => at(i, v).map((q) => q.toFixed(1)).join(",")).join(" ")} className={"rs p" + ((k % 7) + 1)} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${fmt(s.data[i], 1)}%`).join("\n")}`} />
       ))}
     </svg>
   );

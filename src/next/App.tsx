@@ -8,7 +8,7 @@ import { placeLight } from "../app/place-match.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
 import { CHART_KINDS, isChartKind } from "../app/item.mts";
-import type { ChartKind, ChartPanel, ItemView } from "../app/item.mts";
+import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
 import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
@@ -19,7 +19,7 @@ import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMod
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
-import { Bars, Boxes, Legend, LineLimit, Scatter, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
+import { Bars, Boxes, ChartTip, Legend, LineLimit, Scatter, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
 import { textWidth } from "../app/ticks.mts";
 import { fetchBytes, listPlaces, openRecord, openShare, pageMeasurements } from "./cloud.mts";
 import type { CloudRecord, Opened } from "./cloud.mts";
@@ -307,6 +307,7 @@ export function App() {
 
   return (
     <div className="app">
+      <ChartTip />
       <header className="top">
         <div className="brand">SPI·SPC 分析台</div>
         <nav className="order" aria-label="分析順序">
@@ -1606,12 +1607,8 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
           const ta = fmt(props.a[i], props.d), tb = fmt(props.b[i], props.d);
           return (
             <g key={g}>
-              <rect x={xa} y={y(props.a[i])} width={w} height={H - B - y(props.a[i])} rx={Math.min(3, w / 4)} className="ba">
-                <title>{`A ${g} ${ta}`}</title>
-              </rect>
-              <rect x={xb} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} rx={Math.min(3, w / 4)} className="bb">
-                <title>{`B ${g} ${tb}`}</title>
-              </rect>
+              <rect x={xa} y={y(props.a[i])} width={w} height={H - B - y(props.a[i])} rx={Math.min(3, w / 4)} className="ba" data-tip={`${g}\nA ${props.names[0]}：${ta}`} />
+              <rect x={xb} y={y(props.b[i])} width={w} height={H - B - y(props.b[i])} rx={Math.min(3, w / 4)} className="bb" data-tip={`${g}\nB ${props.names[1]}：${tb}`} />
               {/* 長條上直接標數值；0 的長條看不到，數值仍會寫出 */}
               {fit && <text x={xa + w / 2} y={y(props.a[i]) - 4} className="vlab" textAnchor="end">{ta}</text>}
               {fit && <text x={xb + w / 2} y={y(props.b[i]) - 4} className="vlab" textAnchor="start">{tb}</text>}
@@ -1857,7 +1854,7 @@ function ItemPage(props: {
         </div>
         {item.rejected && <p className="note">無法判定：{item.reason}</p>}
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
-        <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} />
+        <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} rules={item.rules} />
         {item.second && (
           <>
             <h3 className="sub">{item.second.title}</h3>
@@ -2430,7 +2427,15 @@ function boardList(b: string[]) {
 }
 
 /** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），判異點標紅 */
-function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void }) {
+/** 管制圖點的提示：板號、數值、界限；判異點列出觸發的規則 */
+function ctlTip(panel: ChartPanel, p: ChartPanel["pts"][number], rules?: RuleHit[]) {
+  const val = panel.names ? `${panel.names[0]} ${fmt(p.v)}、${panel.names[1]} ${fmt(p.v2 ?? NaN)}` : `${fmt(p.v)}`;
+  const lim = [Number.isFinite(p.ucl) ? `UCL ${fmt(p.ucl)}` : "", Number.isFinite(p.lcl) ? `LCL ${fmt(p.lcl)}` : ""].filter(Boolean).join("／");
+  const hits = p.flagged ? (rules || []).filter((r) => r.boards.includes(p.lab)).map((r) => r.name) : [];
+  return [p.lab, `${val}${panel.unit ? " " + panel.unit : ""}`, lim, p.flagged ? `判異${hits.length ? "：" + hits.join("、") : ""}` : ""].filter(Boolean).join("\n");
+}
+
+function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void; rules?: RuleHit[] }) {
   const { panel } = props;
   // 座標寬＝容器實際寬（docs/chart-standard.md S1）；左邊界要放得下「UCL 105.03」這類 12px 標字與直書單位
   const [svgRef, W] = useFitWidth(680);
@@ -2482,10 +2487,9 @@ function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; o
             cy={y(vv)}
             r={p.flagged ? 5 : pts.length <= 60 ? 3.5 : 2.5}
             data-lab={p.lab}
+            data-tip={ctlTip(panel, p, props.rules)}
             onClick={props.onPoint ? () => props.onPoint && props.onPoint(p.lab) : undefined}
-          >
-            <title>{panel.names ? `${p.lab}：${panel.names[0]} ${fmt(p.v)}、${panel.names[1]} ${fmt(p.v2 ?? NaN)} ${panel.unit}` : `${p.lab}：${fmt(p.v)} ${panel.unit}`}</title>
-          </circle>
+          />
         ) : null;
       })}
       <g className="ticks">
@@ -2648,9 +2652,7 @@ function DistPanel(props: { item: ItemView }) {
           ))}
           <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>筆數</text>
           {bins.map((b, i) => (
-            <rect key={i} x={x(b.lo) + 1} width={Math.max(0, x(b.hi) - x(b.lo) - 2)} y={y(b.count)} height={H - B - y(b.count)}>
-              <title>{`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}：${fmtInt(b.count)} 筆`}</title>
-            </rect>
+            <rect key={i} x={x(b.lo) + 1} width={Math.max(0, x(b.hi) - x(b.lo) - 2)} y={y(b.count)} height={H - B - y(b.count)} data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆`} />
           ))}
           <line className="axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
           {xt.ticks.map((v) => (
@@ -2871,21 +2873,17 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void }) {
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "");
-          const tip = `${p.key}（${p.group}）：${d.label} ${fmt(p.v, 1)} ${d.unit}，比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "，這片板在此判為不良" : `，${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}`;
+          const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}`;
           return p.round ? (
-            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} onClick={() => props.onSpot(p.key)}>
-              <title>{tip}</title>
-            </circle>
+            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => props.onSpot(p.key)} />
           ) : (
-            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} onClick={() => props.onSpot(p.key)}>
-              <title>{tip}</title>
-            </rect>
+            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => props.onSpot(p.key)} />
           );
         })}
       </svg>
       <p className="small" data-testid="bmap-how">
         怎麼看：每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
-        紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
+        紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
       </p>
       <p className="legend">
         <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}
@@ -3229,9 +3227,7 @@ function MultiVariCard(props: { rel: RelationsView }) {
         ))}
         <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>{`各板平均（${props.rel.unit}）`}</text>
         {strata.map((s, i) => (
-          <polyline key={s.key} className={"mvl s" + i} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")}>
-            <title>{s.key}</title>
-          </polyline>
+          <polyline key={s.key} className={"mvl s" + i} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")} data-tip={s.key} />
         ))}
         {ends.map((e) => (
           <g key={"e" + e.key}>
