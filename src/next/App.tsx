@@ -323,6 +323,7 @@ export function App() {
               className={"step" + (layer === l.key ? " on" : "") + (l.key === "report" ? " side" : "")}
               aria-current={layer === l.key ? "page" : undefined}
               disabled={l.key !== "load" && !started}
+              title={l.key !== "load" && !started ? "載入資料並開始分析後可用" : undefined}
               onClick={() => go(l.key)}
             >
               {l.label}
