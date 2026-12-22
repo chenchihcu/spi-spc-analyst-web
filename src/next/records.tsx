@@ -2,8 +2,8 @@
    讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import type { AuditEntry, DbRecord } from "./engine.mjs";
-import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
+import type { AuditEntry, DbRecord, PlaceRef } from "./engine.mjs";
+import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, placeRefs, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
 
 type Tab = "spi" | "place" | "layout" | "audit";
 const TABS: [Tab, string][] = [
@@ -36,6 +36,8 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [dialog, setDialog] = useState<null | { mode: "rename" | "new-batch" | "correct"; rec: DbRecord }>(null);
+  /** 刪除的座標檔仍被量測引用時，第二段確認：列出引用，按「仍要刪除」才送出 */
+  const [delWarn, setDelWarn] = useState<null | { ids: string[]; items: { place: DbRecord; count: number | null; refs: PlaceRef[] }[] }>(null);
 
   useEffect(() => {
     let live = true;
@@ -84,6 +86,14 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
     }
   }
 
+  function deleteIds(ids: string[]) {
+    act(`已處理刪除 ${ids.length} 筆`, async () => {
+      const res = await db.batchDelete(ids);
+      const failed = (res && res.failed) || [];
+      if (failed.length) throw new Error(`有 ${failed.length} 筆沒有刪除：${failed.map((x) => x.error).join("；")}`);
+    });
+  }
+
   function toggle(id: string) {
     setSel((s) => {
       const n = new Set(s);
@@ -104,7 +114,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
         <div className="modal-body">
           <div className="charts" role="tablist" aria-label="記錄類型">
             {TABS.map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); }}>
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); setDelWarn(null); }}>
                 {label}
                 {k !== "audit" && all ? ` ${counts[k] || 0}` : ""}
               </button>
@@ -152,7 +162,6 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                         <div className="charts">
                           <button type="button" className="btn" disabled={busy} onClick={() => act(`已下載 ${r.name}`, async () => { if (!(await downloadRecord(r))) throw new Error("注意：檔案指紋與上傳時不同"); })}>下載</button>
                           {db.isAdmin && <button type="button" className="btn ghost" disabled={busy} onClick={() => setDialog({ mode: "rename", rec: r })}>重新命名</button>}
-                          {r.kind === "place" && r.lifecycle !== "archived" && !r.isDefault && <button type="button" className="btn ghost" disabled={busy} onClick={() => act(`已設為預設座標檔`, () => db.setDefaultPlace(r.id))}>設為預設</button>}
                           {r.kind === "place" && db.isAdmin && r.lifecycle !== "archived" && <button type="button" className="btn ghost" disabled={busy} onClick={() => window.confirm(`確定封存 ${r.part} ${r.rev} ${r.side}？歷史量測的對應證明與讀取不受影響，封存後不可再用於新的量測匯入。`) && act("座標檔已封存", () => db.manage(r.id, "archive_place"))}>封存</button>}
                           {r.kind === "spi" && db.isAdmin && r.lifecycle === "pending_review" && (
                             <>
@@ -166,24 +175,74 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                   })}
                 </ul>
               )}
-              {sel.size > 0 && (
+              {sel.size > 0 && !delWarn && (
                 <div className="charts modal-foot">
                   <span className="mute small">已選 {sel.size} 筆</span>
                   <button
                     type="button"
                     className="btn danger"
                     disabled={busy}
-                    onClick={() =>
-                      window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後無法復原（稽核紀錄會保留）。`) &&
-                      act(`已處理刪除 ${sel.size} 筆`, async () => {
-                        const res = await db.batchDelete([...sel]);
-                        const failed = (res && res.failed) || [];
-                        if (failed.length) throw new Error(`有 ${failed.length} 筆沒有刪除：${failed.map((x) => x.error).join("；")}`);
-                      })
-                    }
+                    onClick={async () => {
+                      if (!window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後無法復原（稽核紀錄會保留）。`)) return;
+                      const ids = [...sel];
+                      const places = (all || []).filter((r) => r.kind === "place" && sel.has(r.id));
+                      if (places.length) {
+                        setBusy(true);
+                        const items = await Promise.all(
+                          places.map(async (place) => {
+                            try {
+                              const r = await placeRefs(place.id, ids);
+                              return { place, count: r.count as number | null, refs: r.refs };
+                            } catch {
+                              return { place, count: null, refs: [] as PlaceRef[] };
+                            }
+                          }),
+                        );
+                        setBusy(false);
+                        const hit = items.filter((x) => x.count !== 0);
+                        if (hit.length) {
+                          setDelWarn({ ids, items: hit });
+                          return;
+                        }
+                      }
+                      deleteIds(ids);
+                    }}
                   >
                     刪除選取
                   </button>
+                </div>
+              )}
+              {delWarn && (
+                <div className="warnbox" role="alertdialog" aria-label="座標檔仍被量測使用" data-testid="place-refs-warn">
+                  <p>
+                    <b>以下座標檔仍被量測使用。</b>刪除後，這些量測重新開啟時不會套用座標（量測本身保留）。
+                  </p>
+                  {delWarn.items.map(({ place, count, refs }) => (
+                    <div key={place.id}>
+                      <p className="small">
+                        <b>{[place.part, place.rev, sideTxt(place.side)].filter(Boolean).join(" ")}</b>：{count == null ? "無法計算引用筆數" : `${count} 筆量測`}
+                      </p>
+                      {refs.length > 0 && (
+                        <ul className="small">
+                          {refs.map((x) => (
+                            <li key={x.id}>
+                              {[x.lot && `批號 ${x.lot}`, x.workOrder && `工單 ${x.workOrder}`, x.measuredDate && `量測 ${x.measuredDate}`, x.name].filter(Boolean).join(" · ")}
+                              {(LIFE[x.lifecycle] || LIFE.legacy)[0] !== "有效" ? `（${(LIFE[x.lifecycle] || LIFE.legacy)[0]}）` : ""}
+                            </li>
+                          ))}
+                          {count != null && count > refs.length && <li>另 {count - refs.length} 筆</li>}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                  <div className="charts">
+                    <button type="button" className="btn danger" disabled={busy} onClick={() => { const ids = delWarn.ids; setDelWarn(null); deleteIds(ids); }}>
+                      仍要刪除
+                    </button>
+                    <button type="button" className="btn" disabled={busy} onClick={() => setDelWarn(null)}>
+                      取消
+                    </button>
+                  </div>
                 </div>
               )}
             </>

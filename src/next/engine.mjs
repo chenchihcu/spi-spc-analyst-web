@@ -256,6 +256,17 @@ export function recordsDb() {
   return RecDB;
 }
 
+/** 仍引用這個座標檔的量測：{ count, refs（最新 10 筆）}；exclude＝同批一併刪除的量測 id */
+export async function placeRefs(id, exclude = []) {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") throw new Error("需要登入雲端資料庫");
+  const ex = exclude.length ? "&exclude=" + encodeURIComponent(exclude.join(",")) : "";
+  const j = await db.jfetch("/api/records?place_refs=" + encodeURIComponent(id) + ex);
+  const refs = (Array.isArray(j.refs) ? j.refs : []).map((r) => ({ id: String(r.id), part: String(r.part || ""), rev: String(r.rev || ""), side: String(r.side || ""), lot: String(r.lot || ""), workOrder: String(r.work_order || ""), measuredDate: String(r.measured_date || ""), lifecycle: String(r.lifecycle || "legacy"), name: String(r.name || ""), created: Number(r.created) || 0 }));
+  return { count: Number(j.count) || 0, refs };
+}
+
 /** 取回原始檔（核對指紋）並下載；回傳指紋是否相符 */
 export async function downloadRecord(rec) {
   const g = await recordsDb().get(rec);
