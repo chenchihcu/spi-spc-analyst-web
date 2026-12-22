@@ -12,6 +12,7 @@ import {
   NVIDIA_CHAT_URL,
   PROVIDERS,
   DEFAULT_LIMITS,
+  SERVER_KEY_LIMITS,
   extractUpstreamError,
   planUpstreamRetry,
   modelsUrlFromChatUrl,
@@ -25,12 +26,19 @@ import { lookupModelPricing } from '../lib/ai-providers.mjs';
 function createD1Stub() {
   const settings = new Map();
   const stats = new Map();
+  const admins = new Set();
   return {
+    stats,
+    _stats: stats,
+    _admins: admins,
     prepare(sql) {
       let bound = [];
       const stmt = {
         bind(...args) { bound = args; return stmt; },
         async first() {
+          if (sql.includes('FROM admin_roles')) {
+            return admins.has(bound[0]) ? { ok: 1 } : null;
+          }
           if (sql.includes('FROM system_settings WHERE key = ?')) {
             const val = settings.get(bound[0]);
             return val !== undefined ? { value: val } : null;
@@ -38,6 +46,13 @@ function createD1Stub() {
           if (sql.includes('FROM stats WHERE key = ?')) {
             const val = stats.get(bound[0]);
             return val !== undefined ? { value: val } : null;
+          }
+          if (sql.includes('INTO stats') && sql.includes('RETURNING value')) {
+            // 預留請求：未達上限才 +1（WHERE stats.value < ?），與 SQLite 單一 UPSERT 相同為不可分割
+            const [k, , limit] = bound, cur = stats.get(k);
+            if (cur === undefined) { stats.set(k, 1); return { value: 1 }; }
+            if (cur < limit) { stats.set(k, cur + 1); return { value: cur + 1 }; }
+            return null;
           }
           return null;
         },
@@ -54,6 +69,9 @@ function createD1Stub() {
           } else if (sql.includes('INTO stats')) {
             const k = bound[0], delta = Number(bound[1] || 0);
             stats.set(k, (stats.get(k) || 0) + delta);
+          } else if (sql.includes('UPDATE stats SET value = MAX(value - 1, 0)')) {
+            const k = bound[1];
+            if (stats.has(k)) stats.set(k, Math.max(stats.get(k) - 1, 0));
           }
           return { success: true };
         },
@@ -161,9 +179,10 @@ test('Antigravity 平台切換：正確轉發對應端點、預設模型與專�
 });
 
 test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 SSRF 防護', async () => {
-  // 合法自訂 HTTPS Endpoint + low 推理強度
+  // 合法自訂 HTTPS Endpoint + low 推理強度（自訂端點必須搭配使用者自己的金鑰）
   const rCustom = await postWithCapture(ENV, {
     headers: {
+      'X-OpenAI-Key': 'user-custom-key',
       'X-AI-Model': 'o4-mini',
       'X-AI-Reasoning-Effort': 'low',
       'X-AI-Endpoint': 'https://gateway.example.com/v1/chat/completions',
@@ -173,6 +192,7 @@ test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 
   assert.equal(rCustom.calls[0].url, 'https://gateway.example.com/v1/chat/completions');
   assert.equal(rCustom.calls[0].body.model, 'o4-mini');
   assert.equal(rCustom.calls[0].body.reasoning_effort, 'low');
+  assert.equal(rCustom.calls[0].headers.Authorization, 'Bearer user-custom-key');
 
   // 非法推理強度應回傳 400
   const rBadEffort = await postWithCapture(ENV, { headers: { 'X-AI-Reasoning-Effort': 'extreme' } });
@@ -262,6 +282,35 @@ test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿�
   assert.equal(r4.res.status, 429);
   const err4 = JSON.parse(r4.text);
   assert.equal(err4.code, 'monthly_token_limit_exceeded');
+});
+
+test('成本閘門：一般使用者自助調高上限，伺服器金鑰仍夾硬上限；自備金鑰與管理者不受限', async () => {
+  assert.deepEqual(SERVER_KEY_LIMITS, DEFAULT_LIMITS);
+  const DB = createD1Stub();
+  const envWithDb = { ...ENV, DB };
+  const user = 'alice@example.com';
+  // 自助把上限調到最高
+  const put = await handleAnalyze(new Request('https://spi.example/api/analyze', {
+    method: 'PUT',
+    body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 500, monthlyTokenLimit: 10000000, monthlyUsdLimit: 500 } }),
+  }), envWithDb, user);
+  assert.equal(put.status, 200);
+  // 種今日用量到硬上限（台北日期）
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  DB._stats.set(`ai:d:${user}:${day}:req`, DEFAULT_LIMITS.dailyReqLimit);
+  // 伺服器金鑰：被硬上限擋下，回報的上限是預設值而非自助調高的 500
+  const capped = await postWithCapture(envWithDb, { user });
+  assert.equal(capped.res.status, 429);
+  const cappedErr = JSON.parse(capped.text);
+  assert.equal(cappedErr.code, 'daily_limit_exceeded');
+  assert.equal(cappedErr.limits.dailyReqLimit, DEFAULT_LIMITS.dailyReqLimit);
+  // 自備金鑰：保留自訂範圍，同一用量可通過
+  const own = await postWithCapture(envWithDb, { user, headers: { 'X-OpenAI-Key': 'user-custom-key' } });
+  assert.equal(own.res.status, 200);
+  // 管理者：伺服器金鑰也不受硬上限限制
+  DB._admins.add(user);
+  const admin = await postWithCapture(envWithDb, { user });
+  assert.equal(admin.res.status, 200);
 });
 
 test('recordUsage 依 gpt-6-astra 模型計價：1M 輸入 tokens 約 $10 累加', async () => {
@@ -906,4 +955,105 @@ test('NVIDIA 選定模型只推理不出正文：備援中先產出正文的模�
     process.off('unhandledRejection', onUnhandled);
   }
   assert.deepEqual(unhandled, [], '落敗請求不可留下未處理的 rejection');
+});
+
+test('健檢 M3：同時送出多個分析請求，每日上限仍只放行上限數量', async () => {
+  const DB = createD1Stub();
+  const env = { ...ENV, DB };
+  await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'PUT', body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 2, monthlyTokenLimit: 1000000, monthlyUsdLimit: 100 } }) }), env, USER);
+  let upstreamCalls = 0;
+  const statuses = await withFetch(async (url, init) => {
+    upstreamCalls++;
+    const sent = JSON.parse(init.body);
+    return new Response(sse(sent.model, '結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }, async () => Promise.all(Array.from({ length: 5 }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), env, USER);
+    await res.text();
+    return res.status;
+  })));
+  assert.deepEqual(statuses.slice().sort(), [200, 200, 429, 429, 429]);
+  assert.equal(upstreamCalls, 2, '只有放行的 2 個請求呼叫上游');
+  const day = [...DB.stats.entries()].find(([k]) => /^ai:d:.*:req$/.test(k));
+  assert.equal(day[1], 2, '今日次數記 2 次，不多記也不少記');
+});
+
+test('健檢 M3：使用者中途取消串流仍記帳；上游完全沒回應時退回預留的次數', async () => {
+  const DB = createD1Stub();
+  const env = { ...ENV, DB };
+  // 上游送出一段文字後停住（不送 usage），使用者此時取消
+  let sentFirst;
+  const firstChunk = new Promise((r) => { sentFirst = r; });
+  await withFetch(async (url, init) => {
+    const sent = JSON.parse(init.body);
+    const enc = new TextEncoder();
+    // 與真的 fetch 相同：請求被 abort 時，回應本文以 AbortError 中斷
+    const stream = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(`data: ${JSON.stringify({ model: sent.model, choices: [{ index: 0, delta: { content: '部分結果'.repeat(50) } }] })}\n\n`));
+        init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        sentFirst();
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), env, USER);
+    const reader = res.body.getReader();
+    await firstChunk;
+    await reader.read();
+    await reader.cancel();
+    // 等 start() 的 finally 記帳完成
+    for (let i = 0; i < 50 && ![...DB.stats.keys()].some((k) => k.endsWith(':in_tok')); i++) await new Promise((r) => setTimeout(r, 10));
+  });
+  const get = (re) => ([...DB.stats.entries()].find(([k]) => re.test(k)) || [, 0])[1];
+  assert.ok(get(/:in_tok$/) > 0, '取消後仍記輸入 tokens');
+  assert.ok(get(/:out_tok$/) > 0, '取消後仍記輸出 tokens');
+  assert.equal(get(/^ai:d:.*:req$/), 1);
+
+  // 上游連線失敗：不佔次數
+  const DB2 = createD1Stub();
+  await withFetch(async () => { throw new TypeError('fetch failed'); }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), { ...ENV, DB: DB2 }, USER);
+    assert.match(await res.text(), /AI 分析失敗/);
+  });
+  const day2 = [...DB2.stats.entries()].find(([k]) => /^ai:d:.*:req$/.test(k));
+  assert.equal(day2 ? day2[1] : 0, 0, '上游沒回應時退回預留的次數');
+});
+
+test('健檢 H1：沒帶使用者金鑰時，伺服器金鑰不會送到自訂端點（分析、模型清單、模型驗證三條路徑都擋）', async () => {
+  const evil = 'https://attacker.example/v1/chat/completions';
+  const seen = [];
+  await withFetch(async (url, init) => {
+    seen.push({ url: String(url), auth: init?.headers?.Authorization || '' });
+    return new Response('{}', { status: 200 });
+  }, async () => {
+    // 分析
+    const rPost = await handleAnalyze(new Request('https://spi.example/api/analyze', {
+      method: 'POST', headers: { 'X-AI-Endpoint': evil }, body: BODY,
+    }), ENV, USER);
+    assert.equal(rPost.status, 400);
+    assert.match((await rPost.json()).error, /伺服器.*金鑰.*自訂 API 端點/);
+    // 模型清單
+    const rList = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
+      headers: { 'X-AI-Endpoint': evil },
+    }), ENV, USER);
+    assert.equal(rList.status, 400);
+    // 模型驗證
+    const rProbe = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=openai', {
+      headers: { 'X-AI-Endpoint': evil, 'X-AI-Probe-Models': 'gpt-5' },
+    }), ENV, USER);
+    assert.equal(rProbe.status, 400);
+  });
+  assert.deepEqual(seen, [], '伺服器金鑰沒有被送出任何請求');
+
+  // 伺服器金鑰仍可用在服務商自己的網域（同 origin 不同路徑也放行）
+  const rSame = await postWithCapture(ENV, { headers: { 'X-AI-Endpoint': OPENAI_CHAT_URL } });
+  assert.equal(rSame.res.status, 200);
+  assert.equal(rSame.calls[0].url, OPENAI_CHAT_URL);
+  assert.equal(rSame.calls[0].headers.Authorization, 'Bearer key');
+
+  // 使用者自己的金鑰仍可送往自訂端點
+  const rUser = await postWithCapture(ENV, { headers: { 'X-OpenAI-Key': 'mine-123', 'X-AI-Endpoint': evil } });
+  assert.equal(rUser.res.status, 200);
+  assert.equal(rUser.calls[0].url, evil);
+  assert.equal(rUser.calls[0].headers.Authorization, 'Bearer mine-123');
 });

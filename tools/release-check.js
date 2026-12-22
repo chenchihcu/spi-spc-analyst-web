@@ -12,15 +12,28 @@ const scansOnly = args.includes("--scans-only");
 
 const ROOT = path.join(__dirname, "..");
 const read = (f) => (fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), "utf8") : null);
-const html = read("spi-spc.html") || "";
 const out = {};
 const put = (k, status, messages) => (out[k] = { status, messages });
+// 掃描對象是實際部署的首頁：tools/release-home.mjs 用 build:cloudflare 同一個 renderNextHtml 建置 .build/release-home.html，
+// 並列出打包進首頁的本專案原始碼（除錯殘留只掃這些，不掃 React 等第三方套件）。舊版 spi-spc.html 已不部署，
+// 只用於下方 sync 關卡與共用模組測試（健檢 H4：以前版本、除錯殘留、CDN 鎖版都在掃 spi-spc.html）。
+let html = "", homeSrc = "", homeErr = "";
+try {
+  const j = JSON.parse(String(execSync("node tools/release-home.mjs", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 })).trim().split("\n").pop());
+  html = read(j.file) || "";
+  homeSrc = (j.modules || []).map((f) => read(f) || "").join("\n");
+  if (!html) homeErr = `建置結果 ${j.file} 是空的`;
+  else if (!homeSrc) homeErr = "建置結果沒有列出本專案原始碼模組";
+} catch (e) {
+  homeErr = String(e.stderr || e.stdout || e.message || "").trim().split("\n")[0].slice(0, 200) || "無輸出";
+}
 
 // 1. 版本與封裝
 {
   const m = [], ver = (html.match(/id="appVer">([^<]+)</) || [])[1], built = (html.match(/id="appBuilt">([^<]*)</) || [])[1];
   let st = "pass";
-  if (!ver) { st = "fail"; m.push("FACT: 主頁找不到版本號 #appVer"); }
+  if (homeErr) { st = "fail"; m.push(`FACT: 無法建置部署首頁（node tools/release-home.mjs）：${homeErr}`); }
+  else if (!ver) { st = "fail"; m.push("FACT: 主頁找不到版本號 #appVer"); }
   else if (!/^v\d+\.\d+\.\d+$/.test(ver)) { st = "fail"; m.push(`FACT: 版本號 ${ver} 不是語意化版本 vMAJOR.MINOR.PATCH`); }
   else m.push(`FACT: 主頁版本 ${ver}`);
   // v10.79.0（#280）起原始碼的更新時間留空，build 時才注入；留空或合法時間都算通過，其他值仍擋下
@@ -52,10 +65,11 @@ const put = (k, status, messages) => (out[k] = { status, messages });
     'console.warn("Export item error:", t, e)'
   ];
   // 判斷是否有後端的那一行（HAS_API）刻意列出本機位址，供本機測試分享功能，不算殘留
-  const scan = html.split("\n").filter((l) => !/const HAS_API=/.test(l)).join("\n");
+  const scan = homeSrc.split("\n").filter((l) => !/const HAS_API=/.test(l)).join("\n");
   const diagnosticScan = approvedDiagnostics.reduce((source, call) => source.replace(call, ""), scan);
   const m = Object.entries(pats).map(([k, re]) => [k, (diagnosticScan.match(re) || []).length]).filter(([, n]) => n);
-  put("debug", m.length ? (m.some(([k]) => k === "debugger") ? "fail" : "warn") : "pass", m.length ? m.map(([k, n]) => `FACT: ${k} ${n} 處`) : ["FACT: 無 console 輸出、debugger、alert、TODO、本機位址"]);
+  if (homeErr) put("debug", "fail", [`FACT: 無法取得部署首頁的原始碼模組：${homeErr}`]);
+  else put("debug", m.length ? (m.some(([k]) => k === "debugger") ? "fail" : "warn") : "pass", m.length ? m.map(([k, n]) => `FACT: ${k} ${n} 處`) : ["FACT: 無 console 輸出、debugger、alert、TODO、本機位址"]);
 }
 // 4. 文件
 {
@@ -65,10 +79,16 @@ const put = (k, status, messages) => (out[k] = { status, messages });
     const secs = ["快速開始|Getting Started|Install|安裝", "使用|Usage", "設定|Configuration"].filter((p) => new RegExp(`^##\\s*(${p})`, "m").test(rd));
     const m = [`FACT: README 標題${/^# /m.test(rd) ? "存在" : "缺少"}，含 ${secs.length} 個必要段落（快速開始／使用／設定）`];
     let st = /^# /m.test(rd) && secs.length >= 2 ? "pass" : "warn";
-    const tabs = (html.match(/<button class="tab" role="tab" data-tab=/g) || []).length;
+    // 主頁籤：部署首頁（src/next/App.tsx 的 LAYERS）的名稱與數量，README 要一致
+    const app = read("src/next/App.tsx") || "";
+    const layers = [...((app.match(/const LAYERS[^=]*=\s*\[([\s\S]*?)\];/) || [])[1] || "").matchAll(/label:\s*"([^"]+)"/g)].map((x) => x[1]);
+    const tabs = layers.length;
     const claimed = +((rd.match(/(\d+)\s*個主頁籤/) || [])[1] || 0);
-    if (claimed !== tabs) { st = "fail"; m.push(`FACT: README 主頁籤數 ${claimed || "未寫明"}，程式為 ${tabs}`); }
-    else m.push(`FACT: README 主頁籤數與程式一致（${tabs}）`);
+    const missing = layers.filter((l) => !rd.includes(l));
+    if (!tabs) { st = "fail"; m.push("FACT: src/next/App.tsx 找不到 LAYERS 主頁籤清單"); }
+    else if (claimed !== tabs) { st = "fail"; m.push(`FACT: README 主頁籤數 ${claimed || "未寫明"}，程式為 ${tabs}`); }
+    else if (missing.length) { st = "fail"; m.push(`FACT: README 沒寫到主頁籤：${missing.join("、")}`); }
+    else m.push(`FACT: README 主頁籤數與名稱與程式一致（${tabs}）`);
     put("docs", st, m);
   }
 }
@@ -97,7 +117,7 @@ const put = (k, status, messages) => (out[k] = { status, messages });
   const m = [];
   let st = "pass";
   // 外部網址與本站 vendor/ 檔案都需在路徑或檔名中標明版本
-  const urls = [...html.matchAll(/<script src="([^"]+)"/g), ...html.matchAll(/loadScript\("([^"]+)"\)/g)].map((x) => x[1]);
+  const urls = [...new Set([...html.matchAll(/<script src="([^"]+)"/g), ...html.matchAll(/loadScript\("([^"]+)"\)/g)].map((x) => x[1]))];
   for (const u of urls) { const pinned = /\/\d+\.\d+\.\d+\/|@\d+\.\d+\.\d+|\/r\d+\/|-\d+\.\d+\.\d+[.-]|-r\d+[.-]/.test(u); if (!pinned) { st = "fail"; } m.push(`FACT: ${pinned ? "已鎖版" : "未鎖版"} ${u}`); }
   const pkg = read("package.json");
   if (pkg) { const d = { ...(JSON.parse(pkg).devDependencies || {}), ...(JSON.parse(pkg).dependencies || {}) };
@@ -202,7 +222,7 @@ if (scansOnly) {
   const ctr = [...body.matchAll(/<(input|select|textarea)\b([^>]*)>/g)];
   const labels = new Set([...body.matchAll(/<label for="([^"]+)"/g)].map((x) => x[1]));
   const bad = ctr.filter(([, , a]) => { const id = (a.match(/id="([^"]+)"/) || [])[1]; return !/aria-label/.test(a) && !/type="(radio|checkbox|file)"/.test(a) && !(id && labels.has(id)); }).map(([, , a]) => (a.match(/id="([^"]+)"/) || [])[1] || a.trim());
-  put("a11y", bad.length ? "warn" : "pass", bad.length ? [`FACT: ${bad.length} 個控制項缺少標籤：${bad.join("、")}`] : [`FACT: ${ctr.length} 個靜態控制項皆有標籤或包在 label 內`]);
+  put("a11y", bad.length ? "warn" : "pass", bad.length ? [`FACT: ${bad.length} 個控制項缺少標籤：${bad.join("、")}`] : [`FACT: 部署首頁 ${ctr.length} 個靜態控制項皆有標籤或包在 label 內`, "FACT: 其餘控制項由 React 產生，標籤由 UI gate（npm run verify:ui）與新版面測試檢查"]);
 }
 // 8. Web UI gate（.ui-gate.json watch 有變更時須有效之 .ui-gate/result.json）
 {
