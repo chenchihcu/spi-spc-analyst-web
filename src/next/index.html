@@ -248,12 +248,22 @@ svg.bars .vlab{fill:var(--ink);font-size:12px}svg.bars .ba,.sw.ba{fill:#8a8880;b
 .cs-box{background:var(--c-3d-bg);border-radius:6px;padding:8px}.cs-profile{width:100%;height:190px;display:block}.cs-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.tbl3{max-height:280px;overflow:auto}
 .ai-pre{max-height:240px;overflow:auto;background:var(--panel);border-radius:6px;padding:8px;font-size:12px;white-space:pre-wrap}
 .ai-out h3,.ai-out h4{font-size:15px;margin:12px 0 6px}.ai-out ul{margin:4px 0 8px 18px;padding:0}.ai-out p{margin:6px 0}
-.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(20,20,19,.45);display:flex;align-items:center;justify-content:center;padding:12px}
-.modal{width:100%;max-width:640px;max-height:90vh;overflow:auto;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 彈出視窗：標題列固定在上、內容區自己捲動（關閉鈕不會捲走）；高度用 dvh 避開手機瀏覽器工具列；開著時背景頁面不跟著捲 */
+.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(20,20,19,.45);display:flex;align-items:center;justify-content:center;padding:12px;overscroll-behavior:contain}
+html:has(.modal-bg){overflow:hidden}
+.modal{width:100%;max-width:640px;max-height:90vh;max-height:90dvh;overflow:hidden;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .modal.wide{max-width:min(100%,1100px)}
 .num-in{width:5.5em;max-width:100%}
-.modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px}.modal-head h2{margin:0;font-size:18px}
-.modal-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.modal-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px}.modal-head h2{margin:0;font-size:18px}
+.modal-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px;margin:-3px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 動作列（儲存、上傳、刪除選取）貼在內容區底部，長表單不用捲到底才看得到 */
+.modal-foot{position:sticky;bottom:-3px;z-index:1;background:var(--bg);border-top:1px solid var(--line);padding:8px 0 3px;margin-top:auto}
+/* 視窗內欄位：欄數比欄位多時欄寬不再被拉滿（單一數字欄不會橫跨整個視窗）；API 金鑰欄含「顯示」鈕，最小寬度較大 */
+.modal .form{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr))}.modal .form.keys{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+/* 視窗本身已會捲動，清單不再另設 360px 內層捲軸；窄螢幕時列的按鈕換到下一行，不擠壓名稱 */
+.modal .recs{max-height:none;overflow:visible}
+.rec-ask{border:1px solid var(--acc);border-radius:8px;padding:10px 12px;background:var(--panel)}.rec-ask .field{flex:1 1 280px}
+@media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:14px;max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:600;padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:13px}
