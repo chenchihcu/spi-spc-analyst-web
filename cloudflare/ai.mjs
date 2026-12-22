@@ -68,6 +68,11 @@ function getServerEnvKey(env, providerId) {
   return String(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY || '').trim();
 }
 
+// 用量與上限讀寫失敗時不擋分析（與原本相同），但要留下紀錄，才知道用量是否漏記（健檢 AI 冗餘碼：空 catch）
+function logDbError(what, e) {
+  console.error(`AI ${what}失敗：${e && e.message ? e.message : e}`);
+}
+
 function sanitizeLimits(raw = {}) {
   const d = Number(raw.dailyReqLimit);
   const t = Number(raw.monthlyTokenLimit);
@@ -138,14 +143,14 @@ async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai'
       usage.monthlyInputTokens * provCfg.inputPricePerM + usage.monthlyOutputTokens * provCfg.outputPricePerM
     );
     usage.monthlyUsd = Math.round((ucost / 1e6) * 10000) / 10000;
-  } catch {}
+  } catch (e) { logDbError('讀 AI 用量', e); }
 
   try {
     const row = await db.prepare(`SELECT value FROM system_settings WHERE key = ? LIMIT 1`).bind(keys.kLimits).first();
     if (row && row.value) {
       limits = sanitizeLimits(JSON.parse(row.value));
     }
-  } catch {}
+  } catch (e) { logDbError('讀 AI 上限', e); }
 
   return { limits, usage, keys };
 }
@@ -237,7 +242,7 @@ async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), pr
     ];
     if (typeof db.batch === 'function') await db.batch(stmts);
     else for (const s of stmts) await s.run();
-  } catch {}
+  } catch (e) { logDbError('記錄 AI 用量', e); }
 }
 
 function detectProviderFromHeaders(req) {

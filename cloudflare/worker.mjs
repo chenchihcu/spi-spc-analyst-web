@@ -498,7 +498,7 @@ async function handleBatchDeleteApi(req, repo, user) {
       `SELECT id, kind FROM records WHERE id IN (${placeholders})`
     ).bind(...chk.ids).all();
     for (const row of results) kindMap.set(row.id, row.kind);
-  } catch {}
+  } catch (e) { console.error(`批次刪除讀紀錄類型失敗，改用原順序：${e && e.message ? e.message : e}`); }
   const orderedIds = [...chk.ids].sort((a, b) => (kindOrder[kindMap.get(a)] ?? 9) - (kindOrder[kindMap.get(b)] ?? 9));
 
   const now = Date.now();
@@ -576,7 +576,7 @@ export default {
     const expiredShares = await env.DB.prepare(`SELECT id FROM shares WHERE exp < ? LIMIT 40`).bind(now).all();
     if (expiredShares.results?.length) {
       for (const s of expiredShares.results) {
-        try { await env.BLOBS.delete(`shares/${s.id}`); } catch {}
+        try { await env.BLOBS.delete(`shares/${s.id}`); } catch (e) { console.error(`R2 刪除過期分享失敗（shares/${s.id}）：${e && e.message ? e.message : e}`); }
       }
       const ids = expiredShares.results.map((x) => x.id);
       const placeholders = ids.map(() => '?').join(',');
