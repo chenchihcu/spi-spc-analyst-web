@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,13 +7,10 @@
 <meta name="claude:search" content="錫膏印刷檢測（SPI）量測資料的離線統計分析工具新版面。先載入量測紀錄並填寫工單、日期、時間、數量等製程資料，再依大方向、項目、細節、相互關係的順序分析。第一層把體積、面積、高度、偏移等 6 個量測項目的 Cpk、趨勢、群組熱圖與缺陷柏拉圖放在同一頁。類似商用 SPC 軟體的儀表板。">
 <style>
 /* 配色：暖灰底、陶土色強調（參考 Claude Code 網站的色調；不使用任何標誌）。判定色（--bad／--warn／--ok）維持獨立，不與強調色混用；文字對底色、面板色的對比都在 4.5 以上 */
-:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1f1e1d);--panel:light-dark(#f0eee6,#262624);--ink:light-dark(#141413,#f5f4ef);--mute:light-dark(#5e5d59,#b0aea5);--line:light-dark(#dedbd0,#3e3d39);--acc:light-dark(#ad4b29,#e08a68);--acct:light-dark(#f6e6dc,#3b2a22);--bad:light-dark(#b3261e,#ff8a80);--badt:light-dark(#f9dedc,#4a1d1a);--warn:light-dark(#8a5a00,#f5c26b);--warnt:light-dark(#fbefd5,#3d3014);--ok:light-dark(#1e6b3a,#8fd6a6);--okt:light-dark(#e3f2e8,#17321f)}
+:root{color-scheme:light;--bg:#faf9f5;--panel:#f0eee6;--ink:#141413;--mute:#5e5d59;--line:#dedbd0;--acc:#ad4b29;--acct:#f6e6dc;--bad:#b3261e;--badt:#f9dedc;--warn:#8a5a00;--warnt:#fbefd5;--ok:#1e6b3a;--okt:#e3f2e8}
 :root{--lo:rgb(61,110,143);--hi:rgb(200,90,40)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-/* 3D 模擬沿用舊版繪圖程式，它從根元素讀顏色給 WebGL 與 canvas，必須是單一色值（不能用 light-dark） */
+/* 3D 模擬沿用舊版繪圖程式，它從根元素讀顏色給 WebGL 與 canvas，必須是單一色值 */
 :root{--ok:#1e6b3a;--warn:#8a5a00;--accent:#A3521D;--muted:#58625B;--ng:#A83327;--grid:rgba(24,32,27,.08);--series2:#3D6E8F;--surface2:#E8ECE6;--c-hairline:rgba(24,32,27,.10);--warn-soft:#F6E9CF;--c-3d-bg:#0D1117;--cs-aperture:#6B7280;--cs-baseline:#6B7280;--cs-label:var(--muted);--cs-limit:var(--warn);--cs-paste:var(--ok);--cs-stencil:var(--muted);--cs-substrate:var(--accent);--cs-target:var(--series2)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}}
-:root[data-theme=dark]{--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
 h1,.brand,.modal-head h2{font-family:"Noto Serif TC","Source Han Serif TC","Songti TC",Georgia,"Times New Roman",serif;letter-spacing:.01em}
@@ -172,7 +169,7 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
 .ctl .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.ctl .rlab{font-size:11px;fill:var(--bad)}.ctl .flag2{fill:var(--bad)}
 /* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
-.svgc,.ctl,.hist,.legend,svg.bars{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a)}
+.svgc,.ctl,.hist,.legend,svg.bars{--acc:#2f6690;--acct:#dde9f2}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}

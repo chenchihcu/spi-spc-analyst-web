@@ -1,4 +1,4 @@
-/* 展示層：系統與 AI 設定（介面主題、AI 服務商與各家金鑰、模型、推理強度、自訂端點、使用量上限與用量，以及擦拭間隔）。
+/* 展示層：系統與 AI 設定（AI 服務商與各家金鑰、模型、推理強度、自訂端點、使用量上限與用量，以及擦拭間隔）。
    與現行版「介面與 AI 服務」設定同一份 localStorage 與同一組函式（src/ui/ai.mjs）：模型選單、模型檢查、計價基準、
    用量上限存到伺服器都呼叫現行版函式；金鑰狀態與用量進度條的判斷在 src/app/ai-settings.mts，與現行版 updateAiKeyBadge、renderAiUsageUI 相同。 */
 import { useEffect, useState } from "react";
@@ -22,8 +22,8 @@ import {
   saveAiCfg,
   saveAiLimitsToServer,
 } from "./engine.mjs";
-import { THEME_KEY, keyBadge, keyStatus, themeOf, usageBars } from "../app/ai-settings.mts";
-import type { Bar, Theme, Usage } from "../app/ai-settings.mts";
+import { keyBadge, keyStatus, usageBars } from "../app/ai-settings.mts";
+import type { Bar, Usage } from "../app/ai-settings.mts";
 
 /** 上限範圍與現行版 snapshotAiInputsToCfg 相同 */
 const LIMITS = {
@@ -40,27 +40,6 @@ function clampLimit(k: LimitKey, raw: unknown): number {
   const r = k === "monthlyUsdLimit" ? Math.round(v * 100) / 100 : Math.round(v);
   return Math.min(Math.max(r, L.min), L.max);
 }
-
-/** 套用主題：跟隨系統時拿掉 data-theme，讓 light-dark() 依系統設定 */
-export function applyTheme(t: Theme) {
-  const root = typeof document !== "undefined" ? document.documentElement : null;
-  if (!root) return;
-  if (t === "auto") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", t);
-}
-export function savedTheme(): Theme {
-  try {
-    return themeOf(localStorage.getItem(THEME_KEY));
-  } catch {
-    return "auto";
-  }
-}
-
-const THEMES: [Theme, string][] = [
-  ["auto", "跟隨系統"],
-  ["light", "明亮"],
-  ["dark", "深色"],
-];
 
 function UsageBar(props: { bar: Bar; label: string; testid: string }) {
   const b = props.bar;
@@ -96,7 +75,6 @@ export function SettingsModal(props: {
   // 伺服器回報的目前服務商：是否有伺服器金鑰、最新用量（存檔後以伺服器回傳的用量為準，與現行版相同）
   const [srv, setSrv] = useState<{ prov: string; hasKey: boolean; usage: Usage | null }>({ prov: "", hasKey: false, usage: null });
   const [wipe, setWipe] = useState(String(props.wipe || 5));
-  const [theme, setTheme] = useState<Theme>(() => savedTheme());
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState(() => String((cfg as { migrationNotice?: string }).migrationNotice || ""));
   const [checking, setChecking] = useState(false);
@@ -177,17 +155,6 @@ export function SettingsModal(props: {
     setMsg(`已清除 ${meta.label} API 金鑰`);
   }
 
-  function pickTheme(t: Theme) {
-    setTheme(t);
-    applyTheme(t);
-    try {
-      if (t === "auto") localStorage.removeItem(THEME_KEY);
-      else localStorage.setItem(THEME_KEY, t);
-    } catch {
-      /* 無法存檔時只套用到這次 */
-    }
-  }
-
   const provIds = Object.keys(AI_PROVIDERS_META);
   const keys: Record<string, string> = Object.fromEntries(provIds.map((p) => [p, String((cfg.providers[p] || {}).apiKey || "")]));
   const srvKeys: Record<string, boolean> = Object.fromEntries(provIds.map((p) => [p, Boolean(AI_SERVER_META[p] && AI_SERVER_META[p].hasServerKey) || (srv.prov === p && srv.hasKey)]));
@@ -224,17 +191,6 @@ export function SettingsModal(props: {
           <button type="button" className="btn ghost" onClick={props.onClose} aria-label="關閉">關閉</button>
         </div>
         <form onSubmit={submit} className="modal-body">
-          <section className="set-sec" aria-labelledby="h-set-ui">
-            <h3 id="h-set-ui">介面</h3>
-            <div className="seg3" role="group" aria-label="主題">
-              {THEMES.map(([t, label]) => (
-                <button key={t} type="button" aria-pressed={theme === t} className={theme === t ? "on" : ""} onClick={() => pickTheme(t)} data-testid={"theme-" + t}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </section>
-
           <section className="set-sec" aria-labelledby="h-set-ai">
             <h3 id="h-set-ai">
               AI 服務與配額{" "}
