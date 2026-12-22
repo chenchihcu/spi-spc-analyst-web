@@ -210,7 +210,7 @@ td.wrap{white-space:normal;min-width:16em}
 .key{display:inline-block;width:12px;height:12px;border-radius:2px}
 /* 分類色盤（docs/chart-standard.md C5）：固定順序、不含紅，s7 為「其他」灰 */
 .s0{background:#257de0;stroke:#257de0}.s1{background:#f47230;stroke:#f47230}.s2{background:#00b894;stroke:#00b894}.s3{background:#f2a600;stroke:#f2a600}.s4{background:#ee7fac;stroke:#ee7fac}.s5{background:#008a17;stroke:#008a17}.s6{background:#6a4ce2;stroke:#6a4ce2}.s7{background:#8a8880;stroke:#8a8880}
-.mv .mvl{fill:none;stroke-width:2;stroke-linejoin:round;background:none}.mv .grid{stroke:var(--line)}.mv .elab{fill:var(--chart-label)}
+.mv .mvl{fill:none;stroke-width:2;stroke-linejoin:round;background:none}.mv .mvhit{fill:none;stroke:transparent;stroke-width:12;pointer-events:stroke}.mv .dim{opacity:.2}.legend .lgbtn{border:1px solid transparent;background:none;border-radius:4px;padding:2px 6px;font:inherit;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px}.legend .lgbtn:hover{border-color:var(--line)}.legend .lgbtn.off{color:var(--mute);text-decoration:line-through}.legend .lgbtn.off .key{opacity:.3}.mv .grid{stroke:var(--line)}.mv .elab{fill:var(--chart-label)}
 .lg{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
 .xv{list-style:none;margin:0;padding:0}
 .xv li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -275,7 +275,7 @@ html:has(.modal-bg){overflow:hidden}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:var(--fs-body);max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:var(--fw-bold);padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:var(--fs-body)}
-@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.legend .lgbtn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 /* 文字規則收尾（docs/typography.md）：放在最後，同權重後者勝。
    圖表內文字的字級用圖表標準的 --chart-fs（12px，與 --fs-caption 相同），字型同介面。
    觸控裝置與窄螢幕的輸入框、選單 16px，避免 iOS Safari 點選時自動放大。 */

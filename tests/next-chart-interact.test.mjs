@@ -200,3 +200,25 @@ test("項目 5：點焊墊 Cpk 排行的長條開到該焊墊；點開孔建議�
   d.querySelector("[data-testid=dfm-chart] rect.on").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await until(() => !d.querySelector("[data-testid=dfm-tbl] tr.pick"), "再按一次取消");
 });
+
+test("項目 6：多變異圖點圖例隱藏／顯示一條線，指到圖例時其他線淡化", async () => {
+  btn(d, "4 關聯分析").click();
+  const mv = await until(() => d.querySelector("[data-testid=multivari]"), "多變異圖");
+  const legend = d.querySelector("[data-testid=multivari-legend]");
+  const keys = [...legend.querySelectorAll("button.lgbtn")];
+  assert.ok(keys.length >= 2, "至少兩條線");
+  const lines = () => mv.querySelectorAll("polyline.mvl").length;
+  const n0 = lines();
+  keys[0].click();
+  await until(() => lines() === n0 - 1, "隱藏一條");
+  assert.equal(keys[0].getAttribute("aria-pressed"), "false");
+  assert.ok(!mv.querySelector(`g[data-key="${keys[0].textContent.trim()}"]`), "那條線不畫");
+  // 指到另一個圖例：其他線淡化
+  hop(win, legend, keys[1]);
+  await until(() => mv.querySelector("g.dim"), "其他線淡化");
+  assert.ok(!mv.querySelector(`g.dim[data-key="${keys[1].textContent.trim()}"]`), "指到的那條不淡化");
+  hop(win, keys[1], legend);
+  await until(() => !mv.querySelector("g.dim"), "移開還原");
+  btn(legend, "全部顯示").click();
+  await until(() => lines() === n0, "全部顯示");
+});
