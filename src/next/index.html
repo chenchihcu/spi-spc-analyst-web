@@ -153,6 +153,10 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 /* 圖表即時提示（ChartTip）：深底淺字、不擋滑鼠；點與長條移上去時加深外框 */
 .ctip{position:fixed;z-index:1000;pointer-events:none;max-width:min(300px,calc(100vw - 16px));background:var(--ink);color:var(--bg);border-radius:6px;padding:6px 10px;font-size:13px;line-height:1.45;display:grid;gap:1px;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px rgb(0 0 0/.18);overflow-wrap:anywhere}.ctip b{font-weight:700}
 svg circle[data-tip]:hover,svg rect[data-tip]:hover{stroke:var(--ink);stroke-width:2}
+/* 板序連動：指到的板畫虛線參考線、點加外框；框選範圍半透明；可框選的管制圖橫向拖曳不捲動頁面 */
+.ctl .hov,.svgc .hov{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;fill:none}.ctl circle.on,.svgc circle.on{stroke:var(--ink);stroke-width:2}
+.ctl .brush{fill:var(--acc);fill-opacity:.12;stroke:var(--acc);stroke-width:1}svg.ctl.brushable{touch-action:pan-y;cursor:crosshair}svg.ctl.brushable circle.hit{cursor:pointer}
+.zoombar{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:4px 0}
 svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:var(--chart-fs);fill:var(--chart-axis)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
 .svgc .bar{fill:var(--acc)}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.svgc .pt{fill:var(--acc)}.svgc circle.bad{cursor:pointer;stroke:var(--bg);stroke-width:1.5}
 .svgc .cl,.svgc .ref{stroke:var(--mute);stroke-width:1.5;fill:none}.svgc .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4;fill:none}.svgc .dot{fill:var(--acc)}.svgc.dense .dot,.svgc.dense .dot2{opacity:.6}
