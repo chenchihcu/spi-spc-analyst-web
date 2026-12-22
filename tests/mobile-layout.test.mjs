@@ -59,9 +59,10 @@ test('2. 登入頁行動版規格 (lib/auth-handler.mjs loginPage)', () => {
   return resp.text().then(html => {
     // a. color-scheme 與 theme-color 及預設明亮主題
     assert.match(html, /<html[^>]*data-theme="light"/i, '登入頁需預設 data-theme="light"');
-    assert.match(html, /<meta\s+name="color-scheme"\s+content="light dark">/i, '需有 color-scheme meta');
+    // 2026-12-22 使用者：「移除深色的介面設定項目, 限定僅有一種」→ 登入頁也只有明亮配色
+    assert.match(html, /<meta\s+name="color-scheme"\s+content="light">/i, '需有 color-scheme meta（只有明亮）');
     assert.match(html, /<meta\s+name="theme-color"[^>]*content="#F2F4F0"/i, '需有淺色 theme-color');
-    assert.match(html, /<meta\s+name="theme-color"[^>]*content="#0F1311"/i, '需有深色 theme-color');
+    assert.doesNotMatch(html, /#0F1311|prefers-color-scheme:\s*dark|data-theme="dark"|spi-theme/i, '登入頁不應有深色主題');
 
     // b. viewport
     assert.match(html, /viewport-fit=cover/i, 'viewport 需包含 viewport-fit=cover');

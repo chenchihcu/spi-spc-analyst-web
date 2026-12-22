@@ -90,9 +90,9 @@ test("記錄不是 email 時不顯示、刪除且不以 HTML 插入", { skip: !J
   assert.equal(d.querySelector("#who img"), null);
 });
 
-test("沿用主程式深色主題；儲存被封鎖時仍可用", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+test("只有明亮配色：存過深色也不套用；儲存被封鎖時仍可用", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dark = await open({ seed: { "spi-theme": "dark" } });
-  assert.equal(dark.d.documentElement.getAttribute("data-theme"), "dark");
+  assert.equal(dark.d.documentElement.getAttribute("data-theme"), "light");
   const blocked = await open({ blockStorage: true });
   assert.equal(blocked.d.documentElement.getAttribute("data-theme"), "light");
   assert.equal(blocked.d.getElementById("who").hidden, true);
