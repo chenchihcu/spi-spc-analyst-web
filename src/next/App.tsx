@@ -32,6 +32,8 @@ import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
 import { RecordsModal } from "./records.tsx";
+import { fmt, fmtInt, fmtP, fmtPEq, fmtPv, errText } from "../app/format.mts";
+import { downloadBlob } from "./download.mts";
 
 type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
 
@@ -71,8 +73,6 @@ declare global {
 }
 const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && window.SPI_OFFLINE);
 
-const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
-const fmtInt = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
 
 export function App() {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -221,7 +221,7 @@ export function App() {
         setStarted(true);
         setLayer("l1");
       })
-      .catch((e) => setLoadError("無法開啟分享連結：" + (e instanceof Error ? e.message : String(e))));
+      .catch((e) => setLoadError("無法開啟分享連結：" + (errText(e))));
   }, []);
 
   /** 加入（或切換到）DOE 範例回合；製程資料沿用目前回合，留在「比較與報告」 */
@@ -285,7 +285,7 @@ export function App() {
     } catch (err) {
       const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
       if (code === "stencil" || code === "height_unit" || code === "decimal_sep") setFileAsk({ name, bytes, need: code, opt, msg: err instanceof Error ? err.message : "" });
-      else setLoadError(err instanceof Error ? err.message : String(err));
+      else setLoadError(errText(err));
     }
   }
 
@@ -570,16 +570,9 @@ function LegacyPanel(props: { onOpen: (name: string, bytes: Uint8Array, stencil:
         props.onOpen(r.name, bytes, r.stencil);
         return;
       }
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = r.name || r.id;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(r.name || r.id, new Blob([bytes as BlobPart]));
     } catch (e) {
-      setErr(`${r.name}：${e instanceof Error ? e.message : String(e)}`);
+      setErr(`${r.name}：${errText(e)}`);
     }
   }
   return (
@@ -911,7 +904,7 @@ function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPla
     const t = setTimeout(() => {
       listPlaces(f, part, side, rev)
         .then((l) => live && (setList(l), setErr("")))
-        .catch((e) => live && (setList([]), setErr(e instanceof Error ? e.message : String(e))));
+        .catch((e) => live && (setList([]), setErr(errText(e))));
     }, 250);
     return () => { live = false; clearTimeout(t); };
   }, [part, rev, side, props.cloudGen]);
@@ -923,7 +916,7 @@ function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPla
       const parsed = await placeFromRecord(rec, await fetchBytes(fetch.bind(globalThis), rec, "座標檔"));
       props.onPick({ rec, parsed, side: rec.side === "BOT" ? "BOT" : rec.side === "TOP" ? "TOP" : side });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errText(e));
     } finally {
       setBusy("");
     }
@@ -1013,7 +1006,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
         setNext(pg.next);
         setTotal(pg.total);
       })
-      .catch((e) => live && setErr(e instanceof Error ? e.message : String(e)));
+      .catch((e) => live && setErr(errText(e)));
     return () => {
       live = false;
     };
@@ -1030,7 +1023,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
       });
       setNext(pg.next);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errText(e));
     } finally {
       setMore(false);
     }
@@ -1048,7 +1041,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
       if (code === "height_unit") setAskUnit(r);
       else if (code === "stencil") setAskThk({ rec: r, unit, need: "stencil" });
       else if (code === "decimal_sep") setAskThk({ rec: r, unit, stencil, need: "decimal_sep", msg: e instanceof Error ? e.message : "" });
-      else setErr(`無法開啟 ${r.part} ${r.rev}：${e instanceof Error ? e.message : String(e)}`);
+      else setErr(`無法開啟 ${r.part} ${r.rev}：${errText(e)}`);
     } finally {
       setBusy(null);
     }
@@ -1406,8 +1399,6 @@ function Pareto(props: { overview: Overview; onMode: (code: string) => void }) {
 }
 
 const LVL_TEXT: Record<string, string> = { ng: "嚴重", warn: "警示", info: "資訊" };
-const fmtPv = (p: number | null) => (p == null || !Number.isFinite(p) ? "" : p < 0.001 ? "p < 0.001" : `p = ${fmt(p, 3)}`);
-const fmtPpm = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
 const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFinite(b) ? `${fmt(a, d)} → ${fmt(b, d)}` : "—");
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
@@ -1514,8 +1505,8 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
           {cmp.nameB} 相對 {cmp.nameA}：{cmp.verdict}
         </h2>
         {cmp.comparable ? <p>
-          改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtPpm(cmp.ppm[0])} → {fmtPpm(cmp.ppm[1])} PPM（{fmtPv(cmp.ppmP)}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
-        </p> : <p>兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。不良 PPM：A {fmtPpm(cmp.ppm[0])}、B {fmtPpm(cmp.ppm[1])}，只列各回合結果，不判整體改善或惡化。</p>}
+          改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtInt(cmp.ppm[0])} → {fmtInt(cmp.ppm[1])} PPM（{fmtPv(cmp.ppmP)}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
+        </p> : <p>兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。不良 PPM：A {fmtInt(cmp.ppm[0])}、B {fmtInt(cmp.ppm[1])}，只列各回合結果，不判整體改善或惡化。</p>}
       </div>
       {!cmp.comparable && <div className="card two" aria-label="各回合套用規格">
         {([["A", cmp.specA], ["B", cmp.specB]] as const).map(([side, specs]) => (
@@ -1552,7 +1543,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
                     {arrow(l.ppkTrend)}
                   </td>
                   <td className="num">
-                    {fmtPpm(l.ppm[0])} → {fmtPpm(l.ppm[1])}
+                    {fmtInt(l.ppm[0])} → {fmtInt(l.ppm[1])}
                     {arrow(l.ppmTrend)}
                     {l.ppmP != null && <span className="mute small"> {fmtPv(l.ppmP)}</span>}
                   </td>
@@ -2001,7 +1992,6 @@ function boardShare(v: string) {
   return Number.isFinite(n) && String(v).trim() !== "" ? `${fmt(n / 1e4, n % 1e4 === 0 ? 0 : 1)}% 的板至少有一個焊墊超出規格` : "";
 }
 const specNum = (sp: { lsl?: unknown; usl?: unknown } | null | undefined, k: "lsl" | "usl") => (sp && typeof sp[k] === "number" && Number.isFinite(sp[k]) ? (sp[k] as number) : null);
-const pv = (p: number) => (p < 0.001 ? "< 0.001" : `＝${fmt(p, 3)}`);
 
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk（與現行版「製程能力」頁同一組函式） */
 function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
@@ -2022,7 +2012,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           <p className="small" data-testid="qq-summary">
             {nm.mixed
               ? "元件群組混合，常態性不具意義；請選單一群組"
-              : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${pv(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${pv(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
+              : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${fmtPEq(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${fmtPEq(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
           </p>
           <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
         </div>
@@ -3346,7 +3336,6 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
 /* ── 第 4 層「關聯分析」 ─────────────────────────────────────── */
 
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
-const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 
 function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; onPad?: (board: string | null, pad: string) => void }) {
   const { rel } = props;

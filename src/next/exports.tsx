@@ -5,6 +5,10 @@ import { LIFECYCLE_TEXT, browserDownload, exportFile, sharePackOf } from "./engi
 import type { AoiRow, ExportKind, Run, Scope } from "./engine.mjs";
 import { createShare, myShares, recordLifecycle, revokeShare } from "./cloud.mts";
 import type { ShareItem, ShareMade } from "./cloud.mts";
+import { downloadBlob } from "./download.mts";
+
+/** 分享資料大小估算：gzip 後每筆量測約 0.045 KB（實測樣本） */
+const SHARE_KB_PER_ROW = 0.045;
 
 /** 回合的雲端來源紀錄（本機檔案與範例資料沒有） */
 export interface RunSource {
@@ -72,13 +76,7 @@ async function deliver(filename: string, data: string | Uint8Array | Blob): Prom
   if (!d) {
     if (data instanceof Blob) {
       // PDF 與圖片：直接下載（文字檔才加 BOM，見 browserDownload）
-      const url = URL.createObjectURL(data), a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      downloadBlob(filename, data);
     } else browserDownload(filename, data);
     return "已下載 " + filename;
   }
@@ -200,7 +198,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
   const [mine, setMine] = useState<ShareItem[] | null>(null);
   const [mineErr, setMineErr] = useState("");
   const f = (u: string, i?: RequestInit) => fetch(u, i);
-  const kb = Math.max(1, Math.round(props.run.rows.length * 0.045));
+  const kb = Math.max(1, Math.round(props.run.rows.length * SHARE_KB_PER_ROW));
 
   async function make() {
     setBusy(true);

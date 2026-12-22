@@ -7,6 +7,7 @@ import { fetchBytes, listPlaces, listSpecsInfo, setDefaultSpec, uploadRecord } f
 import type { CloudRecord } from "./cloud.mts";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { taipeiToday } from "../app/taipei-date.mts";
+import { errText } from "../app/format.mts";
 
 const METRIC_LABELS: Record<string, string> = {
   volume: "體積 %",
@@ -246,7 +247,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
       setIsAdmin(admin);
       if (!keepDraft) await loadBase(f, list.find((x) => x.isDefault));
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errText(ex));
     }
   }
 
@@ -284,7 +285,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
       setMsg("已設為預設規格，表單已改用這個版本為底稿");
       props.onSaved(part.trim());
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errText(ex));
     } finally {
       setBusy(false);
     }
@@ -328,7 +329,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
       setMsg(isAdmin ? `已建立規格 v${rec.ver} 並設為預設` : `已建立規格 v${rec.ver}；預設版本由管理者指定`);
       props.onSaved(part.trim());
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : String(ex));
+      setErr(errText(ex));
     } finally {
       setBusy(false);
     }

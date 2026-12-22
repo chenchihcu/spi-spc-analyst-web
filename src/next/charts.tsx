@@ -3,6 +3,7 @@
 import type { KeyboardEvent as RKeyboardEvent, ReactNode, RefObject } from "react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
+import { fmt } from "../app/format.mts";
 export { tickPlan, tickShown, xLabels };
 
 /** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Cpk、T²）：指到的板號（各圖畫同一條垂直參考線）
@@ -27,7 +28,6 @@ function XTicks(props: { xs: number[]; labels: string[]; w: number; y: number; m
   return <>{xLabels(props.xs, props.labels, 2, props.w - 2, props.maxChars).map((l) => <text key={"t" + l.i} x={l.x} y={props.y} className="tick" textAnchor="middle">{l.t}</text>)}</>;
 }
 
-const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 /** 量不到容器寬度時（測試環境）的預設座標寬 */
 export const CHART_W0 = 560;
 /** 最小座標寬：更窄的容器整張圖等比縮小，不再壓縮版面 */

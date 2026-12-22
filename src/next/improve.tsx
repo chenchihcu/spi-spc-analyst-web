@@ -5,9 +5,8 @@ import { aoiFromText, aoiSample, computeAoi, computeDfm, computeDoe, computeGrr,
 import type { AoiRow, AoiView, DfmView, DoeView, GrrData, GrrView, Run } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { Bars, Legend, LineLimit, Lines } from "./charts.tsx";
+import { fmt, fmtP, errText } from "../app/format.mts";
 
-const fmt = (v: number | null | undefined, d = 2) => (v != null && Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
-const fmtP = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 const ppm = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
 const mlabel = (k: string) => (METRICS[k] ? METRICS[k].label : k);
 const mshort = (k: string) => (METRICS[k] ? METRICS[k].short : k);
@@ -207,7 +206,7 @@ function AoiCard(props: { run: Run; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] |
       props.setAoi(aoiFromText(t));
       setErr("");
     } catch (er) {
-      setErr(er instanceof Error ? er.message : String(er));
+      setErr(errText(er));
     }
   }
   const u = ac ? (METRICS[ac.metric] ? METRICS[ac.metric].unit : "") : "";
@@ -416,7 +415,7 @@ function GrrCard(props: { run: Run; grr: GrrData | null; setGrr: (g: GrrData | n
       props.setGrr(grrFromText(t));
       setErr("");
     } catch (er) {
-      setErr(er instanceof Error ? er.message : String(er));
+      setErr(errText(er));
     }
   }
   const ms = R ? R.metrics : ["volume"];

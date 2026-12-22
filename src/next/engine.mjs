@@ -51,7 +51,11 @@ export function runFromCsv(name, text, opt = {}) {
 
 /** 逗號含糊時使用者選的意思（comma＝小數點、dot＝千分位）；沒選就是 auto，由 buildRows 判斷或丟 code="decimal_sep" */
 const decOpt = (d) => (d === "comma" || d === "dot" ? { decimalSep: d } : {});
-const thkOk = (t) => Number.isFinite(t) && t >= 30 && t <= 300;
+/** 鋼板厚度合理範圍（µm） */
+const STENCIL_MIN_UM = 30, STENCIL_MAX_UM = 300;
+/** 分享連結最多還原幾個回合（與介面同時開啟的回合上限一致） */
+const SHARE_MAX_RUNS = 6;
+const thkOk = (t) => Number.isFinite(t) && t >= STENCIL_MIN_UM && t <= STENCIL_MAX_UM;
 const isXlsx = (name) => /\.xlsx$/i.test(name || "");
 const bufOf = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.length);
 
@@ -85,7 +89,7 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, d
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
   let tab = raw, conv = null;
   if (zsf || lirong) {
-    if (!thkOk(thk)) throw Object.assign(new Error("橫排格式要有鋼板厚度才能換算，請輸入鋼板厚度（30–300 µm）"), { code: "stencil" });
+    if (!thkOk(thk)) throw Object.assign(new Error(`橫排格式要有鋼板厚度才能換算，請輸入鋼板厚度（${STENCIL_MIN_UM}–${STENCIL_MAX_UM} µm）`), { code: "stencil" });
     const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: { groups: {} } } } : {}) });
     tab = res.tab;
     conv = res.info;
@@ -188,7 +192,7 @@ export function withZoneRemoved(run, i) { return withStepEdit(run, (st) => { st.
 /** 改本回合鋼板厚度，換算與現行版 applyStencil 相同：高度 % 匯入的量測列依新厚度換算 µm 高度（階梯區域內不換算）；
  *  非料號規格時高度 % 規格取 htol；µm 高度規格由高度 % 規格重算；料號規格的群組覆寫依新厚度重建 */
 export function withStencil(run, t) {
-  if (!thkOk(t)) throw new Error("鋼板厚度要在 30–300 µm");
+  if (!thkOk(t)) throw new Error(`鋼板厚度要在 ${STENCIL_MIN_UM}–${STENCIL_MAX_UM} µm`);
   const cfg = clone(run.cfg);
   let rows = run.rows, hPctThk = run.hPctThk;
   if (hPctThk && hPctThk !== t) {
@@ -867,7 +871,7 @@ export function aiPreview(run, scope, metric, anon) {
 }
 /** 分享連結內容 → Run 陣列 */
 export function runsFromShare(d) {
-  return (d.runs || []).slice(0, 6).map((r0) => {
+  return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((r0) => {
     const rows = Array.isArray(r0.rows) ? r0.rows : [];
     const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => BASE_METRICS.includes(m));
     const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
