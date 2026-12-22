@@ -26,3 +26,4 @@ export function calcMultiVari(rows: Row[], metric: string, boardOrder: string[],
 export interface ProfileAxis { degenerate: boolean; min: number; max: number; span: number; slopePer100mm: number; p: number }
 export interface BoardProfile { insufficient: boolean; reason?: string; n?: number; coordLevel?: string; xAxis?: ProfileAxis; yAxis?: ProfileAxis }
 export function calcBoardProfileXY(rows: Row[], metric: string, opts?: { bins?: number }): BoardProfile;
+export function _extTwoTailTP(tAbs: number, df: number): number;

@@ -509,3 +509,18 @@ describe("Phase 3: calcDoeInteraction 雙因子交互作用圖與 2-Way ANOVA", 
 
 
 
+
+// 健檢 M5：t 分布雙尾 p 值。以前的 Hill 近似修正項少除一個 b，小自由度錯一個數量級（df=2、t=4.303 得 0.940）。
+import { _extTwoTailTP } from "../lib/spi-stats-ext.mjs";
+it("健檢 M5：t 分布雙尾 p 值在各自由度的臨界值為 0.05、0.01", () => {
+  const crit05 = [[1, 12.706], [2, 4.303], [5, 2.571], [10, 2.228], [30, 2.042], [119, 1.980], [1000, 1.962]];
+  for (const [df, t] of crit05) assert.ok(Math.abs(_extTwoTailTP(t, df) - 0.05) < 5e-4, `df=${df} t=${t} → ${_extTwoTailTP(t, df)}`);
+  const crit01 = [[2, 9.925], [5, 4.032], [20, 2.845]];
+  for (const [df, t] of crit01) assert.ok(Math.abs(_extTwoTailTP(t, df) - 0.01) < 1e-4, `df=${df} t=${t} → ${_extTwoTailTP(t, df)}`);
+  assert.equal(_extTwoTailTP(0, 5), 1);
+  assert.equal(_extTwoTailTP(NaN, 5), 1);
+  assert.equal(_extTwoTailTP(2, 0), 1);
+  // Welch 的非整數自由度也要合理（介於相鄰整數自由度之間）
+  const p = _extTwoTailTP(2.5, 7.5);
+  assert.ok(p < _extTwoTailTP(2.5, 7) && p > _extTwoTailTP(2.5, 8));
+});
