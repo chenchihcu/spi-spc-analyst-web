@@ -467,10 +467,11 @@ export function computeIssueExt(run, scope, pick) {
   const A = analyze(S);
   // 散佈圖：範圍內有高度與面積的焊墊；正常點最多約 1500 點，不良點全畫（與現行版相同）
   const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500));
-  const ok = [], bad = [], cl = clsOf(S);
-  hv.forEach((r, i) => { if (i % step && !cl(r).length) return; (cl(r).length ? bad : ok).push([r.area, r.height]); });
+  // okIds／badIds：與 ok／bad 同順序的 [板號, 焊墊]，供提示與點選開到該焊墊
+  const ok = [], bad = [], okIds = [], badIds = [], cl = clsOf(S);
+  hv.forEach((r, i) => { if (i % step && !cl(r).length) return; const b = cl(r).length; (b ? bad : ok).push([r.area, r.height]); (b ? badIds : okIds).push([String(r.board), String(r.pad)]); });
   const disc = scatterDisplayDisclosure(hv.length, ok.length + bad.length);
-  const scatter = { ok, bad, n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: disc ? disc.text : "" };
+  const scatter = { ok, bad, okIds, badIds, n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: disc ? disc.text : "" };
   const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
   // 失效模式交叉比對：全板問題清單的 meta.modes
   const full = setScope(run, { group: "ALL", comp: null, from: scope.from, to: scope.to }, { metric: pick.metric });
@@ -538,7 +539,7 @@ export function computeDeepExt(run, scope, pick) {
   if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
   else {
     const sa = A.spatialAutocorr || { valid: false, reason: "有效座標數不足" };
-    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
+    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad, pad: String(p.pad ?? "") })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
   }
   // 形貌指標（與現行版相同：範圍內全部量測列）
   const R = S.rows;
@@ -558,7 +559,7 @@ export function computeDeepExt(run, scope, pick) {
   // 關係圖
   const D = relChartData(S, normalizeRel(pick.rel));
   const rel = D.empty ? { kind: normalizeRel(pick.rel), empty: D.empty } : D.kind === "specScatter"
-    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]) }
+    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]), okIds: D.okPts.map((p) => [String(p.r.board), String(p.r.pad)]), badIds: D.badPts.map((p) => [String(p.r.board), String(p.r.pad)]) }
     : { kind: D.kind, sub: D.sub, msg: D.msg, dims: D.dims, dimLabels: D.dimLabels, series: D.series.map((e) => ({ label: e.label, bad: !!e.bad, raw: e.raw, data: e.data })) };
   return { metric: m, unit: metricUnit(m, S), ar, orient, bull, prof, bins, stroke, wipe, align, lisa, morph, pause, rel };
 }
