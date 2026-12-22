@@ -2,7 +2,7 @@
    顏色用 CSS 變數（.svgc 下的 class）。尺寸、字級、線寬、參考線與色盤依 docs/chart-standard.md。 */
 import type { ReactNode, RefObject } from "react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
+import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 export { tickPlan, tickShown, xLabels };
 
 /** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Cpk、T²）：指到的板號（各圖畫同一條垂直參考線）
@@ -122,6 +122,31 @@ function RefLabel(props: { y: number; text: string; kind?: RefKind; x1: number; 
   return <text x={props.x1 - 2} y={yy} className={"rlab" + (props.kind === "ref" ? " rref" : "")} textAnchor="end">{props.text}</text>;
 }
 
+type Box = [number, number, number, number];
+const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/**
+ * 長條圖參考線名稱的位置（T4）：依序試右端上方、左端上方、右端下方、左端下方，取第一個不壓到長條、
+ * 數值標籤與其他名稱的位置；都會壓到時取第一個不壓到長條的（壓到的數值標籤省略）；再不行維持右端上方（有底色光暈）。
+ */
+function placeRefLabels(refs: { y: number; text: string }[], left: number, right: number, top: number, bars: Box[], soft: Box[]) {
+  const placed: Box[] = [];
+  return refs.map((r) => {
+    if (!r.text || !Number.isFinite(r.y)) return null;
+    const tw = textWidth(r.text), up = refLabelY(r.y, top), down = r.y + 14;
+    const cands = [
+      { x: right - 2, y: up, anchor: "end" as const },
+      { x: left + 2, y: up, anchor: "start" as const },
+      { x: right - 2, y: down, anchor: "end" as const },
+      { x: left + 2, y: down, anchor: "start" as const },
+    ].map((c) => ({ ...c, box: [c.anchor === "end" ? c.x - tw : c.x, c.y - 10, c.anchor === "end" ? c.x : c.x + tw, c.y + 3] as Box }));
+    const free = (c: (typeof cands)[number], hard: boolean) => !bars.some((b) => hit(b, c.box)) && !placed.some((b) => hit(b, c.box)) && (!hard || !soft.some((b) => hit(b, c.box)));
+    const pick = cands.find((c) => free(c, true)) || cands.find((c) => free(c, false)) || cands[0];
+    placed.push(pick.box);
+    return pick;
+  });
+}
+
 /** 點旁的名稱：依 x 排序，與前一個標籤（或 avoid 裡的參考線名稱）太近時改放下方，再不行就往下疊，避免文字互相蓋住 */
 function placeLabels(items: { x: number; y: number; t: string }[], right: number, avoid: { x0: number; x1: number; y: number }[] = []) {
   const out = items.map((it) => ({ x: it.x + 7, y: it.y - 7, t: it.t, anchor: "start" as "start" | "end" }));
@@ -131,10 +156,10 @@ function placeLabels(items: { x: number; y: number; t: string }[], right: number
     const w = textWidth(out[i].t);
     if (out[i].x + w > right) { out[i].anchor = "end"; out[i].x = items[i].x - 7; }
     const x0 = out[i].anchor === "end" ? out[i].x - w : out[i].x, x1 = x0 + w;
-    const cands = [items[i].y - 7, items[i].y + 17, items[i].y - 21, items[i].y + 31, items[i].y - 35, items[i].y + 45];
-    for (const cy of cands) {
-      if (!placed.some((p) => p.x0 < x1 && x0 < p.x1 && Math.abs(p.y - cy) < 13)) { out[i].y = cy; break; }
-    }
+    const cands = [items[i].y - 7, items[i].y + 17, items[i].y - 21, items[i].y + 31, items[i].y - 35, items[i].y + 45, items[i].y - 49, items[i].y + 59, items[i].y - 63, items[i].y + 73];
+    // 左右至少隔 4px（系統字比估計寬時仍不相碰）；都會撞到時取撞到最少的位置（不再停在第一個位置與別的名稱疊在一起）
+    const clash = (cy: number) => placed.filter((p) => p.x0 < x1 + 4 && x0 < p.x1 + 4 && Math.abs(p.y - cy) < 13).length;
+    out[i].y = cands.find((cy) => cy >= 12 && clash(cy) === 0) ?? cands.reduce((a, b) => (clash(b) < clash(a) ? b : a));
     placed.push({ x0, x1, y: out[i].y });
   }
   return out;
@@ -159,6 +184,15 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
   const y = scale(lo, hi, T, H - B);
   const n = vals.length, slot = (W - L0 - R) / Math.max(1, n), bw = Math.max(2, Math.min(24, slot * 0.7));
   const red = vals.map((v, i) => (props.flag ? props.flag[i] : props.band != null && Math.abs(v) > props.band));
+  // 長條、數值標籤的外框，參考線名稱要避開（T4）
+  const cxOf = (i: number) => L0 + i * slot + slot / 2;
+  const barBox = vals.map((v, i): Box => [cxOf(i) - bw / 2, Math.min(y(0), y(v)), cxOf(i) + bw / 2, Math.max(y(0), y(v))]);
+  const vtxt = vals.map((_, i) => fmt(props.values[i], props.digits ?? 2));
+  const vshow = vals.map((_, i) => !!props.valueLabels && Number.isFinite(props.values[i]) && textWidth(vtxt[i]) <= slot - 2);
+  const vBox = vals.map((v, i): Box => { const tw = textWidth(vtxt[i]), ty = Math.min(y(0), y(v)) - 4; return [cxOf(i) - tw / 2, ty - 10, cxOf(i) + tw / 2, ty + 3]; });
+  const refPos = placeRefLabels((props.ref || []).map((r, k) => ({ y: y(r), text: props.refLabels && Number.isFinite(r) ? props.refLabels[k] || "" : "" })), L0, W - R, T, barBox, vBox.filter((_, i) => vshow[i]));
+  // 與參考線名稱重疊的數值標籤省略（V2：值仍在滑鼠提示）
+  const vkeep = vBox.map((b, i) => vshow[i] && !refPos.some((p) => p && hit(p.box, b)));
   return (
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length} data-w={W}>
       <YAxis lo={lo} hi={hi} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
@@ -169,12 +203,12 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         </>
       )}
       {vals.map((v, i) => {
-        const cx = L0 + i * slot + slot / 2, y0 = y(0), y1 = y(v);
-        const vt = fmt(props.values[i], props.digits ?? 2);
+        const cx = cxOf(i), y0 = y(0), y1 = y(v);
+        const vt = vtxt[i];
         return (
           <g key={i}>
             <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={(props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
-            {props.valueLabels && Number.isFinite(props.values[i]) && textWidth(vt) <= slot - 2 && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
+            {vkeep[i] && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );
       })}
@@ -182,7 +216,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
       <line x1={L0} x2={W - R} y1={y(0)} y2={y(0)} className="axis" />
       {/* 參考線在長條之上，名稱最後畫，才不會被長條蓋住 */}
       {(props.ref || []).map((r, i) => <line key={"r" + i} x1={L0} x2={W - R} y1={y(r)} y2={y(r)} className={props.refKinds?.[i] ?? "lim"} />)}
-      {(props.ref || []).map((r, k) => (props.refLabels && props.refLabels[k] ? <RefLabel key={"rl" + k} y={y(r)} x1={W - R} top={T} kind={props.refKinds?.[k]} text={props.refLabels[k]} /> : null))}
+      {refPos.map((p, k) => (p ? <text key={"rl" + k} x={p.x} y={p.y} className={"rlab" + (props.refKinds?.[k] === "ref" ? " rref" : "")} textAnchor={p.anchor}>{props.refLabels![k]}</text> : null))}
     </svg>
   );
 }
@@ -251,13 +285,25 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
   const xt = niceTicks(x0 - px, x1 + px, Math.max(3, Math.min(8, Math.round((pr - pl) / 90))));
   // 點的大小與透明度（M4）：≤ 200 點不透明 7px，更多點 5px、0.6 透明度看得出密度
   const dense = pts.length > 200;
+  // 直立參考線名稱（T4）：寫在線右側、上緣；右邊放不下時改寫在線左側；和前一個名稱重疊時往下一列
+  const rxPlaced: { x0: number; x1: number; y: number }[] = [];
+  const rxl = (props.refXs || []).map((v, i) => {
+    const t = props.refXLabels && props.refXLabels[i];
+    if (!t || !Number.isFinite(v)) return null;
+    const tw = textWidth(t), flip = sx(v) + 4 + tw > W - 2;
+    const x = flip ? sx(v) - 4 : sx(v) + 4, x0 = flip ? x - tw : x, x1 = x0 + tw;
+    let y = T + 12;
+    while (rxPlaced.some((p) => p.x0 < x1 + 4 && x0 < p.x1 + 4 && Math.abs(p.y - y) < 13)) y += 14;
+    rxPlaced.push({ x0, x1, y });
+    return { t, x, y, x0, x1, anchor: (flip ? "end" : "start") as "end" | "start" };
+  });
   const rN = dense ? 2.5 : 3.5;
   return (
     <svg ref={svgRef} className={"svgc" + (dense ? " dense" : "")} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={pts.length} data-w={W}>
       <YAxis lo={y0 - py} hi={y1 + py} y={sy} x0={pl} x1={pr} h={H - T - B} />
       {xt.ticks.map((v) => <line key={"gx" + v} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="grid" />)}
-      {xt.ticks.map((v, i, a) => (
-        <text key={"x" + v} x={sx(v)} y={H - B + 16} className="tick" textAnchor={i === 0 && sx(v) - pl < 20 ? "start" : i === a.length - 1 && pr - sx(v) < 20 ? "end" : "middle"}>{fmt(v, xt.digits)}</text>
+      {scatterXTicks(xt.ticks.map((v) => ({ x: sx(v), t: fmt(v, xt.digits) })), pl, pr).map((k) => (
+        <text key={"x" + k.t} x={k.x} y={H - B + 16} className="tick" textAnchor={k.anchor}>{k.t}</text>
       ))}
       <text x={(pl + pr) / 2} y={H - 5} className="atitle" textAnchor="middle">{props.xLabel}</text>
       <text x={pl - 57} y={(T + H - B) / 2} className="atitle" textAnchor="middle" transform={`rotate(-90 ${pl - 57} ${(T + H - B) / 2})`}>{props.yLabel}</text>
@@ -269,7 +315,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {pts.map(([a, b, h, c, k], i) => (
         <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} />
       ))}
-      {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
+      {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}
       {(props.paths || []).map((pa, i) => {
         const d = pa.pts.map((q, j) => `${j ? "L" : "M"}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join("");
@@ -293,7 +339,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       })}
       {props.refY != null && props.refYLabel && <RefLabel y={sy(props.refY)} x1={pr} top={T} kind="ref" text={props.refYLabel} />}
       {(props.refYs || []).map((v, i) => (props.refYLabels && props.refYLabels[i] ? <RefLabel key={"ryl" + i} y={sy(v)} x1={pr} top={T} text={props.refYLabels[i]} /> : null))}
-      {(props.refXs || []).map((v, i) => (props.refXLabels && props.refXLabels[i] ? <text key={"rxl" + i} x={sx(v) + 4} y={T + 12} className="rlab">{props.refXLabels[i]}</text> : null))}
+      {rxl.map((l, i) => (l ? <text key={"rxl" + i} x={l.x} y={l.y} className="rlab" textAnchor={l.anchor}>{l.t}</text> : null))}
     </svg>
   );
 }
@@ -485,9 +531,12 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
 /** 雷達圖：各軸以基準為 100%，每條一個實體（板或焊墊），依分類色盤 p1–p7 上色 */
 export function Radar(props: { axes: string[]; series: { label: string; data: number[] }[]; label: string; testid?: string }) {
   const [svgRef, W] = useFitWidth();
-  const HH = 280, cx = W / 2, cy = HH / 2 + 4, rad = HH / 2 - 30, n = props.axes.length;
+  const HH = 280, cx = W / 2, cy = HH / 2 + 4, n = props.axes.length;
+  // 半徑：軸名（寫在 1.1 倍半徑處、置中）左右都要留在圖內（T4）；窄圖時縮小雷達圖
+  const ang = (i: number) => -Math.PI / 2 + (2 * Math.PI * i) / n;
+  const rad = Math.max(40, Math.min(HH / 2 - 30, ...props.axes.map((a, i) => { const c = Math.abs(Math.cos(ang(i))); return c < 1e-6 ? Infinity : (W / 2 - 4 - textWidth(a) / 2) / (1.1 * c); })));
   const mx = Math.max(110, ...props.series.flatMap((s) => s.data).filter(Number.isFinite)) * 1.05;
-  const at = (i: number, v: number) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n, r = (Math.max(0, v) / mx) * rad; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const; };
+  const at = (i: number, v: number) => { const a = ang(i), r = (Math.max(0, v) / mx) * rad; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const; };
   const ring = (v: number) => props.axes.map((_, i) => at(i, v).map((q) => q.toFixed(1)).join(",")).join(" ");
   return (
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${HH}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-w={W}>
@@ -498,7 +547,7 @@ export function Radar(props: { axes: string[]; series: { label: string; data: nu
         return (
           <g key={a}>
             <line x1={cx} y1={cy} x2={ex} y2={ey} className="grid" />
-            <text x={lx} y={ly + 4} className="atitle" textAnchor="middle">{a}</text>
+            <text x={Math.min(Math.max(lx, 2 + textWidth(a) / 2), W - 2 - textWidth(a) / 2)} y={ly + 4} className="atitle" textAnchor="middle">{a}</text>
           </g>
         );
       })}
