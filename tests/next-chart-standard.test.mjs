@@ -22,8 +22,11 @@ const lightOf = (name, scope = ":root") => {
   return m && m[1].toLowerCase();
 };
 
-test("標準 T1：圖表內文字不小於 12px", () => {
-  const bad = rules.filter((r) => chartSel.test(r.sel)).flatMap((r) => [...r.body.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => [r.sel, Number(m[1])])).filter(([, px]) => px < 12);
+test("標準 T1：圖表內文字不小於 12px（共用 token --chart-fs）", () => {
+  const fsTok = Number(css.match(/--chart-fs:([\d.]+)px/)[1]);
+  assert.ok(fsTok >= 12, `--chart-fs ${fsTok}px`);
+  const sizes = (body) => [...body.matchAll(/font-size:\s*(?:([\d.]+)px|var\(--chart-fs\))/g)].map((m) => (m[1] ? Number(m[1]) : fsTok));
+  const bad = rules.filter((r) => chartSel.test(r.sel)).flatMap((r) => sizes(r.body).map((px) => [r.sel, px])).filter(([, px]) => px < 12);
   assert.deepEqual(bad, [], "圖表文字字級 < 12px");
 });
 

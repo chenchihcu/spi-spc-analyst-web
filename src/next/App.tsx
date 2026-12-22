@@ -2572,11 +2572,15 @@ function DistPanel(props: { item: ItemView }) {
   const ymax = Math.max(1, ...bins.map((b) => b.count), ...d.curve.map((c) => c.y));
   const x = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
   const y = (v: number) => T + (1 - v / ymax) * (H - T - B);
-  const vline = (v: number, cls: string, name: string) =>
+  // 規格線名稱寫在上緣；目標名稱和 LSL／USL 名稱太近（間距 < 6px）時改寫在線右側的繪圖區內，不互相壓字（T4）
+  const tagW = (v: number, name: string) => textWidth(`${name} ${fmt(v, 1)}`);
+  const near = (a: number, an: string, b: number, bn: string) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(x(a) - x(b)) < (tagW(a, an) + tagW(b, bn)) / 2 + 6;
+  const tgtLow = near(tgt, "目標", lsl, "LSL") || near(tgt, "目標", usl, "USL");
+  const vline = (v: number, cls: string, name: string, low = false) =>
     Number.isFinite(v) && v >= x0 && v <= x1 ? (
       <g className={cls}>
         <line x1={x(v)} x2={x(v)} y1={T} y2={H - B} />
-        <text x={x(v)} y={T - 6} textAnchor={x(v) < L + 40 ? "start" : x(v) > W - R - 40 ? "end" : "middle"}>
+        <text x={low ? x(v) + 4 : x(v)} y={low ? T + 12 : T - 6} textAnchor={low ? "start" : x(v) < L + 40 ? "start" : x(v) > W - R - 40 ? "end" : "middle"}>
           {`${name} ${fmt(v, 1)}`}
         </text>
       </g>
@@ -2615,7 +2619,7 @@ function DistPanel(props: { item: ItemView }) {
           {d.curve.length > 1 && <polyline className="curve" points={d.curve.map((c) => `${x(c.x).toFixed(1)},${y(c.y).toFixed(1)}`).join(" ")} />}
           {vline(lsl, "spec", "LSL")}
           {vline(usl, "spec", "USL")}
-          {vline(tgt, "tgt", "目標")}
+          {vline(tgt, "tgt", "目標", tgtLow)}
         </svg>
       )}
       <p className="small" data-testid="normal">

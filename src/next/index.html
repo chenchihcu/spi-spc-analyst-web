@@ -126,7 +126,7 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .charts select{border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:var(--bg);max-width:100%}
 .sub{font-size:14px;margin:10px 0 2px;color:var(--mute);font-weight:600}
 .ctl,.hist{width:100%;height:auto;display:block}
-.ctl text,.hist text{font-size:12px;fill:var(--mute)}
+.ctl text,.hist text{font-size:var(--chart-fs);fill:var(--chart-axis)}
 .ctl .val{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}
 .ctl .v2{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:5 4}
 .ctl .cl{fill:none;stroke:var(--mute);stroke-width:1.5}
@@ -153,7 +153,7 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .whisk{position:absolute;top:6px;height:2px;background:var(--acc)}
 .mdot{position:absolute;top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--acc)}
 .ctl circle.hit{cursor:pointer}
-svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:12px;fill:var(--mute)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
+svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:var(--chart-fs);fill:var(--chart-axis)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
 .svgc .bar{fill:var(--acc)}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.svgc .pt{fill:var(--acc)}.svgc circle.bad{cursor:pointer;stroke:var(--bg);stroke-width:1.5}
 .svgc .cl,.svgc .ref{stroke:var(--mute);stroke-width:1.5;fill:none}.svgc .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4;fill:none}.svgc .dot{fill:var(--acc)}.svgc.dense .dot,.svgc.dense .dot2{opacity:.6}
 .svgc .z-ok{fill:var(--ok)}.svgc .z-warn{fill:var(--warn)}.svgc .z-acc{fill:var(--acc)}.svgc .boxbad{stroke:var(--bad);stroke-width:2}
@@ -173,10 +173,10 @@ details.fm{border-top:1px solid var(--line);padding:6px 0}details.fm summary{cur
 .legend .k1{background:var(--c1)}.legend .k2{background:var(--c2)}.legend .k3{background:var(--c3)}.legend .k4{background:var(--c4)}.legend .k5{background:var(--c5)}.legend .k6{background:var(--c6)}.legend .k7{background:var(--c7)}
 h2.sect{margin:28px 0 10px;font-size:1.1rem;border-top:1px solid var(--line);padding-top:16px}
 td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2px 0}tr.sum th,tr.sum td{font-weight:700}.card h3{margin:14px 0 6px}
-.svgc .grid{stroke:var(--line);stroke-width:1;fill:none}.svgc .rlab{fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl,.svgc .rlab.rref{fill:var(--mute)}.svgc .vlab,.svgc .plab{fill:var(--ink)}
+.svgc .grid{stroke:var(--line);stroke-width:1;fill:none}.svgc .rlab{fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl,.svgc .rlab.rref{fill:var(--mute)}.svgc .vlab,.svgc .plab{fill:var(--chart-label)}
 .ctl .grid{stroke:var(--line);stroke-width:1}.ctl .rlab{fill:var(--bad)}.ctl .flag2{fill:var(--bad)}.ctl .ticks .tl{fill:var(--bad)}.ctl .ticks .tc{fill:var(--mute)}
 /* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
-.svgc,.ctl,.hist,.legend,svg.bars,.spark{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a);--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2}
+.svgc,.ctl,.hist,.legend,svg.bars,.spark{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a);--chart-fs:12px;--chart-axis:var(--mute);--chart-label:var(--ink);--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}
@@ -202,7 +202,7 @@ td.wrap{white-space:normal;min-width:16em}
 .key{display:inline-block;width:12px;height:12px;border-radius:2px}
 /* 分類色盤（docs/chart-standard.md C5）：固定順序、不含紅，s7 為「其他」灰 */
 .s0{background:#257de0;stroke:#257de0}.s1{background:#f47230;stroke:#f47230}.s2{background:#00b894;stroke:#00b894}.s3{background:#f2a600;stroke:#f2a600}.s4{background:#ee7fac;stroke:#ee7fac}.s5{background:#008a17;stroke:#008a17}.s6{background:#6a4ce2;stroke:#6a4ce2}.s7{background:#8a8880;stroke:#8a8880}
-.mv .mvl{fill:none;stroke-width:2;stroke-linejoin:round;background:none}.mv .grid{stroke:var(--line)}.mv .elab{fill:var(--ink)}
+.mv .mvl{fill:none;stroke-width:2;stroke-linejoin:round;background:none}.mv .grid{stroke:var(--line)}.mv .elab{fill:var(--chart-label)}
 .lg{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
 .xv{list-style:none;margin:0;padding:0}
 .xv li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -225,8 +225,8 @@ td.wrap{white-space:normal;min-width:16em}
 .verdict.ok{border-left:4px solid var(--ok)}.verdict.warn{border-left:4px solid var(--warn)}.verdict.ng{border-left:4px solid var(--bad)}
 .verdict h2{margin:0 0 6px}.verdict p{margin:0}
 table.cmp tr.all{font-weight:600}.up{color:var(--ok)}.down{color:var(--bad)}
-svg.bars{width:100%;height:auto;display:block}svg.bars .axis{stroke:var(--mute)}svg.bars .grid{stroke:var(--line)}svg.bars .tick{fill:var(--mute);font-size:12px}
-svg.bars .vlab{fill:var(--ink);font-size:12px}svg.bars .ba,.sw.ba{fill:#8a8880;background:#8a8880}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
+svg.bars{width:100%;height:auto;display:block}svg.bars .axis{stroke:var(--mute)}svg.bars .grid{stroke:var(--line)}svg.bars .tick{fill:var(--chart-axis);font-size:var(--chart-fs)}
+svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.sw.ba{fill:#8a8880;background:#8a8880}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
 .legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px}
 .report-doc{border:1px solid var(--line);border-radius:8px;padding:16px 20px;line-height:1.6;overflow-wrap:anywhere}
 .report-doc h1{font-size:20px;margin:0 0 10px}.report-doc h2{font-size:16px;margin:18px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
