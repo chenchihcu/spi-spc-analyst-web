@@ -44,12 +44,14 @@ export function sampleRuns() {
 }
 
 /** 讀入 SPI 量測 CSV；規格先用示範規格（預覽版尚未接料號規格） */
-export function runFromCsv(name, text) {
-  const b = parseCSV(text);
+export function runFromCsv(name, text, opt = {}) {
+  const b = parseCSV(text, 5, decOpt(opt.decimalSep));
   if (!b || !b.rows || !b.rows.length) throw new Error("檔案裡沒有讀到量測資料");
   return makeRun(name, b.rows, b.metrics && b.metrics.length ? b.metrics : BASE_METRICS, {}, false);
 }
 
+/** 逗號含糊時使用者選的意思（comma＝小數點、dot＝千分位）；沒選就是 auto，由 buildRows 判斷或丟 code="decimal_sep" */
+const decOpt = (d) => (d === "comma" || d === "dot" ? { decimalSep: d } : {});
 const thkOk = (t) => Number.isFinite(t) && t >= 30 && t <= 300;
 const isXlsx = (name) => /\.xlsx$/i.test(name || "");
 const bufOf = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.length);
@@ -78,7 +80,7 @@ export function specFromRecord(rec, bytes) {
  * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
  * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，由畫面請使用者補填後重試。
  */
-function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit }) {
+function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep }) {
   const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
@@ -90,7 +92,7 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit })
     conv = res.info;
   }
   const map = autoMap(tab.head);
-  const opts = { ...guessOpts(tab.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place };
+  const opts = { ...guessOpts(tab.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place, ...decOpt(decimalSep) };
   if (map.height != null && opts.heightUnit === "unknown") {
     if (heightUnit === "um" || heightUnit === "mm") opts.heightUnit = heightUnit;
     else throw Object.assign(new Error("高度欄沒有標單位，請選 µm 或 mm"), { code: "height_unit" });
@@ -115,7 +117,7 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   if (!thkOk(thk) && ps && thkOk(Number(ps.spec.stencilRef))) thk = Number(ps.spec.stencilRef);
   if (!thkOk(thk) && thkOk(Number(opt.stencil))) thk = Number(opt.stencil);
   const raw = await tableOf(rec.name, bytes);
-  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit });
+  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep });
   const stencil = thkOk(thk) ? thk : 120;
   let cfg;
   if (ps) {
@@ -140,9 +142,9 @@ export async function runFromFile(name, bytes, opt = {}) {
   const raw = await tableOf(name, bytes);
   const place = opt.place || null;
   // 沒選受控座標檔的直排文字檔沿用 parseCSV（與先前相同）；選了座標檔就與現行版匯入一樣，由 buildRows 依位號對應座標與封裝群組
-  if (!place && !isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes));
+  if (!place && !isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes), opt);
   const thk = Number(opt.stencil);
-  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit });
+  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep });
   const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
@@ -405,7 +407,16 @@ export function runFacts(run) {
   return f;
 }
 
+// 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
+// 只認量測列會在改設定後沿用舊問題卡（健檢 H3），所以再以回合設定（run.cfg）與高度單位的簽章區分。
 const DETECT = new WeakMap();
+const CFG_SIG = new WeakMap();
+let CUR_SIG = "";
+function detectSig(run) {
+  let s = CFG_SIG.get(run.cfg);
+  if (s == null) { s = JSON.stringify(run.cfg); CFG_SIG.set(run.cfg, s); }
+  return `${run.heightUnit || "um"}|${s}`;
+}
 
 /** 依回合與範圍設定現行版的共用狀態 S，回傳範圍內的量測列與板序 */
 function setScope(run, scope, extra) {
@@ -421,6 +432,7 @@ function setScope(run, scope, extra) {
   }
   Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null }, extra);
   if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
+  CUR_SIG = detectSig(run);
   return { rows, from, to, total: allBoards.length };
 }
 
@@ -460,8 +472,15 @@ export function computeRelations(run, scope, pick) {
 
 /** 回合全板的問題清單（同一份量測列只算一次） */
 function issuesOf(rows) {
-  let F = DETECT.get(rows);
-  if (!F) { F = detectIssues(S); F.rowsRef = rows; DETECT.set(rows, F); }
+  let bySig = DETECT.get(rows);
+  if (!bySig) { bySig = new Map(); DETECT.set(rows, bySig); }
+  let F = bySig.get(CUR_SIG);
+  if (!F) {
+    F = detectIssues(S);
+    F.rowsRef = rows;
+    if (bySig.size >= 8) bySig.delete(bySig.keys().next().value); // 同一份量測列最多留 8 組設定的結果
+    bySig.set(CUR_SIG, F);
+  }
   return F;
 }
 

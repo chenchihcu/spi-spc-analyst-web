@@ -31,27 +31,45 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
   const [look, setLook] = useState<Look>(LOOK0);
   const [play, setPlay] = useState(false);
   const [loading, setLoading] = useState(false);
-  const first = useRef(true);
+  const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+  const ready = useRef(false);
   const opts = (b: string | null): Sim3dOpts => ({ metric: props.metric, board: b, ...look });
 
-  // 開啟：載入 three.js 並畫第一次；之後設定或板改變就重建場景
+  // 開啟：載入 three.js 並畫第一次；之後設定或板改變就重建場景。
+  // 第一次載入失敗時顯示原因與「重試」，不會一直停在「載入中」；載入期間設定改了或離開畫面，舊的結果丟掉（健檢 M13）
   useEffect(() => {
     if (!on) return;
-    if (first.current) {
-      first.current = false;
+    if (!ready.current) {
+      let alive = true;
       setLoading(true);
-      show3d(props.run, props.scope, opts(board)).then((r) => {
-        setSt(r);
-        setLoading(false);
-        if (r.board !== board) setBoard(r.board);
-      });
-      return;
+      setErr("");
+      show3d(props.run, props.scope, opts(board))
+        .then((r) => {
+          if (!alive) return;
+          ready.current = true;
+          setSt(r);
+          setLoading(false);
+          if (r.board !== board) setBoard(r.board);
+        })
+        .catch((e: unknown) => {
+          if (!alive) return;
+          setLoading(false);
+          setErr(e instanceof Error ? e.message : String(e));
+        });
+      return () => {
+        alive = false;
+      };
     }
-    const r = rebuild3d(props.run, props.scope, opts(board));
-    setSt(r);
-    if (r.board !== board) setBoard(r.board);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, props.run, props.scope, props.metric, board, look]);
+    try {
+      const r = rebuild3d(props.run, props.scope, opts(board));
+      setSt(r);
+      setErr("");
+      if (r.board !== board) setBoard(r.board);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, [on, props.run, props.scope, props.metric, board, look, retry]);
 
   useEffect(() => () => dispose3d(), []);
 
@@ -114,6 +132,14 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
             </label>
           </div>
           {loading && <p className="mute small">載入 3D 元件中…</p>}
+          {err && (
+            <p className="err" role="alert" data-testid="sim3d-err">
+              3D 模擬無法顯示：{err}{" "}
+              <button type="button" className="btn" onClick={() => setRetry((n) => n + 1)}>
+                重試
+              </button>
+            </p>
+          )}
           <div className="legend3" id="leg3d" />
           <div id="grid3dWarn" className="warnbox" style={{ display: "none" }}>
             無實際印刷位置座標：<span id="grid3dCount" />焊墊依序排列為示意網格，與實際板面印刷佈局不符。
