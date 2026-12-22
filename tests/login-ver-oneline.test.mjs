@@ -10,4 +10,6 @@ test("登入頁 .ver 維持一行（nowrap＋省略號），不因版本號變�
   assert.match(rule, /white-space:nowrap/);
   assert.match(rule, /text-overflow:ellipsis/);
   assert.match(rule, /overflow:hidden/);
+  // .brand 在手機版是有高度上限的直向 flex；overflow:hidden 會讓這行可以被壓扁，版面就跟基準圖不同（login@mobile、login@phone）
+  assert.match(rule, /flex-shrink:0/);
 });
