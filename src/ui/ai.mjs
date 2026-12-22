@@ -140,7 +140,7 @@ function aiModelOptions(provId){
 /* 備援模型：曾成功產生分析的模型在前，其次推薦模型、其餘依序；排除選定模型與非對話模型（嵌入、安全、解析、視覺、程式碼等），最多 40 個。
    清單中常有此帳號不能用的模型（404 立即回應）；後端在選定模型 10 秒內未開始回應時以工作池並行嘗試，第一個產出內容者勝出 */
 /* 小型／邊緣模型不列入備援競速：回應快、常先搶到，但分析品質不足；與 lib/ai-providers.mjs 的 SMALL_MODEL_RE 相同（測試核對） */
-const AI_SMALL_MODEL_RE=/(?:^|[\/_.-])(?:nano|tiny|bolt|lite|mini)(?=$|[\/_.-])|(?:^|[\/_.-])e\d+(?:\.\d+)?b(?=$|[\/_.-])|(?:^|[\/_.-])(?:0?\.\d+|[1-8](?:\.\d+)?)b(?=$|[\/_.-])/i;
+const AI_SMALL_MODEL_RE=/(?:^|[/_.-])(?:nano|tiny|bolt|lite|mini)(?=$|[/_.-])|(?:^|[/_.-])e\d+(?:\.\d+)?b(?=$|[/_.-])|(?:^|[/_.-])(?:0?\.\d+|[1-8](?:\.\d+)?)b(?=$|[/_.-])/i;
 const AI_NON_CHAT_RE=/embed|guard|safety|reward|parse|clip|retriev|detector|translate|vision|-vl|kosmos|fuyu|deplot|neva|vila|calibration|code/i;
 function loadAiGoodModels(provId){
   try{const row=(JSON.parse(localStorage.getItem(AI_LIVE_MODELS_KEY)||"{}")||{})[provId];return row&&Array.isArray(row.good)?row.good.filter(m=>typeof m==="string"):[]}catch(e){return[]}
