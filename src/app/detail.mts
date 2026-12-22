@@ -74,7 +74,7 @@ function mapModes(points: MapPoint[]): MapMode[] {
 }
 
 /** 把 analyze(st) 的輸出整理成第 3 層畫面。st 必須是產生 A 的同一份狀態。board 為 null 表示全部板，pad 為位置圖上的 key。 */
-export function buildDetail(A: Analysis, st: AnalysisState, board: string | null, pad: string | null): DetailView {
+export function buildDetail(A: Analysis, st: AnalysisState, board: string | null, padIn: string | null): DetailView {
   const m = A.m;
   const info = METRICS[m];
   const cls = clsOf(st);
@@ -85,6 +85,11 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   const hasPad = A.rows.some(realXY);
   const level: "pad" | "comp" | "none" = hasPad ? "pad" : A.rows.some(compXY) ? "comp" : "none";
   const keyOf = (r: Row) => (level === "comp" ? r.comp || r.pad : r.pad);
+  // 直方圖清單、散佈點等呼叫端傳的是焊墊名稱；只有元件座標（受控座標匯入）時位置圖的 key 是元件名稱，
+  // 換成該焊墊所屬的元件，位置圖才標得到、單一焊墊區才開得出來（健檢 M8）
+  const pad = padIn != null && level === "comp" && !A.rows.some((r) => keyOf(r) === padIn)
+    ? (() => { const hit = A.rows.find((r) => r.pad === padIn && (board == null || r.board === board)) || A.rows.find((r) => r.pad === padIn); return hit ? keyOf(hit) : padIn; })()
+    : padIn;
   const xyOf = (r: Row) => (level === "comp" ? { x: num(r.componentX), y: num(r.componentY) } : { x: num(r.x), y: num(r.y) });
   const mapRows = level === "none" ? [] : A.rows.filter((r) => (level === "pad" ? realXY(r) : compXY(r)));
   const tgt = A.hasSpec ? specTgtFallback(A.sp, A.gMean) : A.gMean;
