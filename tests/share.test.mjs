@@ -49,6 +49,7 @@ function memShares() {
   const m = new Map();
   return {
     m,
+    async activeShareUsage() { return { n: 0, bytes: 0 }; },
     async createShare(id, name, user, buf, exp) { m.set(id, { row: { id, name, user, exp }, buf: new Uint8Array(buf).slice() }); },
     async getShare(id) { return m.get(id)?.row || null; },
     async getShareFile(id) { return m.has(id) ? { body: m.get(id).buf } : null; },
@@ -249,6 +250,7 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
   // Mock repo with live maps
   class TestRepo extends Repo {
     constructor() { super(mockD1, mockR2); }
+    async activeShareUsage() { return { n: 0, bytes: 0 }; }
     async createShare(id, name, user, buf, exp, now = Date.now()) {
       const row = { id, name, user, bytes: buf.length, exp, created: now };
       sharesDb.set(id, row);

@@ -6,6 +6,7 @@ import { checkMeta, checkMetaPatch, checkBatchDeleteIds, clean, MAX_GZ, MAX_RAW 
 import { checkSpecBody, MAX_SPEC_RAW } from '../lib/part-spec-core.mjs';
 import { handleAnalyze } from './ai.mjs';
 import { handleShare } from '../lib/share-core.mjs';
+import { readBodyLimited } from '../lib/body-limit.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { parseCsv, validatePlacement, validateMeasurement, placementSizeError } from '../lib/controlled-import.mjs';
@@ -16,6 +17,7 @@ const sourceTable = (bytes, name) => /\.xlsx$/i.test(name || '') ? parseXlsx(byt
 
 const plain = (message, status) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 const json = (obj, status = 200) => Response.json(obj, { status, headers: { 'Cache-Control': 'no-store' } });
+const MAX_PAGE_OFFSET = 5000;
 const SPEC_DEFAULT_ADMIN_ONLY = '只有管理者可以設定料號的預設規格';
 
 const secure = (response, path = '') => {
@@ -194,6 +196,8 @@ async function handleRecordsApi(req, repo, user, env) {
       const rawCursor = url.searchParams.get('cursor') || '';
       const [cTs, cId] = rawCursor.startsWith('o:') ? [null, null] : parseCursor(rawCursor);
       const offset = rawCursor.startsWith('o:') ? Number(rawCursor.slice(2)) || 0 : 0;
+      // 依量測日期／料號排序時以 offset 分頁；太深的頁數會讓資料庫逐筆略過大量資料，請改用篩選縮小範圍（健檢 Low）
+      if (offset > MAX_PAGE_OFFSET) return json({ error: `分頁超過 ${MAX_PAGE_OFFSET} 筆，請用料號、版次或關鍵字縮小範圍` }, 400);
       const sort = ['created', 'measured', 'part'].includes(url.searchParams.get('sort')) ? url.searchParams.get('sort') : 'created';
       const page = await repo.pageRecords({ kind, q: url.searchParams.get('q'), lifecycle: url.searchParams.get('lifecycle') || null,
         part: url.searchParams.get('part') || null, rev: url.searchParams.get('rev') || null, side: url.searchParams.get('side') || null,
@@ -270,8 +274,8 @@ async function handleRecordsApi(req, repo, user, env) {
     const clientSha = req.headers.get('x-raw-sha256') || '';
     if (!clientSha) return json({ error: '缺少 X-Raw-SHA256 驗證標頭' }, 400);
 
-    const bodyBuf = new Uint8Array(await req.arrayBuffer());
-    if (bodyBuf.length > MAX_GZ) return json({ error: '檔案壓縮後超過上限 4 MB' }, 413);
+    const bodyBuf = await readBodyLimited(req, MAX_GZ);
+    if (!bodyBuf) return json({ error: '檔案壓縮後超過上限 4 MB' }, 413);
     if (bodyBuf.length < 20 || bodyBuf[0] !== 0x1f || bodyBuf[1] !== 0x8b) {
       return json({ error: '資料格式不正確（需為 gzip 壓縮）' }, 400);
     }
