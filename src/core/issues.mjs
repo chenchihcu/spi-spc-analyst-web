@@ -410,7 +410,9 @@ function fitBoxCox(vals) {
     if (Math.abs(b - a) < 1e-4) break;
   }
   const bestLambda = (a + b) / 2;
-  const transform = (x) => (x <= 0 ? -10 : (Math.abs(bestLambda) < 1e-4 ? Math.log(x) : (Math.pow(x, bestLambda) - 1) / bestLambda));
+  // x ≤ 0 只會是 LSL（資料已確認全 > 0）：取 x→0⁺ 的極限，λ>0 為 −1/λ，λ≤0 為 −∞（下限之外的機率為 0）。
+  // 以前一律寫死 −10，λ 不同時 Cpk 跟著亂跳（健檢 Low）
+  const transform = (x) => (x <= 0 ? (bestLambda > 1e-4 ? -1 / bestLambda : -Infinity) : (Math.abs(bestLambda) < 1e-4 ? Math.log(x) : (Math.pow(x, bestLambda) - 1) / bestLambda));
   const trans = sorted.map(transform);
   const ym = mean(trans), ys = sd(trans);
   const ad = andersonDarling(trans);

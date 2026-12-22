@@ -214,7 +214,7 @@ export interface DoeView {
 }
 export function computeDoe(run: Run, resp: string): DoeView;
 export function doeSampleRun(): Run;
-export type GrrData = { rows: unknown[]; metrics: string[] };
+export type GrrData = { rows: unknown[]; metrics: string[]; /** 讀不出數字而略過的非空值 */ skipped?: number };
 export function grrFromText(text: string): GrrData;
 export function grrSample(run: Run): GrrData;
 export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
