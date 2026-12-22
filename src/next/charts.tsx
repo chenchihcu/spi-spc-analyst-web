@@ -1,9 +1,26 @@
 /* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
    顏色用 CSS 變數（.svgc 下的 class）。尺寸、字級、線寬、參考線與色盤依 docs/chart-standard.md。 */
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 export { tickPlan, tickShown, xLabels };
+
+/** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Cpk、T²）：指到的板號（各圖畫同一條垂直參考線）
+    與放大的板序範圍（order 裡的位置，含頭尾）。沒有 Provider 時各圖照常獨立。 */
+export interface BoardLink {
+  lab: string | null;
+  setLab: (l: string | null) => void;
+  range: [number, number] | null;
+  setRange: (r: [number, number] | null) => void;
+  order: Map<string, number>;
+}
+export const LinkCtx = createContext<BoardLink | null>(null);
+/** 放大時只留範圍內的板；不在板序裡的標籤（例如視窗名稱）照常顯示 */
+export function inRange(link: BoardLink | null, lab: string) {
+  if (!link || !link.range) return true;
+  const o = link.order.get(lab);
+  return o == null || (o >= link.range[0] && o <= link.range[1]);
+}
 
 /** 類別軸標籤：依 xLabels 的位置置中畫出 */
 function XTicks(props: { xs: number[]; labels: string[]; w: number; y: number; maxChars?: number }) {
@@ -171,34 +188,41 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
 }
 
 /** 折線圖：每點一個值與一條界限（界限可每點不同），超出界限或 flag 為真的點標紅 */
-export function LineLimit(props: { labels: string[]; values: number[]; limit?: number[]; center?: number; centerLabel?: string; limitLabel?: string; flag?: boolean[]; label: string; testid?: string; digits?: number; yTitle?: string; onPoint?: (lab: string) => void }) {
+export function LineLimit(props: { labels: string[]; values: number[]; limit?: number[]; center?: number; centerLabel?: string; limitLabel?: string; flag?: boolean[]; label: string; testid?: string; digits?: number; yTitle?: string; onPoint?: (lab: string) => void; link?: boolean }) {
   const [svgRef, W] = useFitWidth();
+  // 板序連動：放大時只畫範圍內的板，指到的板畫垂直參考線
+  const ctx = useContext(LinkCtx), link = props.link ? ctx : null;
+  const keep = props.labels.map((_, i) => i).filter((i) => inRange(link, props.labels[i]));
+  const labels = keep.map((i) => props.labels[i]), values = keep.map((i) => props.values[i]);
+  const limit = props.limit && keep.map((i) => props.limit![i]), flag = props.flag && keep.map((i) => props.flag![i]);
+  const hov = link && link.lab != null ? labels.indexOf(link.lab) : -1;
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
   const fin = (a: number[]) => a.filter(Number.isFinite);
-  const all = [...fin(props.values), ...fin(props.limit || []), ...(props.center != null && Number.isFinite(props.center) ? [props.center] : [])];
+  const all = [...fin(values), ...fin(limit || []), ...(props.center != null && Number.isFinite(props.center) ? [props.center] : [])];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (!all.length) { lo = 0; hi = 1; }
   const pad = (hi - lo) * 0.08 || 1;
   lo = clampLo(lo - pad, all); hi += pad;
-  const y = scale(lo, hi, T, H - B), n = props.values.length;
+  const y = scale(lo, hi, T, H - B), n = values.length;
   const x = (i: number) => L0 + ((W - L0 - R) * (n > 1 ? i / (n - 1) : 0.5));
-  const red = props.values.map((v, i) => (props.flag ? props.flag[i] : props.limit ? v > props.limit[i] : false));
+  const red = values.map((v, i) => (flag ? flag[i] : limit ? v > limit[i] : false));
   const path = (vs: number[]) => vs.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
   const r0 = nodeR(n);
   return (
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-red={red.filter(Boolean).length} data-w={W}>
       <YAxis lo={lo} hi={hi} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
       {props.center != null && Number.isFinite(props.center) && <line x1={L0} x2={W - R} y1={y(props.center)} y2={y(props.center)} className="ref" />}
-      {props.limit && <path d={path(props.limit)} className="lim" fill="none" />}
-      <path d={path(props.values)} className="ln" fill="none" />
-      {props.values.map((v, i) =>
+      {limit && <path d={path(limit)} className="lim" fill="none" />}
+      {hov >= 0 && <line x1={x(hov)} x2={x(hov)} y1={T} y2={H - B} className="hov" />}
+      <path d={path(values)} className="ln" fill="none" />
+      {values.map((v, i) =>
         Number.isFinite(v) ? (
-          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={red[i] ? "bad" : "pt"} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(v, props.digits ?? 3)}${props.limit ? `\n${props.limitLabel ? props.limitLabel.replace(/\s*[-\d.,]+$/, "") : "界限"} ${fmt(props.limit[i], props.digits ?? 3)}` : ""}${red[i] ? "\n越過界限" : ""}`} onClick={props.onPoint ? () => props.onPoint!(props.labels[i]) : undefined} />
+          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={(red[i] ? "bad" : "pt") + (i === hov ? " on" : "")} data-lab={labels[i]} onPointerEnter={link ? () => link.setLab(labels[i]) : undefined} onPointerLeave={link ? () => link.setLab(null) : undefined} data-tip={`${labels[i]}\n${props.yTitle ?? "數值"} ${fmt(v, props.digits ?? 3)}${limit ? `\n${props.limitLabel ? props.limitLabel.replace(/\s*[-\d.,]+$/, "") : "界限"} ${fmt(limit[i], props.digits ?? 3)}` : ""}${red[i] ? "\n越過界限" : ""}`} onClick={props.onPoint ? () => props.onPoint!(labels[i]) : undefined} />
         ) : null,
       )}
       {props.center != null && Number.isFinite(props.center) && props.centerLabel && <RefLabel y={y(props.center)} x1={W - R} top={T} kind="ref" text={props.centerLabel} />}
-      {props.limit && props.limitLabel && Number.isFinite(props.limit[props.limit.length - 1]) && <RefLabel y={y(props.limit[props.limit.length - 1])} x1={W - R} top={T} text={props.limitLabel} />}
-      <XTicks xs={props.labels.map((_, i) => x(i))} labels={props.labels} w={W} y={H - B + 16} maxChars={6} />
+      {limit && props.limitLabel && Number.isFinite(limit[limit.length - 1]) && <RefLabel y={y(limit[limit.length - 1])} x1={W - R} top={T} text={props.limitLabel} />}
+      <XTicks xs={labels.map((_, i) => x(i))} labels={labels} w={W} y={H - B + 16} maxChars={6} />
     </svg>
   );
 }

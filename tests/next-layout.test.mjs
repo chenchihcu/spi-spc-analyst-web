@@ -164,6 +164,7 @@ test("預覽頁：載入 → 填製程資料 → 1 總覽 → 2 單項分析 →
     const steps = [...document.querySelectorAll(".order .step")].map((b) => b.textContent.trim());
     assert.deepEqual(steps, ["載入資料", "1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]);
     assert.ok(btn("1 總覽").disabled, "還沒載入時不能進第 1 層");
+    assert.equal(btn("1 總覽").title, "載入資料並開始分析後可用", "停用分頁說明原因");
 
     const { APP_VERSION } = await import("../lib/version.mjs");
     assert.equal(document.querySelector("#appVer").textContent, APP_VERSION, "新版面顯示版本號");

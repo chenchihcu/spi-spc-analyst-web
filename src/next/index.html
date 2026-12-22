@@ -157,6 +157,10 @@ thead th{font-size:var(--fs-ui);color:var(--mute);font-weight:var(--fw-bold)}
 /* 圖表即時提示（ChartTip）：深底淺字、不擋滑鼠；點與長條移上去時加深外框 */
 .ctip{position:fixed;z-index:1000;pointer-events:none;max-width:min(300px,calc(100vw - 16px));background:var(--ink);color:var(--bg);border-radius:6px;padding:6px 10px;font-size:var(--fs-ui);line-height:var(--lh-body);display:grid;gap:1px;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px rgb(0 0 0/.18);overflow-wrap:anywhere}.ctip b{font-weight:var(--fw-bold)}
 svg circle[data-tip]:hover,svg rect[data-tip]:hover{stroke:var(--ink);stroke-width:2}
+/* 板序連動：指到的板畫虛線參考線、點加外框；框選範圍半透明；可框選的管制圖橫向拖曳不捲動頁面 */
+.ctl .hov,.svgc .hov{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;fill:none}.ctl circle.on,.svgc circle.on{stroke:var(--ink);stroke-width:2}
+.ctl .brush{fill:var(--acc);fill-opacity:.12;stroke:var(--acc);stroke-width:1}svg.ctl.brushable{touch-action:pan-y;cursor:crosshair}svg.ctl.brushable circle.hit{cursor:pointer}
+.zoombar{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:4px 0}
 svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:var(--chart-fs);fill:var(--chart-axis)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
 .svgc .bar{fill:var(--acc)}.svgc .bad{fill:var(--bad)}.svgc .ln{stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.svgc .pt{fill:var(--acc)}.svgc circle.bad{cursor:pointer;stroke:var(--bg);stroke-width:1.5}
 .svgc .cl,.svgc .ref{stroke:var(--mute);stroke-width:1.5;fill:none}.svgc .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4;fill:none}.svgc .dot{fill:var(--acc)}.svgc.dense .dot,.svgc.dense .dot2{opacity:.6}
@@ -183,7 +187,7 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .svgc,.ctl,.hist,.legend,svg.bars,.spark{--acc:#2f6690;--acct:#dde9f2;--chart-fs:12px;--chart-axis:var(--mute);--chart-label:var(--ink);--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
-.bmap{width:100%;height:auto;display:block}
+.btn.sm{padding:3px 10px;line-height:var(--lh-tight)}.bmap{width:100%;height:auto;display:block;touch-action:pan-y}.bmap.zoomed{touch-action:none;cursor:grab}.bmap .board{vector-effect:non-scaling-stroke}
 .bmap .board{fill:var(--panel);stroke:var(--line)}
 .bmap .spot{stroke:var(--line);stroke-width:.6;cursor:pointer;vector-effect:non-scaling-stroke}
 .bmap .spot.bad{stroke:var(--bad);stroke-width:2}
@@ -277,11 +281,12 @@ html:has(.modal-bg){overflow:hidden}
    觸控裝置與窄螢幕的輸入框、選單 16px，避免 iOS Safari 點選時自動放大。 */
 svg text,svg tspan{font-family:var(--f-body)}
 @media(pointer:coarse),(max-width:767px){body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){font-size:var(--fs-input)}}
+.ver .built:has(> #appBuilt:empty){display:none}
 </style>
 </head>
 <body>
 <div id="root"></div>
-<p class="ver">版本 <b id="appVer">@APP_VERSION@</b> · 更新 <b id="appBuilt">0000-00-00 00:00:00</b></p>
+<p class="ver">版本 <b id="appVer">@APP_VERSION@</b><span class="built"> · 更新 <b id="appBuilt"></b></span></p>
 <script>/*@APP_SCRIPT@*/</script>
 </body>
 </html>
