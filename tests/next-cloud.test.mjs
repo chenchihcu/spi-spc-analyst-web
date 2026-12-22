@@ -89,7 +89,7 @@ test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字�
 
     const search = panel.querySelector("input[type=search]");
     setVal(w, search, "沒有這筆");
-    await until(() => /符合 0／1 筆/.test(panel.textContent), "搜尋不到");
+    await until(() => /沒有符合的量測紀錄/.test(panel.textContent), "搜尋不到（伺服器搜尋）");
     assert.equal(panel.querySelectorAll(".recs li").length, 0);
     setVal(w, search, "wo-9");
     await until(() => panel.querySelectorAll(".recs li").length === 1, "依工單找到（不分大小寫）");

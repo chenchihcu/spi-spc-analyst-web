@@ -285,3 +285,35 @@ test("設定：一般使用者看不到帳號權限區", async () => {
     h.close();
   }
 });
+
+test("記錄庫：伺服器分頁（每頁 50 筆、載入更多）、伺服器搜尋與分頁筆數", async () => {
+  const h = await createCloudHarness();
+  const place = await h.upload({ kind: "place", part: "PG", rev: "V1", side: "TOP", unit: "mm", name: "pl.csv" }, PLACE);
+  for (let i = 1; i <= 52; i++) await h.upload({ kind: "spi", part: "PG", rev: "V1", side: "TOP", placeId: place.id, workOrder: `WO-${String(i).padStart(2, "0")}`, lot: "LG", measuredDate: "2026-12-02", stencil: 120, name: `G${i}.csv` }, wideCsv(i));
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
+    const lis = () => (modal.querySelector("[data-testid=rec-list]") || { querySelectorAll: () => [] }).querySelectorAll("li");
+    await until(() => lis().length === 50, "第一頁 50 筆");
+    await until(() => /量測紀錄 52/.test(btn(modal, "量測紀錄").textContent), "分頁筆數 52");
+    assert.match(btn(modal, "座標檔").textContent, /1/);
+    assert.match(modal.querySelector("[data-testid=rec-count]").textContent, /共 52 筆，已顯示最新 50 筆/);
+    modal.querySelector("[data-testid=rec-more]").click();
+    await until(() => lis().length === 52, "載入更多後 52 筆");
+    assert.ok(!modal.querySelector("[data-testid=rec-more]"), "沒有更多時不顯示載入更多");
+    setVal(w, modal.querySelector("input[type=search]"), "wo-07");
+    await until(() => lis().length === 1, "伺服器搜尋到 1 筆");
+    assert.match(lis()[0].textContent, /工單 WO-07/);
+    assert.match(modal.querySelector("[data-testid=rec-count]").textContent, /符合 1 筆/);
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});

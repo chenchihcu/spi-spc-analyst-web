@@ -96,10 +96,18 @@ async function linkCheck(repo, rec) {
   return result;
 }
 
+// 管理者初始化（INITIAL_ADMIN_USER）只需成功一次：同一個 Worker 執行個體、同一個 D1 binding 做過就不再每個請求都寫
+const BOOTSTRAPPED = new WeakSet();
+async function bootstrapOnce(repo, env) {
+  if (env.DB && typeof env.DB === 'object' && BOOTSTRAPPED.has(env.DB)) return;
+  await repo.bootstrapAdmin(env.INITIAL_ADMIN_USER, users(env).has(String(env.INITIAL_ADMIN_USER || '').trim().toLowerCase()));
+  if (env.DB && typeof env.DB === 'object') BOOTSTRAPPED.add(env.DB);
+}
+
 async function handleAdminApi(req, repo, user, env) {
   const origin = req.headers.get('origin');
   if (req.method !== 'GET' && origin && origin !== new URL(req.url).origin) return json({ error: '不接受其他網站的請求' }, 403);
-  await repo.bootstrapAdmin(env.INITIAL_ADMIN_USER, users(env).has(String(env.INITIAL_ADMIN_USER || '').trim().toLowerCase()));
+  await bootstrapOnce(repo, env);
   if (!(await repo.isAdmin(user))) return json({ error: '需要管理者權限' }, 403);
   const accounts = users(env);
   if (req.method === 'GET') {
@@ -118,7 +126,7 @@ async function handleRecordsApi(req, repo, user, env) {
   const url = new URL(req.url);
   const origin = req.headers.get('origin');
   if (req.method !== 'GET' && origin && origin !== url.origin) return json({ error: '不接受其他網站的請求' }, 403);
-  await repo.bootstrapAdmin(env.INITIAL_ADMIN_USER, users(env).has(String(env.INITIAL_ADMIN_USER || '').trim().toLowerCase()));
+  await bootstrapOnce(repo, env);
   const admin = await repo.isAdmin(user);
 
   if (req.method === 'GET') {
@@ -175,6 +183,19 @@ async function handleRecordsApi(req, repo, user, env) {
       const n = Number(t);
       return Number.isSafeInteger(n) && n >= 0 ? [n, id] : [null, null];
     };
+
+    // 記錄庫：各類筆數（一次 GROUP BY）
+    if (url.searchParams.get('counts') === '1') return json({ counts: await repo.recordCounts(), me: user, isAdmin: admin });
+    // 記錄庫清單一頁：只取清單欄位，篩選（狀態、料號、版次、面別、關鍵字）在伺服器做，第一頁附總筆數
+    if (url.searchParams.get('view') === 'page') {
+      const kind = url.searchParams.get('kind') || 'spi';
+      if (!['spi', 'place', 'layout'].includes(kind)) return json({ error: '紀錄類型不正確' }, 400);
+      const [cTs, cId] = parseCursor(url.searchParams.get('cursor'));
+      const page = await repo.pageRecords({ kind, q: url.searchParams.get('q'), lifecycle: url.searchParams.get('lifecycle') || null,
+        part: url.searchParams.get('part') || null, rev: url.searchParams.get('rev') || null, side: url.searchParams.get('side') || null,
+        cursorCreated: cTs, cursorId: cId, limit: url.searchParams.get('limit') || 50 });
+      return json({ ...page, me: user, isAdmin: admin });
+    }
 
     // 關鍵字搜尋
     const q = url.searchParams.get('q');

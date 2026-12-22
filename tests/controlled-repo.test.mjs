@@ -448,3 +448,49 @@ test('placeRefs：列出仍引用座標檔的量測筆數與最新 10 筆，可�
   assert.deepEqual(await repo.placeRefs('bad'), { count: 0, refs: [] });
   assert.equal((await repo.placeRefs(id(2))).count, 0);
 });
+
+test('pageRecords／recordCounts：記錄庫伺服器分頁、篩選、搜尋、總筆數與精簡欄位', async () => {
+  const db = database(), r2 = bucket(), repo = new Repo(db, r2);
+  await repo.bootstrapAdmin('admin@example.com', true, 1);
+  await repo.createRecord(place(1), new Uint8Array([1]));
+  for (let i = 0; i < 7; i++) await repo.createRecord({ ...spi(40 + i, 'sha-p' + i, 'WO-P' + i), unmatchedRefs: ['R1', 'R2'], lot: i < 3 ? 'LOT-A' : 'LOT-B' }, new Uint8Array([40 + i]));
+  const p1 = await repo.pageRecords({ kind: 'spi', limit: 3 });
+  assert.equal(p1.total, 7);
+  assert.deepEqual(p1.records.map(r => r.id), [id(46), id(45), id(44)], '新到舊');
+  assert.equal(p1.records[0].unmatched_count, 2, '位號清單只回筆數');
+  assert.equal('unmatched_refs' in p1.records[0], false);
+  assert.equal(JSON.parse(p1.records[0].meta).unmatchedRefs, undefined, 'meta 不帶位號清單');
+  const [ts, cid] = p1.next.split(',');
+  const p2 = await repo.pageRecords({ kind: 'spi', limit: 3, cursorCreated: Number(ts), cursorId: cid });
+  assert.deepEqual(p2.records.map(r => r.id), [id(43), id(42), id(41)]);
+  assert.equal(p2.total, undefined, '後續頁不再計數');
+  const hit = await repo.pageRecords({ kind: 'spi', q: 'lot-a' });
+  assert.equal(hit.total, 3, '搜尋不分大小寫');
+  assert.equal((await repo.pageRecords({ kind: 'spi', q: 'wo-p6' })).records[0].id, id(46));
+  assert.equal((await repo.pageRecords({ kind: 'spi', q: 'x' })).total, 7, '1 個字不搜尋');
+  assert.equal((await repo.pageRecords({ kind: 'spi', q: '100%' })).total, 0, '萬用字元被跳脫');
+  assert.equal((await repo.pageRecords({ kind: 'spi', lifecycle: 'superseded' })).total, 0);
+  assert.equal((await repo.pageRecords({ kind: 'place' })).total, 1);
+  assert.deepEqual(await repo.recordCounts(), { spi: 7, place: 1, layout: 0 });
+});
+
+test('記錄庫 API：view=page、counts=1、place_refs，以及管理者初始化同一個 D1 只寫一次', async () => {
+  const { db, env, cookie, upload } = apiHarness();
+  let boots = 0;
+  const prep = db.prepare;
+  db.prepare = (sql) => { if (/admin_bootstrap/.test(sql) && /INSERT OR IGNORE INTO system_settings/.test(sql)) boots++; return prep(sql); };
+  const pl = (await (await upload('admin@example.com', { kind: 'place', part: 'P', rev: 'V5', side: 'TOP', unit: 'mm', name: 'p.csv' },
+    'RefDes,X,Y,Layer\nU1,1,2,L1-TOP\n')).json()).record;
+  await upload('admin@example.com', { kind: 'spi', part: 'P', rev: 'V5', side: 'TOP', placeId: pl.id, workOrder: 'WO-API', name: 's.csv' },
+    'Component ID,PAD ID,Height(%)1\nU1_1,1,88\n');
+  const get = async (q, user = 'user@example.com') => handleRequest(new Request(`https://spi.test/api/records?${q}`, { headers: { cookie: await cookie(user) } }), env);
+  const page = await (await get('view=page&kind=spi&q=wo-api')).json();
+  assert.equal(page.total, 1);
+  assert.equal(page.records[0].work_order, 'WO-API');
+  assert.equal((await get('view=page&kind=spec')).status, 400, '只列量測、座標、板面圖檔');
+  assert.deepEqual((await (await get('counts=1')).json()).counts, { spi: 1, place: 1, layout: 0 });
+  const refs = await (await get(`place_refs=${pl.id}`)).json();
+  assert.equal(refs.count, 1);
+  assert.equal(refs.refs[0].work_order, 'WO-API');
+  assert.equal(boots, 1, '同一個 D1 binding 只做一次管理者初始化');
+});
