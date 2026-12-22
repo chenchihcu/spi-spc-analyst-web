@@ -13,3 +13,10 @@ tools/_*
 tools/_snippet*.js
 RELEASE_READINESS.md
 RELEASE_READINESS.md.new
+# 本機機密（Wrangler 的 .dev.vars、環境變數檔、憑證私鑰）不得提交
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+*.pem
+*.key
