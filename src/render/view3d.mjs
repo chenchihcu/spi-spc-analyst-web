@@ -4,6 +4,8 @@ import { divColor } from "./pareto-cross.mjs";
 import { curRun, esc } from "../ui/data-import.mjs";
 import { $, $$, css } from "../ui/dom.mjs";
 import { ZCOL, baseOpts, chartCaptionFontPx, mk, zoneRect } from "../ui/shell.mjs";
+/* 3D 與截面圖的 canvas 文字用介面同一套字型 token（docs/typography.md）；讀不到 token 時退回系統字型 */
+const fontBody=()=>css("--f-body")||"sans-serif",fontMono=()=>css("--f-mono")||"monospace";
 /* ---------- 3D ---------- */
 const T={ok:false};
 function set3DCtrls(on){
@@ -35,11 +37,11 @@ function drawCrossSectionProfile(r){
   try{
     ctx.clearRect(0,0,W,H);
     if(S.heightUnit==="unknown"){
-      ctx.fillStyle=css("--cs-label");ctx.font="12px sans-serif";ctx.textAlign="center";
+      ctx.fillStyle=css("--cs-label");ctx.font="12px "+fontBody();ctx.textAlign="center";
       ctx.fillText("來源未記錄高度單位；剖面圖暫不顯示",W/2,H/2);return;
     }
     if(!r){
-      ctx.fillStyle=css("--cs-label");ctx.font="12px sans-serif";ctx.textAlign="center";
+      ctx.fillStyle=css("--cs-label");ctx.font="12px "+fontBody();ctx.textAlign="center";
       ctx.fillText("請在 3D 視圖點選焊墊查看剖面曲線",W/2,H/2);
       return;
     }
@@ -74,7 +76,7 @@ function drawCrossSectionProfile(r){
         else last.extra.push(`${rf.label} ${f(rf.val,0)}`);
       }else refLabels.push({py:rf.py,val:rf.val,color:rf.color,labels:[rf.label],extra:[]});
     }
-    ctx.font=capPx+"px IBM Plex Mono, monospace";ctx.textAlign="left";
+    ctx.font=capPx+"px "+fontMono();ctx.textAlign="left";
     for(const lb of refLabels)lb.text=[`${lb.labels.join("／")} ${f(lb.val,0)}`,...lb.extra].join(" · ");
     /* 繪圖區左緣讓出最長標籤寬度，標籤不壓到參考線與錫膏截面 */
     const labelW=refLabels.reduce((m,lb)=>Math.max(m,typeof ctx.measureText==="function"?(ctx.measureText(lb.text).width||0):0),0);
@@ -154,7 +156,7 @@ function drawCrossSectionProfile(r){
     const peakPy=toPy(peakY_um);
     ctx.fillStyle=css("--cs-paste");
     ctx.beginPath();ctx.arc(toPx(cX),peakPy,3.5,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle="#e5e7eb";ctx.font="700 "+chartCaptionFontPx()+"px sans-serif";ctx.textAlign="center";
+    ctx.fillStyle="#e5e7eb";ctx.font="700 "+chartCaptionFontPx()+"px "+fontBody();ctx.textAlign="center";
     ctx.fillText(`峰值 ${f(peakY_um,1)} µm`,toPx(cX),Math.max(14,peakPy-6));
 
     if(Math.abs(off)>5){
@@ -163,7 +165,7 @@ function drawCrossSectionProfile(r){
       ctx.moveTo(toPx(0),toPy(0));ctx.lineTo(toPx(0),toPy(thk*0.5));
       ctx.moveTo(toPx(cX),toPy(0));ctx.lineTo(toPx(cX),toPy(thk*0.5));
       ctx.stroke();setDash([]);
-      ctx.fillStyle=css("--cs-limit");ctx.font=chartCaptionFontPx()+"px IBM Plex Mono, monospace";
+      ctx.fillStyle=css("--cs-limit");ctx.font=chartCaptionFontPx()+"px "+fontMono();
       ctx.fillText(`Δ${axis}=${f(off,0)}µm`,toPx(cX/2),toPy(thk*0.25));
     }
   }catch(err){}
