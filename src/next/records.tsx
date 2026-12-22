@@ -1,6 +1,6 @@
 /* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。帳號權限是系統設定，在「設定」（admin-users.tsx）。
    讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import type { AuditEntry, DbRecord } from "./engine.mjs";
 import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
@@ -167,7 +167,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                 </ul>
               )}
               {sel.size > 0 && (
-                <div className="charts">
+                <div className="charts modal-foot">
                   <span className="mute small">已選 {sel.size} 筆</span>
                   <button
                     type="button"
@@ -212,6 +212,15 @@ function RecDialog(props: { mode: "rename" | "new-batch" | "correct"; rec: DbRec
   const r = props.rec;
   const [text, setText] = useState(props.mode === "rename" ? r.name : "");
   const [pick, setPick] = useState("");
+  // 這個表單接在清單之後；從清單中段的列按下按鈕時捲到看得見的位置並聚焦第一個欄位，不讓使用者以為沒反應
+  const box = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+    const first = el.querySelector<HTMLElement>("input,select,button");
+    if (first) first.focus({ preventScroll: true });
+  }, [props.mode, r.id]);
   function submit(e: FormEvent) {
     e.preventDefault();
     if (props.mode === "rename") props.onDone("已重新命名", () => db.updateMeta(r.id, { name: text }));
@@ -225,7 +234,7 @@ function RecDialog(props: { mode: "rename" | "new-batch" | "correct"; rec: DbRec
   }
   const title = props.mode === "rename" ? "重新命名" : props.mode === "new-batch" ? "標記為新批次" : "以此修正取代舊檔";
   return (
-    <form className="ask" onSubmit={submit} aria-label={title} data-testid="rec-dialog">
+    <form className="ask rec-ask" onSubmit={submit} aria-label={title} data-testid="rec-dialog" ref={box}>
       <p>
         <b>{title}</b>：{r.part} {r.rev} · {sideTxt(r.side)}（{r.lot || r.name}）
       </p>

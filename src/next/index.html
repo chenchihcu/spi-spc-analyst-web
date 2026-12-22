@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,13 +7,10 @@
 <meta name="claude:search" content="錫膏印刷檢測（SPI）量測資料的離線統計分析工具新版面。先載入量測紀錄並填寫工單、日期、時間、數量等製程資料，再依大方向、項目、細節、相互關係的順序分析。第一層把體積、面積、高度、偏移等 6 個量測項目的 Cpk、趨勢、群組熱圖與缺陷柏拉圖放在同一頁。類似商用 SPC 軟體的儀表板。">
 <style>
 /* 配色：暖灰底、陶土色強調（參考 Claude Code 網站的色調；不使用任何標誌）。判定色（--bad／--warn／--ok）維持獨立，不與強調色混用；文字對底色、面板色的對比都在 4.5 以上 */
-:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#1f1e1d);--panel:light-dark(#f0eee6,#262624);--ink:light-dark(#141413,#f5f4ef);--mute:light-dark(#5e5d59,#b0aea5);--line:light-dark(#dedbd0,#3e3d39);--acc:light-dark(#ad4b29,#e08a68);--acct:light-dark(#f6e6dc,#3b2a22);--bad:light-dark(#b3261e,#ff8a80);--badt:light-dark(#f9dedc,#4a1d1a);--warn:light-dark(#8a5a00,#f5c26b);--warnt:light-dark(#fbefd5,#3d3014);--ok:light-dark(#1e6b3a,#8fd6a6);--okt:light-dark(#e3f2e8,#17321f)}
+:root{color-scheme:light;--bg:#faf9f5;--panel:#f0eee6;--ink:#141413;--mute:#5e5d59;--line:#dedbd0;--acc:#ad4b29;--acct:#f6e6dc;--bad:#b3261e;--badt:#f9dedc;--warn:#8a5a00;--warnt:#fbefd5;--ok:#1e6b3a;--okt:#e3f2e8}
 :root{--lo:rgb(61,110,143);--hi:rgb(200,90,40)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-/* 3D 模擬沿用舊版繪圖程式，它從根元素讀顏色給 WebGL 與 canvas，必須是單一色值（不能用 light-dark） */
+/* 3D 模擬沿用舊版繪圖程式，它從根元素讀顏色給 WebGL 與 canvas，必須是單一色值 */
 :root{--ok:#1e6b3a;--warn:#8a5a00;--accent:#A3521D;--muted:#58625B;--ng:#A83327;--grid:rgba(24,32,27,.08);--series2:#3D6E8F;--surface2:#E8ECE6;--c-hairline:rgba(24,32,27,.10);--warn-soft:#F6E9CF;--c-3d-bg:#0D1117;--cs-aperture:#6B7280;--cs-baseline:#6B7280;--cs-label:var(--muted);--cs-limit:var(--warn);--cs-paste:var(--ok);--cs-stencil:var(--muted);--cs-substrate:var(--accent);--cs-target:var(--series2)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}}
-:root[data-theme=dark]{--ok:#8fd6a6;--warn:#f5c26b;--accent:#DB8A50;--muted:#98A39B;--ng:#EC6F60;--grid:rgba(228,233,228,.08);--series2:#7FB2D4;--surface2:#212923;--c-hairline:rgba(228,233,228,.10);--warn-soft:#3A2D12}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
 h1,.brand,.modal-head h2{font-family:"Noto Serif TC","Source Han Serif TC","Songti TC",Georgia,"Times New Roman",serif;letter-spacing:.01em}
@@ -172,7 +169,7 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
 .ctl .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.ctl .rlab{font-size:11px;fill:var(--bad)}.ctl .flag2{fill:var(--bad)}
 /* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
-.svgc,.ctl,.hist,.legend,svg.bars{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a)}
+.svgc,.ctl,.hist,.legend,svg.bars{--acc:#2f6690;--acct:#dde9f2}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}
@@ -243,12 +240,22 @@ svg.bars .vlab{fill:var(--ink);font-size:11px}svg.bars .ba,.sw.ba{fill:var(--mut
 .cs-box{background:var(--c-3d-bg);border-radius:6px;padding:8px}.cs-profile{width:100%;height:190px;display:block}.cs-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.tbl3{max-height:280px;overflow:auto}
 .ai-pre{max-height:240px;overflow:auto;background:var(--panel);border-radius:6px;padding:8px;font-size:12px;white-space:pre-wrap}
 .ai-out h3,.ai-out h4{font-size:15px;margin:12px 0 6px}.ai-out ul{margin:4px 0 8px 18px;padding:0}.ai-out p{margin:6px 0}
-.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(20,20,19,.45);display:flex;align-items:center;justify-content:center;padding:12px}
-.modal{width:100%;max-width:640px;max-height:90vh;overflow:auto;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 彈出視窗：標題列固定在上、內容區自己捲動（關閉鈕不會捲走）；高度用 dvh 避開手機瀏覽器工具列；開著時背景頁面不跟著捲 */
+.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(20,20,19,.45);display:flex;align-items:center;justify-content:center;padding:12px;overscroll-behavior:contain}
+html:has(.modal-bg){overflow:hidden}
+.modal{width:100%;max-width:640px;max-height:90vh;max-height:90dvh;overflow:hidden;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .modal.wide{max-width:min(100%,1100px)}
 .num-in{width:5.5em;max-width:100%}
-.modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px}.modal-head h2{margin:0;font-size:18px}
-.modal-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.modal-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:8px}.modal-head h2{margin:0;font-size:18px}
+.modal-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px;margin:-3px;display:flex;flex-direction:column;gap:12px;min-width:0}
+/* 動作列（儲存、上傳、刪除選取）貼在內容區底部，長表單不用捲到底才看得到 */
+.modal-foot{position:sticky;bottom:-3px;z-index:1;background:var(--bg);border-top:1px solid var(--line);padding:8px 0 3px;margin-top:auto}
+/* 視窗內欄位：欄數比欄位多時欄寬不再被拉滿（單一數字欄不會橫跨整個視窗）；API 金鑰欄含「顯示」鈕，最小寬度較大 */
+.modal .form{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr))}.modal .form.keys{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+/* 視窗本身已會捲動，清單不再另設 360px 內層捲軸；窄螢幕時列的按鈕換到下一行，不擠壓名稱 */
+.modal .recs{max-height:none;overflow:visible}
+.rec-ask{border:1px solid var(--acc);border-radius:8px;padding:10px 12px;background:var(--panel)}.rec-ask .field{flex:1 1 280px}
+@media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:14px;max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:600;padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:13px}

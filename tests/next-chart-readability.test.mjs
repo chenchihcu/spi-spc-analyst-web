@@ -110,10 +110,10 @@ test("圖表可讀性：越界點標紅、參考線標名稱、結論文字與�
 
 test("圖表內資料系列改用藍色，與介面強調色分開；圖說的「藍」對得上", () => {
   const html = fs.readFileSync(new URL("../src/next/index.html", import.meta.url), "utf8");
-  const m = html.match(/\.svgc,\.ctl,\.hist,\.legend,svg\.bars\{--acc:light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)/i);
+  const m = html.match(/\.svgc,\.ctl,\.hist,\.legend,svg\.bars\{--acc:(#[0-9a-f]{6})/i);
   assert.ok(m, "圖表範圍重新宣告 --acc");
-  // 藍色：藍色分量明顯大於紅色分量（明亮、深色主題都是）
-  for (const hex of [m[1], m[2]]) {
+  // 藍色：藍色分量明顯大於紅色分量（介面只有明亮配色）
+  for (const hex of [m[1]]) {
     const r = parseInt(hex.slice(1, 3), 16), b = parseInt(hex.slice(5, 7), 16);
     assert.ok(b > r + 40, `${hex} 應為藍色`);
   }

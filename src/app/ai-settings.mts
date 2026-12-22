@@ -78,10 +78,3 @@ export function usageBars(usage: Usage | null | undefined, lim: Limits, free: bo
     },
   };
 }
-
-/** 主題：跟隨系統、明亮、深色；存在與現行版相同的 localStorage 鍵 spi-theme */
-export type Theme = "auto" | "light" | "dark";
-export const THEME_KEY = "spi-theme";
-export function themeOf(raw: unknown): Theme {
-  return raw === "light" || raw === "dark" ? raw : "auto";
-}

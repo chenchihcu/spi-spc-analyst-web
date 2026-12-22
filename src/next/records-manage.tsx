@@ -156,7 +156,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
             </div>
           )}
           {err && <p className="err">{err}</p>}
-          <div className="charts">
+          <div className="charts modal-foot">
             <button type="submit" className="btn primary" disabled={busy || (Boolean(missingRefs) && !confirmUnmatched)}>
               {busy ? "上傳中…" : "上傳並驗證"}
             </button>
@@ -402,7 +402,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
             {base && <p className="mute small">以 v{base.ver} 為底稿，存檔後成為新版本。</p>}
             {err && <p className="err">{err}</p>}
             {msg && <p className="note">{msg}</p>}
-            <div className="charts">
+            <div className="charts modal-foot">
               <button type="submit" className="btn primary" disabled={busy || !part.trim()}>{busy ? "儲存中…" : "儲存並設為預設"}</button>
               <button type="button" className="btn" onClick={props.onClose}>關閉</button>
             </div>
