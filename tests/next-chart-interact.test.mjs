@@ -259,3 +259,27 @@ test("項目 8：點直方圖的長條列出這個區間的焊墊，筆數與長
   await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "開到該焊墊");
   assert.equal(d.querySelector("select[aria-label=選擇板]").value, board);
 });
+
+test("項目 9：平行座標在軸上拖曳刷選，只留通過範圍的線；短按清除", async () => {
+  btn(d, "4 關聯分析").click();
+  const kind = await until(() => [...d.querySelectorAll("[data-testid=rel] select")][0], "關係圖圖型選單");
+  kind.value = "parallel";
+  kind.dispatchEvent(new win.Event("change", { bubbles: true }));
+  const svg = await until(() => d.querySelector("svg[data-testid=rel-chart][data-pass]"), "平行座標");
+  const total = Number(svg.getAttribute("data-series"));
+  assert.ok(total > 2, "有多條線");
+  const hit = svg.querySelector(".phit[data-axis='0']");
+  // 測試環境 clientY 直接當座標：圖高 240，上緣 14、下緣 200
+  pointer(win, hit, "pointerdown", "mouse", 0, 40);
+  pointer(win, svg, "pointermove", "mouse", 0, 110);
+  pointer(win, svg, "pointerup", "mouse", 0, 110);
+  await until(() => Number(svg.getAttribute("data-pass")) < total, "刷選後線變少");
+  const pass = Number(svg.getAttribute("data-pass"));
+  assert.equal(svg.querySelectorAll("path.out").length, total - pass, "沒通過的線淡化");
+  assert.match(d.querySelector("[data-testid=rel-chart-brush]").textContent, new RegExp(`符合 ${pass} / ${total} 條`));
+  // 短按同一軸：清除
+  pointer(win, hit, "pointerdown", "mouse", 0, 60);
+  pointer(win, svg, "pointerup", "mouse", 0, 61);
+  await until(() => Number(svg.getAttribute("data-pass")) === total, "短按清除");
+  assert.equal(svg.querySelectorAll("path.out").length, 0);
+});

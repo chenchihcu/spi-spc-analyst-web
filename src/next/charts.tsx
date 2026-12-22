@@ -506,25 +506,87 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
   const half = Math.max(...props.axes.map(textWidth), 0) / 2 + 4;
   const x0 = Math.max(L, half), x1 = W - Math.max(R, half);
   const x = (i: number) => x0 + ((x1 - x0) * (n > 1 ? i / (n - 1) : 0.5));
-  const order = [...props.series].sort((a, b) => Number(a.bad) - Number(b.bad));
+  // 軸上刷選（標準 I12）：在軸上直向拖曳選一段範圍，只留每個有範圍的軸都落在範圍內的線；在軸上短按清除該軸
+  const [brush, setBrush] = useState<Record<number, [number, number]>>({});
+  const [drag, setDrag] = useState<{ i: number; a: number; b: number } | null>(null);
+  const dragRef = useRef<{ i: number; a: number; b: number } | null>(null);
+  const put = (v: { i: number; a: number; b: number } | null) => { dragRef.current = v; setDrag(v); };
+  const inv = (py: number) => Math.max(0, Math.min(100, (100 * (py - y(0))) / (y(100) - y(0))));
+  const toY = (clientY: number) => {
+    const el = svgRef.current, r = el ? el.getBoundingClientRect() : null;
+    return r && r.height > 0 ? ((clientY - r.top) * H) / r.height : clientY;
+  };
+  const endDrag = () => {
+    const dg = dragRef.current;
+    put(null);
+    if (!dg) return;
+    const nb = { ...brush };
+    if (Math.abs(dg.b - dg.a) < 4) delete nb[dg.i];
+    else { const v0 = inv(dg.a), v1 = inv(dg.b); nb[dg.i] = [Math.min(v0, v1), Math.max(v0, v1)]; }
+    setBrush(nb);
+  };
+  const active = Object.keys(brush).map(Number);
+  const pass = (s: { data: number[] }) => active.every((i) => s.data[i] >= brush[i][0] && s.data[i] <= brush[i][1]);
+  const nPass = props.series.filter(pass).length;
+  const order = [...props.series].sort((a, b) => Number(pass(a)) - Number(pass(b)) || Number(a.bad) - Number(b.bad));
+  const keep = props.series.filter(pass);
   return (
-    <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-red={props.series.filter((s) => s.bad).length} data-w={W}>
-      {[0, 25, 50, 75, 100].map((v) => (
-        <g key={v}>
-          <line x1={x0} x2={x1} y1={y(v)} y2={y(v)} className="grid" />
-          <text x={x0 - 5} y={y(v) + 4} className="tick" textAnchor="end">{v}%</text>
-        </g>
-      ))}
-      {props.axes.map((a, i) => (
-        <g key={a}>
-          <line x1={x(i)} x2={x(i)} y1={T} y2={H - B} className="axis" />
-          <text x={x(i)} y={H - B + 16} className="atitle" textAnchor="middle">{a}</text>
-        </g>
-      ))}
-      {order.map((s, k) => (
-        <path key={k} className={s.bad ? "pbad" : "pok"} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${fmt(s.data[i], 1)}%`).join("\n")}`} />
-      ))}
-    </svg>
+    <>
+      <svg ref={svgRef} className="svgc par" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-red={props.series.filter((s) => s.bad).length} data-pass={nPass} data-w={W} onPointerMove={(e) => { const dg = dragRef.current; if (dg) put({ ...dg, b: toY(e.clientY) }); }} onPointerUp={endDrag} onPointerCancel={() => put(null)}>
+        {[0, 25, 50, 75, 100].map((v) => (
+          <g key={v}>
+            <line x1={x0} x2={x1} y1={y(v)} y2={y(v)} className="grid" />
+            <text x={x0 - 5} y={y(v) + 4} className="tick" textAnchor="end">{v}%</text>
+          </g>
+        ))}
+        {props.axes.map((a, i) => (
+          <g key={a}>
+            <line x1={x(i)} x2={x(i)} y1={T} y2={H - B} className="axis" />
+            <text x={x(i)} y={H - B + 16} className="atitle" textAnchor="middle">{a}</text>
+          </g>
+        ))}
+        {order.map((s, k) => (
+          <path key={k} className={(s.bad ? "pbad" : "pok") + (active.length && !pass(s) ? " out" : "")} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${fmt(s.data[i], 1)}%`).join("\n")}`} />
+        ))}
+        {active.map((i) => (
+          <rect key={"b" + i} className="pbrush" x={x(i) - 7} width={14} y={y(brush[i][1])} height={Math.max(2, y(brush[i][0]) - y(brush[i][1]))} />
+        ))}
+        {drag && <rect className="pbrush" x={x(drag.i) - 7} width={14} y={Math.min(drag.a, drag.b)} height={Math.max(1, Math.abs(drag.b - drag.a))} />}
+        {props.axes.map((a, i) => (
+          <rect
+            key={"h" + a}
+            className="phit"
+            data-axis={i}
+            x={x(i) - 12}
+            width={24}
+            y={T}
+            height={H - B - T}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const py = toY(e.clientY);
+              put({ i, a: py, b: py });
+              const el = svgRef.current as (SVGSVGElement & { setPointerCapture?: (id: number) => void }) | null;
+              if (el && el.setPointerCapture && e.pointerId != null) { try { el.setPointerCapture(e.pointerId); } catch { /* 測試環境沒有指標 */ } }
+            }}
+          />
+        ))}
+      </svg>
+      <p className="zoombar small" data-testid={props.testid ? props.testid + "-brush" : undefined}>
+        {active.length ? (
+          <>
+            <span>
+              {active.map((i) => `${props.axes[i]} ${fmt(brush[i][0], 0)}–${fmt(brush[i][1], 0)}%`).join("、")}：符合 {nPass} / {props.series.length} 條
+              {keep.length > 0 && keep.length <= 8 ? `（${keep.map((s) => s.label).join("、")}）` : ""}
+            </span>
+            <button type="button" className="link" onClick={() => setBrush({})}>
+              清除篩選
+            </button>
+          </>
+        ) : (
+          <span className="mute">在任一軸上直向拖曳，可只看落在那段範圍的線</span>
+        )}
+      </p>
+    </>
   );
 }
 
