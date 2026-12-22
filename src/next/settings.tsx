@@ -246,6 +246,7 @@ export function SettingsModal(props: {
             {!effOn && <p className="mute small">此模型不接受推理強度設定，依模型預設。</p>}
 
             <h4 className="set-h4">各服務商 API 金鑰</h4>
+            <p className="mute small">自己填的金鑰以明文存在這台裝置的瀏覽器（localStorage），同源程式可讀取；共用裝置請勿填寫。伺服器已設定金鑰的服務商不必再填，會優先使用伺服器金鑰。</p>
             <div className="form keys">
               {provIds.map((p) => {
                 const m = AI_PROVIDERS_META[p];
