@@ -1542,7 +1542,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
         </div>
       </div>
       {gs.length > 0 && (
-        <div className="two">
+        <div className="vstack">
           <PairBars title="轉移效率 %（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.te[0])} b={gs.map((l) => l.te[1])} names={[cmp.nameA, cmp.nameB]} d={1} />
           <PairBars title="不良 PPM（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.ppm[0])} b={gs.map((l) => l.ppm[1])} names={[cmp.nameA, cmp.nameB]} d={0} />
         </div>
@@ -2306,7 +2306,7 @@ function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d: DiagS
           </table>
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
         <div className="card" data-testid="diag-box">
           <div className="card-head">
             <h2>分層量測分布</h2>
