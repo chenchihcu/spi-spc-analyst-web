@@ -134,7 +134,7 @@ export function binMembers(A: Analysis, i: number, limit = 50): { total: number;
     const v = r[A.m];
     if (typeof v === "number" && Number.isFinite(v) && bn.binOf(v) === i) rows.push({ board: String(r.board), pad: String(r.pad), group: String(r.group ?? ""), v });
   }
-  rows.sort((a, b) => a.v - b.v || a.board.localeCompare(b.board) || a.pad.localeCompare(b.pad));
+  rows.sort((a, b) => a.v - b.v || a.board.localeCompare(b.board, undefined, { numeric: true }) || a.pad.localeCompare(b.pad, undefined, { numeric: true }));
   return { total: rows.length, lo: bn.lo + i * bn.w, hi: bn.lo + (i + 1) * bn.w, rows: rows.slice(0, limit) };
 }
 

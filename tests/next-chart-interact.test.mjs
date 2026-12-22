@@ -248,7 +248,7 @@ test("項目 8：點直方圖的長條列出這個區間的焊墊，筆數與長
   const count = Number(r.getAttribute("data-tip").split("\n")[1].replace(/\D/g, ""));
   r.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
   const box = await until(() => d.querySelector("[data-testid=hist-bin]"), "區間清單");
-  assert.match(box.textContent, new RegExp(`${count.toLocaleString("zh-Hant")} 筆`), "筆數＝長條高度");
+  assert.match(box.textContent, new RegExp(`(?:^|[^\\d,])${count.toLocaleString("zh-Hant")} 筆`), "筆數＝長條高度");
   const rows = [...box.querySelectorAll("tbody tr")];
   assert.equal(rows.length, Math.min(50, count));
   const vs = rows.map((tr) => Number(tr.lastElementChild.textContent.replace(/,/g, "")));
@@ -258,6 +258,25 @@ test("項目 8：點直方圖的長條列出這個區間的焊墊，筆數與長
   btn(rows[0], pad).click();
   await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "開到該焊墊");
   assert.equal(d.querySelector("select[aria-label=選擇板]").value, board);
+});
+
+test("#277 小項：直方圖區間清單切到別的量測項目再切回來，不會自己重開", async () => {
+  btn(d, "2 單項分析").click();
+  const tabs = await until(() => { const t = [...d.querySelectorAll("[role=tablist][aria-label=量測項目] button[role=tab]")]; return t.length > 1 && t; }, "量測項目頁籤");
+  const label = (t) => t.textContent.trim();
+  const tabOf = (name) => [...d.querySelectorAll("[role=tablist][aria-label=量測項目] button[role=tab]")].find((t) => label(t) === name);
+  const firstName = label(tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0]);
+  const otherName = label(tabs.find((t) => label(t) !== firstName));
+  const rect = await until(() => d.querySelector("[data-testid=hist] rect.hit"), "直方圖長條可點");
+  rect.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  await until(() => d.querySelector("[data-testid=hist-bin]"), "區間清單");
+  tabOf(otherName).click();
+  await until(() => tabOf(otherName).getAttribute("aria-selected") === "true", "切到另一個項目");
+  await until(() => !d.querySelector("[data-testid=hist-bin]"), "換項目時清單收起");
+  tabOf(firstName).click();
+  await until(() => tabOf(firstName).getAttribute("aria-selected") === "true", "切回原項目");
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(Boolean(d.querySelector("[data-testid=hist-bin]")), false, "切回原項目時清單維持收起");
 });
 
 test("項目 9：平行座標在軸上拖曳刷選，只留通過範圍的線；短按清除", async () => {
