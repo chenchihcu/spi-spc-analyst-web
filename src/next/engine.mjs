@@ -12,7 +12,8 @@ import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-dat
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
-import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layoutQueueError, recCheck as checkMeta, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
+import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layoutQueueError, recCheck as checkMeta, recordView, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
+import { deepClean } from "../ui/boot-share.mjs";
 import { saveControlledPlacement } from "../ui/data-import.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
@@ -254,6 +255,70 @@ export function recordsDb() {
       .catch(() => {});
   }
   return RecDB;
+}
+
+/** 記錄庫清單一頁（伺服器分頁與篩選）：{ records, next, total（只有第一頁）}；kind：spi／place／layout */
+export async function recordsPage({ kind, q = "", lifecycle = "", part = "", rev = "", side = "", placeId = "", sort = "", cursor = "", limit = 50 } = {}) {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") throw new Error("記錄庫需要登入雲端資料庫");
+  const p = new URLSearchParams({ view: "page", kind, limit: String(limit) });
+  for (const [k, v] of Object.entries({ q: q.trim(), lifecycle, part, rev, side, place_id: placeId, sort, cursor })) if (v) p.set(k, v);
+  const j = await db.jfetch("/api/records?" + p.toString());
+  db.me = j.me || db.me;
+  db.isAdmin = !!j.isAdmin;
+  const records = (Array.isArray(j.records) ? j.records : []).map((r) => ({
+    ...deepClean(recordView(r)),
+    unmatchedCount: Number(r.unmatched_count) || 0,
+    // 量測所用的座標檔（伺服器 LEFT JOIN；座標檔已刪除時 placeGone）；座標檔被幾筆量測使用
+    ...(r.kind === "spi" ? { placeLabel: r.place_part == null ? "" : deepClean([r.place_part, r.place_rev, r.place_side === "BOTH" ? "TOP＋BOT" : r.place_side].filter(Boolean).join(" ")), placeLifecycle: r.place_lifecycle == null ? "" : String(r.place_lifecycle), placeGone: Boolean(r.place_id) && r.place_part == null } : {}),
+    ...(r.kind === "place" ? { usedBy: Number(r.used_by) || 0 } : {}),
+  }));
+  return { records, next: j.next ? String(j.next) : "", total: j.total == null ? null : Number(j.total) || 0 };
+}
+
+/** 已登錄的料號、版次、面別（量測與座標檔）：上傳與登錄表單的選單；未登入時回空陣列 */
+export async function partCatalog() {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") return [];
+  const j = await db.jfetch("/api/records?catalog=1");
+  return (Array.isArray(j.parts) ? j.parts : []).map((x) => ({ part: String(x.part || ""), rev: String(x.rev || ""), side: String(x.side || ""), n: Number(x.n) || 0 }));
+}
+
+/** 記錄庫各類筆數 */
+export async function recordCounts() {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") throw new Error("記錄庫需要登入雲端資料庫");
+  const j = await db.jfetch("/api/records?counts=1");
+  db.me = j.me || db.me;
+  db.isAdmin = !!j.isAdmin;
+  const c = j.counts || {};
+  return { spi: Number(c.spi) || 0, place: Number(c.place) || 0, layout: Number(c.layout) || 0 };
+}
+
+/** 「修正既有」可選的紀錄：同料號、版次、面別的有效量測（向伺服器查，不靠已載入的那一頁） */
+export async function correctionCandidates(rec) {
+  const out = [];
+  let cursor = "";
+  do {
+    const pg = await recordsPage({ kind: "spi", lifecycle: "active", part: rec.part, rev: rec.rev, side: rec.side, cursor, limit: 100 });
+    out.push(...pg.records);
+    cursor = pg.next;
+  } while (cursor && out.length < 500);
+  return correctionChoices(out, rec);
+}
+
+/** 仍引用這個座標檔的量測：{ count, refs（最新 10 筆）}；exclude＝同批一併刪除的量測 id */
+export async function placeRefs(id, exclude = []) {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") throw new Error("需要登入雲端資料庫");
+  const ex = exclude.length ? "&exclude=" + encodeURIComponent(exclude.join(",")) : "";
+  const j = await db.jfetch("/api/records?place_refs=" + encodeURIComponent(id) + ex);
+  const refs = (Array.isArray(j.refs) ? j.refs : []).map((r) => ({ id: String(r.id), part: String(r.part || ""), rev: String(r.rev || ""), side: String(r.side || ""), lot: String(r.lot || ""), workOrder: String(r.work_order || ""), measuredDate: String(r.measured_date || ""), lifecycle: String(r.lifecycle || "legacy"), name: String(r.name || ""), created: Number(r.created) || 0 }));
+  return { count: Number(j.count) || 0, refs };
 }
 
 /** 取回原始檔（核對指紋）並下載；回傳指紋是否相符 */

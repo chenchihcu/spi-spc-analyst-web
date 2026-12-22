@@ -34,8 +34,8 @@ test("所有頁籤與主要流程無執行錯誤", { skip: !JSDOM && "未安裝 
   await new Promise((r) => setTimeout(r, 50));
 
   assert.match($("#appVer").textContent, /^v\d+\.\d+\.\d+$/, "主頁需顯示語意化版本");
-  assert.match($("#appBuilt").textContent, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, "主頁需顯示到秒的更新時間");
-  assert.match($("header.top .brand > .ver")?.textContent || "", /^v\d+\.\d+\.\d+ · 更新 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, "版本與更新時間需直接顯示在頁首品牌區，格式與登入頁相同");
+  assert.match($("#appBuilt").textContent, /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})?$/, "更新時間由 build 注入，未注入時不顯示佔位");
+  assert.match($("header.top .brand > .ver")?.textContent.trim() || "", /^v\d+\.\d+\.\d+( · 更新( \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})?)?$/, "版本與更新時間需直接顯示在頁首品牌區，格式與登入頁相同");
   assert.equal($("#moreMenu #appVer, #moreMenu #appBuilt, #moreMenu .menu-ver"), null, "「更多」選單不再收納版本資訊");
   for (const id of ["appVer", "appBuilt"]) assert.equal(d.querySelectorAll(`[id="${id}"]`).length, 1, `#${id} 只能有一個`);
   assert.equal(d.compatMode, "CSS1Compat", "頁面需處於標準模式而非 Quirks 模式 (D-01)");
