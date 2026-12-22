@@ -108,11 +108,7 @@ thead th{font-size:var(--fs-ui);color:var(--mute);font-weight:var(--fw-bold)}
 .sw{display:inline-block;width:14px;height:12px;border-radius:2px;margin-left:8px}
 .sw.bad{background:var(--badt);border:1px solid var(--bad)}.sw.warn{background:var(--warnt);border:1px solid var(--warn)}.sw.ok{background:var(--okt);border:1px solid var(--ok)}
 .pareto{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-<<<<<<< HEAD
-.pareto li{font-size:14px}.pareto .prow{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;width:100%;border:0;background:none;padding:2px 4px;border-radius:4px;font:inherit;color:inherit;text-align:left;cursor:pointer}.pareto .prow:hover,.pareto .prow:focus-visible{background:var(--panel)}
-=======
-.pareto li{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:var(--fs-body)}
->>>>>>> work/chart-bmap-zoom
+.pareto li{font-size:var(--fs-body)}.pareto .prow{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:8px;align-items:center;width:100%;border:0;background:none;padding:2px 4px;border-radius:4px;font:inherit;color:inherit;text-align:left;cursor:pointer}.pareto .prow:hover,.pareto .prow:focus-visible{background:var(--panel)}
 .pareto .bar{display:block;height:14px;background:var(--acc);border-radius:2px}
 .pareto .pval{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
 .problems{list-style:none;margin:0;padding:0}
@@ -278,18 +274,13 @@ html:has(.modal-bg){overflow:hidden}
 @media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:var(--fs-body);max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
-<<<<<<< HEAD
-.spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:600;padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:13px}
-@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
-=======
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:var(--fw-bold);padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:var(--fs-body)}
-@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 /* 文字規則收尾（docs/typography.md）：放在最後，同權重後者勝。
    圖表內文字的字級用圖表標準的 --chart-fs（12px，與 --fs-caption 相同），字型同介面。
    觸控裝置與窄螢幕的輸入框、選單 16px，避免 iOS Safari 點選時自動放大。 */
 svg text,svg tspan{font-family:var(--f-body)}
 @media(pointer:coarse),(max-width:767px){body :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){font-size:var(--fs-input)}}
->>>>>>> work/chart-bmap-zoom
 </style>
 </head>
 <body>
