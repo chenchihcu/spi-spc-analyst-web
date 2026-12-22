@@ -184,15 +184,21 @@ async function handleRecordsApi(req, repo, user, env) {
       return Number.isSafeInteger(n) && n >= 0 ? [n, id] : [null, null];
     };
 
+    // 已登錄的料號、版次、面別（上傳與登錄表單的選單）
+    if (url.searchParams.get('catalog') === '1') return json({ parts: await repo.partCatalog(), me: user, isAdmin: admin });
     // 記錄庫：各類筆數（一次 GROUP BY）
     if (url.searchParams.get('counts') === '1') return json({ counts: await repo.recordCounts(), me: user, isAdmin: admin });
     // 記錄庫清單一頁：只取清單欄位，篩選（狀態、料號、版次、面別、關鍵字）在伺服器做，第一頁附總筆數
     if (url.searchParams.get('view') === 'page') {
       const kind = url.searchParams.get('kind') || 'spi';
       if (!['spi', 'place', 'layout'].includes(kind)) return json({ error: '紀錄類型不正確' }, 400);
-      const [cTs, cId] = parseCursor(url.searchParams.get('cursor'));
+      const rawCursor = url.searchParams.get('cursor') || '';
+      const [cTs, cId] = rawCursor.startsWith('o:') ? [null, null] : parseCursor(rawCursor);
+      const offset = rawCursor.startsWith('o:') ? Number(rawCursor.slice(2)) || 0 : 0;
+      const sort = ['created', 'measured', 'part'].includes(url.searchParams.get('sort')) ? url.searchParams.get('sort') : 'created';
       const page = await repo.pageRecords({ kind, q: url.searchParams.get('q'), lifecycle: url.searchParams.get('lifecycle') || null,
         part: url.searchParams.get('part') || null, rev: url.searchParams.get('rev') || null, side: url.searchParams.get('side') || null,
+        placeId: url.searchParams.get('place_id') || null, sort, offset,
         cursorCreated: cTs, cursorId: cId, limit: url.searchParams.get('limit') || 50 });
       return json({ ...page, me: user, isAdmin: admin });
     }
