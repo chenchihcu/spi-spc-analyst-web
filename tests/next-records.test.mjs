@@ -229,6 +229,39 @@ test("料號規格：以預設版為底稿，群組覆寫帶入、可新增與�
   }
 });
 
+test("健檢 M1：一般使用者在料號規格設定看不到「設為預設」，存新版本後預設不變", async () => {
+  const h = await createCloudHarness();
+  const v1 = await h.upload({ kind: "spec", part: "PG", name: "規格_PG.json", makeDefault: true }, specBody("PG", {}));
+  await h.upload({ kind: "spec", part: "PG", name: "規格_PG.json", makeDefault: false }, specBody("PG", { QFN16: { volume: { lsl: 80, tgt: 100, usl: 120 } } }));
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    w.fetch = (input, options) => h.fetch(input, options, true);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+    w.confirm = () => true;
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "料號規格設定"), "料號規格設定按鈕")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-spec-modal]"), "規格抽屜");
+    setVal(w, fieldIn(modal, "產品料號"), "PG");
+    await until(() => /v2/.test(modal.textContent) && btn(modal, "儲存新版本"), "版本清單與一般使用者的儲存按鈕");
+    assert.ok(!btn(modal, "設為預設"), "一般使用者看不到「設為預設」");
+    assert.ok(!btn(modal, "儲存並設為預設"));
+    assert.match(modal.textContent, /預設版本由管理者指定/);
+    setVal(w, fieldIn(modal, "版本備註"), "一般使用者的版本");
+    await sleep(30);
+    btn(modal, "儲存新版本").click();
+    await until(() => /已建立規格 v3；預設版本由管理者指定/.test(modal.textContent), "存成 v3");
+    const list = (await (await h.fetch("/api/records?specs_for=PG")).json()).specs;
+    assert.deepEqual(list.filter((r) => r.isDefault).map((r) => r.id), [v1.id], "預設仍是 v1");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
 // 2026-12-22 使用者：「記錄庫有帳號權限的設定頁面，帳號權限應屬於『設定』」→ 帳號權限移到「系統與 AI 設定」，記錄庫不再有這個分頁
 test("設定：管理者在「帳號權限」授予與撤銷管理者；記錄庫不再有帳號權限分頁", async () => {
   const h = await createCloudHarness();

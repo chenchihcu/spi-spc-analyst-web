@@ -296,10 +296,15 @@ export async function listPlaces(fetchFn: FetchFn, part: string, side: string, r
 
 /** 依料號列出料號規格版本（新到舊） */
 export async function listSpecs(fetchFn: FetchFn, part: string): Promise<CloudRecord[]> {
-  if (!part.trim()) return [];
+  return (await listSpecsInfo(fetchFn, part)).specs;
+}
+
+/** 料號規格版本清單＋目前帳號是否為管理者（只有管理者能設預設規格） */
+export async function listSpecsInfo(fetchFn: FetchFn, part: string): Promise<{ specs: CloudRecord[]; isAdmin: boolean }> {
+  if (!part.trim()) return { specs: [], isAdmin: false };
   const j = await json(fetchFn, "/api/records?specs_for=" + encodeURIComponent(part.trim()));
   const list = Array.isArray(j.specs) ? (j.specs as Record<string, unknown>[]) : [];
-  return list.map(recordOf);
+  return { specs: list.map(recordOf), isAdmin: j.isAdmin === true };
 }
 
 /** 將指定料號規格設為該料號的預設版本 */

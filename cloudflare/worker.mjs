@@ -16,6 +16,7 @@ const sourceTable = (bytes, name) => /\.xlsx$/i.test(name || '') ? parseXlsx(byt
 
 const plain = (message, status) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 const json = (obj, status = 200) => Response.json(obj, { status, headers: { 'Cache-Control': 'no-store' } });
+const SPEC_DEFAULT_ADMIN_ONLY = '只有管理者可以設定料號的預設規格';
 
 const secure = (response, path = '') => {
   const h = new Headers(response.headers);
@@ -233,7 +234,7 @@ async function handleRecordsApi(req, repo, user, env) {
     const specsFor = url.searchParams.get('specs_for');
     if (specsFor) {
       const specs = await repo.getSpecsForPart(clean(specsFor, 64));
-      return json({ specs, part: specsFor, me: user });
+      return json({ specs, part: specsFor, me: user, isAdmin: admin });
     }
 
     const kind = url.searchParams.get('kind') || 'spi';
@@ -259,6 +260,8 @@ async function handleRecordsApi(req, repo, user, env) {
     if (chk.meta.kind === 'place' && !admin) return json({ error: '只有管理者可以上傳座標檔' }, 403);
     if (chk.meta.kind === 'layout' && !admin) return json({ error: '只有管理者可以登錄板面圖檔' }, 403);
     if (chk.meta.kind === 'place') chk.meta.isDefault = false;
+    // 料號預設規格決定全團隊的 Cpk 判定，只有管理者能指定（健檢 M1）；一般使用者仍可新增規格版本
+    if (chk.meta.kind === 'spec' && chk.meta.makeDefault && !admin) return json({ error: SPEC_DEFAULT_ADMIN_ONLY }, 403);
 
     const len = +req.headers.get('content-length') || 0;
     if (len > MAX_GZ) return json({ error: `檔案壓縮後 ${(len / 1048576).toFixed(1)} MB，超過上限 4 MB` }, 413);
@@ -401,6 +404,7 @@ async function handleRecordsApi(req, repo, user, env) {
       return json({ error: '受控座標必須在匯入時明確選取，不能設為自動預設' }, 409);
     }
     if (body.action === 'set_default_spec') {
+      if (!admin) return json({ error: SPEC_DEFAULT_ADMIN_ONLY }, 403);
       const res = await repo.setDefaultSpec(body.id, user);
       if (res.error) return json(res, res.status || 500);
       return json(res, 200);

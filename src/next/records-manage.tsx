@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, checkMeta, partSpecBodyCheck, partSpecCanon, partSpecCheck } from "./engine.mjs";
 import type { PartSpecWin } from "./engine.mjs";
-import { fetchBytes, listPlaces, listSpecs, setDefaultSpec, uploadRecord } from "./cloud.mts";
+import { fetchBytes, listPlaces, listSpecsInfo, setDefaultSpec, uploadRecord } from "./cloud.mts";
 import type { CloudRecord } from "./cloud.mts";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { taipeiToday } from "../app/taipei-date.mts";
@@ -199,6 +199,8 @@ const initRows = (): Record<string, SpecRow> => {
 export function SpecModal(props: { initialPart: string; groupNames?: string[]; onClose: () => void; onSaved: (part: string) => void }) {
   const [part, setPart] = useState(props.initialPart);
   const [specs, setSpecs] = useState<CloudRecord[]>([]);
+  /** 只有管理者能把版本設為預設（健檢 M1）；一般使用者新增版本後由管理者設預設 */
+  const [isAdmin, setIsAdmin] = useState(false);
   const [rows, setRows] = useState<Record<string, SpecRow>>(initRows);
   const [stencilRef, setStencilRef] = useState("120");
   const [note, setNote] = useState("");
@@ -239,8 +241,9 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
     const f = getFetch();
     if (!f || !p.trim()) { setSpecs([]); return; }
     try {
-      const list = await listSpecs(f, p.trim());
+      const { specs: list, isAdmin: admin } = await listSpecsInfo(f, p.trim());
       setSpecs(list);
+      setIsAdmin(admin);
       if (!keepDraft) await loadBase(f, list.find((x) => x.isDefault));
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
@@ -319,10 +322,10 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
         note: String(chk.spec!.note || ""),
         basedOn: base && base.part === part.trim() ? base.id : "",
       });
-      await setDefaultSpec(f, rec.id);
+      if (isAdmin) await setDefaultSpec(f, rec.id);
       await refresh(part, true);
-      setBase({ ...rec, isDefault: true });
-      setMsg(`已建立規格 v${rec.ver} 並設為預設`);
+      setBase({ ...rec, isDefault: isAdmin });
+      setMsg(isAdmin ? `已建立規格 v${rec.ver} 並設為預設` : `已建立規格 v${rec.ver}；預設版本由管理者指定`);
       props.onSaved(part.trim());
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
@@ -353,7 +356,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
                       <b>v{s.ver}</b> {s.isDefault && <span className="pill ok">預設</span>}
                       <span className="mute small"> · {s.user}</span>
                     </div>
-                    {!s.isDefault && (
+                    {!s.isDefault && isAdmin && (
                       <button type="button" className="btn" disabled={busy} onClick={() => makeDefault(s.id)}>設為預設</button>
                     )}
                   </li>
@@ -362,7 +365,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
             </div>
           )}
           <form onSubmit={submit} className="spec-form">
-            <b>新增料號規格版本（建立後自動設為預設）</b>
+            <b>{isAdmin ? "新增料號規格版本（建立後自動設為預設）" : "新增料號規格版本（預設版本由管理者指定）"}</b>
             <div className="form">
               <label className="field"><span>參考鋼板厚度（µm）</span><input type="number" min="30" max="300" value={stencilRef} onChange={(e) => setStencilRef(e.target.value)} /></label>
               <label className="field"><span>版本備註</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
@@ -408,7 +411,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
             {err && <p className="err">{err}</p>}
             {msg && <p className="note">{msg}</p>}
             <div className="charts modal-foot">
-              <button type="submit" className="btn primary" disabled={busy || !part.trim()}>{busy ? "儲存中…" : "儲存並設為預設"}</button>
+              <button type="submit" className="btn primary" disabled={busy || !part.trim()}>{busy ? "儲存中…" : isAdmin ? "儲存並設為預設" : "儲存新版本"}</button>
               <button type="button" className="btn" onClick={props.onClose}>關閉</button>
             </div>
           </form>
