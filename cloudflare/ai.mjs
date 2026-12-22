@@ -170,6 +170,17 @@ async function readAllProvidersQuota(db, env, user, now = new Date()) {
   return out;
 }
 
+// 伺服器金鑰的成本由站方承擔：一般使用者自訂上限再高，實際執行仍夾在 DEFAULT_LIMITS 硬上限內；
+// 管理者（admin_roles）不受硬上限限制。自備金鑰走使用者自己的額度，保留自訂範圍。
+export const SERVER_KEY_LIMITS = { ...DEFAULT_LIMITS };
+
+async function isAdminUser(db, user) {
+  if (!db || typeof db.prepare !== 'function' || !user) return false;
+  try {
+    return Boolean(await db.prepare(`SELECT 1 AS ok FROM admin_roles WHERE user = ? LIMIT 1`).bind(user).first());
+  } catch { return false; }
+}
+
 async function saveUserLimits(db, user, limits, provider = 'openai') {
   const p = normProvider(provider);
   const cleanLim = sanitizeLimits(limits);
@@ -970,15 +981,27 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
   const { limits: dbLimits, usage, keys } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
   const hdrLimits = parseHeaderLimits(req);
-  const activeLimits = hdrLimits ? {
+  let activeLimits = hdrLimits ? {
     dailyReqLimit: Math.min(dbLimits.dailyReqLimit, hdrLimits.dailyReqLimit),
     monthlyTokenLimit: Math.min(dbLimits.monthlyTokenLimit, hdrLimits.monthlyTokenLimit),
     monthlyUsdLimit: Math.min(dbLimits.monthlyUsdLimit, hdrLimits.monthlyUsdLimit),
   } : dbLimits;
+  // 成本閘門：用伺服器金鑰且非管理者時，自助調高的上限不生效，一律夾回硬上限
+  const serverKeyCapped = keyInfo.source === 'server' && !(await isAdminUser(env?.DB, user));
+  if (serverKeyCapped) {
+    activeLimits = {
+      dailyReqLimit: Math.min(activeLimits.dailyReqLimit, SERVER_KEY_LIMITS.dailyReqLimit),
+      monthlyTokenLimit: Math.min(activeLimits.monthlyTokenLimit, SERVER_KEY_LIMITS.monthlyTokenLimit),
+      monthlyUsdLimit: Math.min(activeLimits.monthlyUsdLimit, SERVER_KEY_LIMITS.monthlyUsdLimit),
+    };
+  }
+  const raiseHint = serverKeyCapped
+    ? '伺服器金鑰上限由管理者控管，請改用自備金鑰或聯絡管理者。'
+    : '請切換其他服務商金鑰，或在設定介面調高每日上限。';
 
   if (usage.dailyRequests >= activeLimits.dailyReqLimit) {
     return json({
-      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。請切換其他服務商金鑰，或在設定介面調高每日上限。`,
+      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
       provider: providerId,
       usage,
