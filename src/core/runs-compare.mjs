@@ -18,8 +18,10 @@ function strokeOf(st){const first=new Map();for(const r of st.rows){if(!first.ha
 
 /* ============ 試產回合比較 ============ */
 function runGroupStats(st,m){const R=st.rows;for(const r of R)if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,padThk(r,st));else delete r.hpct;
-  const boards=[...new Set(R.map(r=>r.board))],groups=[...new Set(R.map(r=>r.group))],out={};
-  for(const g of ["整體",...groups]){const rs=g==="整體"?R:R.filter(r=>r.group===g);if(!rs.length)continue;
+  const boards=[...new Set(R.map(r=>r.board))],out={};
+  // 一次分好各群組的列（順序與 R.filter 相同），不再每個群組都掃全部列（健檢 Low：5 萬列 × 600 群組約 620 ms）
+  const byG=new Map();for(const r of R){let l=byG.get(r.group);if(!l)byG.set(r.group,l=[]);l.push(r)}const groups=[...byG.keys()];
+  for(const g of ["整體",...groups]){const rs=g==="整體"?R:byG.get(g)||[];if(!rs.length)continue;
     const v=rs.map(r=>r[m]).filter(v=>v!=null),te=rs.map(r=>r.volume).filter(v=>v!=null),sp=specOfGroup(st,g==="整體"?null:g,m);
     const bv=new Map();for(const r of rs)if(r.volume!=null){let l=bv.get(r.board);if(!l)bv.set(r.board,l=[]);l.push(r.volume)}
     const bm=boards.map(b=>{const x=bv.get(b);return x&&x.length?mean(x):NaN}).filter(isFinite);

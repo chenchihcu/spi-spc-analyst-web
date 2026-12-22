@@ -1,6 +1,6 @@
 /* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
    顏色用 CSS 變數（.svgc 下的 class）。尺寸、字級、線寬、參考線與色盤依 docs/chart-standard.md。 */
-import type { ReactNode, RefObject } from "react";
+import type { KeyboardEvent as RKeyboardEvent, ReactNode, RefObject } from "react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 export { tickPlan, tickShown, xLabels };
@@ -194,7 +194,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
   // 與參考線名稱重疊的數值標籤省略（V2：值仍在滑鼠提示）
   const vkeep = vBox.map((b, i) => vshow[i] && !refPos.some((p) => p && hit(p.box, b)));
   return (
-    <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length} data-w={W}>
+    <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role={props.onBar ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length} data-w={W}>
       <YAxis lo={lo} hi={hi} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
       {props.band != null && (
         <>
@@ -298,8 +298,10 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
     return { t, x, y, x0, x1, anchor: (flip ? "end" : "start") as "end" | "start" };
   });
   const rN = dense ? 2.5 : 3.5;
+  // 可點的散佈點也能用鍵盤選（健檢 M14）；點太多時逐點 Tab 不實用，只在 300 點以內給每點一個停駐點
+  const kbd = pts.length <= 300;
   return (
-    <svg ref={svgRef} className={"svgc" + (dense ? " dense" : "")} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={pts.length} data-w={W}>
+    <svg ref={svgRef} className={"svgc" + (dense ? " dense" : "")} viewBox={`0 0 ${W} ${H}`} role={props.onPoint ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-points={pts.length} data-w={W}>
       <YAxis lo={y0 - py} hi={y1 + py} y={sy} x0={pl} x1={pr} h={H - T - B} />
       {xt.ticks.map((v) => <line key={"gx" + v} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="grid" />)}
       {scatterXTicks(xt.ticks.map((v) => ({ x: sx(v), t: fmt(v, xt.digits) })), pl, pr).map((k) => (
@@ -313,7 +315,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {(props.refYs || []).map((v, i) => <line key={"ry" + i} x1={pl} x2={pr} y1={sy(v)} y2={sy(v)} className="lim" />)}
       {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="ref" />}
       {pts.map(([a, b, h, c, k], i) => (
-        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} />
+        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} {...(props.onPoint && kbd ? { tabIndex: 0, role: "button", "aria-label": `${props.ids && props.ids[k] ? props.ids[k] : props.names && props.names[k] ? props.names[k] : "第 " + (k + 1) + " 點"}：${props.xLabel} ${fmt(a, 2)}，${props.yLabel} ${fmt(b, 2)}`, onKeyDown: (e: RKeyboardEvent<SVGCircleElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPoint!(k); } } } : {})} />
       ))}
       {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}

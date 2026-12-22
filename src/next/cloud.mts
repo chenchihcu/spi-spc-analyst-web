@@ -58,7 +58,7 @@ function metaOf(r: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** 伺服器的一筆紀錄 → CloudRecord（欄位名稱新舊並存，與現行版 recordView 相同的取法） */
-export function recordOf(r: Record<string, unknown>): CloudRecord {
+function recordOf(r: Record<string, unknown>): CloudRecord {
   const m = metaOf(r);
   const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const stencil = Number(r.stencil ?? m.stencil);
@@ -111,13 +111,13 @@ export async function pageMeasurements(fetchFn: FetchFn, opt: { q?: string; curs
 async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new Error("此瀏覽器不支援解壓縮，請更新瀏覽器");
   const limit = expected > 0 && expected <= MAX_RAW ? expected : MAX_RAW;
-  const src = new ReadableStream<Uint8Array>({
+  const src = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(c) {
-      c.enqueue(new Uint8Array(buf));
+      c.enqueue(owned(new Uint8Array(buf)));
       c.close();
     },
   });
-  const rd = src.pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+  const rd = src.pipeThrough(new DecompressionStream("gzip")).getReader();
   const parts: Uint8Array[] = [];
   let n = 0;
   for (;;) {
@@ -139,8 +139,13 @@ async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
   return all;
 }
 
+/** 型別上可直接當 BufferSource／BodyInit 的位元組：本來就獨佔一個 ArrayBuffer 就原樣回傳，否則複製一份（取代雙重型別斷言） */
+function owned(u8: Uint8Array): Uint8Array<ArrayBuffer> {
+  return u8.buffer instanceof ArrayBuffer ? (u8 as Uint8Array<ArrayBuffer>) : new Uint8Array(u8);
+}
+
 async function sha256Hex(u8: Uint8Array): Promise<string> {
-  const h = await crypto.subtle.digest("SHA-256", u8 as unknown as ArrayBuffer);
+  const h = await crypto.subtle.digest("SHA-256", owned(u8));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -174,7 +179,7 @@ async function defaultSpec(fetchFn: FetchFn, part: string) {
  * 開啟一筆量測紀錄成為分析回合，步驟與現行版相同：
  * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 料號預設規格（沒有就規格未定）→ 換算與建立量測列。
  */
-export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number): Promise<Opened> {
+export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number, decimalSep?: "comma" | "dot"): Promise<Opened> {
   if (rec.lifecycle === "pending_review") throw new Error("待判定紀錄不能套用到正式分析");
   const notes: string[] = [];
   const bytes = await fetchBytes(fetchFn, rec);
@@ -200,8 +205,9 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
       notes.push(`規格：無法取回料號規格（${e instanceof Error ? e.message : String(e)}），判定與能力指標要等規格定義`);
     }
   }
-  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil });
+  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil, decimalSep });
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
+  if (decimalSep) notes.push(`數值逗號：依您選的${decimalSep === "comma" ? "小數點" : "千分位"}`);
   if (stencil && run.cfg.stencil === stencil) notes.push(`鋼板厚度：依您填的 ${stencil} µm`);
   return { run, rec, notes, place: placed };
 }
@@ -248,7 +254,7 @@ export const UPLOAD_MAX_GZ = 4 * 1048576;
 
 async function gzipBytes(u8: Uint8Array): Promise<Uint8Array> {
   if (typeof CompressionStream === "undefined") throw new Error("此瀏覽器不支援壓縮，請更新瀏覽器");
-  return new Uint8Array(await new Response(new Response(u8 as unknown as BodyInit).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  return new Uint8Array(await new Response(new Response(owned(u8)).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 }
 
 /** 上傳量測或料號規格到雲端資料庫（D1 + R2） */
@@ -265,7 +271,7 @@ export async function uploadRecord(fetchFn: FetchFn, bytes: Uint8Array, meta: Re
       "X-Raw-Bytes": String(bytes.length),
       "X-Raw-SHA256": sha,
     },
-    body: gz as unknown as BodyInit,
+    body: owned(gz),
   });
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {

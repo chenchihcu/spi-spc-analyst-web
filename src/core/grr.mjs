@@ -8,7 +8,10 @@ function parseGRR(text){const tab=csvTable(text),n=tab.head.map(normH),fi=al=>n.
   const ib=fi(["board","板號","板","pcb"]),ip=fi(["part","pad","padid","焊墊","零件","sample"]),io=fi(["operator","op","appraiser","操作員","人員","reload"]),it=fi(["trial","repeat","rep","次數","重複","measurement"]);
   if(ip<0||it<0)throw new Error("GR&R 檔需包含：焊墊（或零件）、重複次數欄位，以及至少一個量測值欄位");
   const mets=["volume","height","area"].map(k=>[k,n.findIndex(h=>FIELDS.find(x=>x[0]===k)[2].includes(h))]).filter(x=>x[1]>=0);if(!mets.length)throw new Error("找不到體積、高度或面積欄位");
-  return{rows:tab.data.map(c=>{const o={part:safeId((ib>=0?c[ib]+"|":"")+c[ip]),op:io>=0?safeId(c[io]):"A",trial:safeId(c[it])};mets.forEach(([k,i])=>{const v=+c[i];o[k]=c[i]!==""&&isFinite(v)?v:null});return o}),metrics:mets.map(x=>x[0])}}
+  // 數值：逗號小數（1,25、0,125）當小數點；讀不出的非空值計入 skipped，不再靜默丟掉（健檢 Low：以前 +c[i] 讓逗號小數變 NaN）
+  let skipped=0;const num=s=>{let t=String(s??"").trim();if(t==="")return null;if(/^-?\d+,\d+$/.test(t))t=t.replace(",",".");const v=+t;if(isFinite(v))return v;skipped++;return null};
+  const rows=tab.data.map(c=>{const o={part:safeId((ib>=0?c[ib]+"|":"")+c[ip]),op:io>=0?safeId(c[io]):"A",trial:safeId(c[it])};mets.forEach(([k,i])=>{o[k]=num(c[i])});return o});
+  return{rows,metrics:mets.map(x=>x[0]),skipped}}
 function sampleGRR(st){const r=rng(9090),R=st.rows,b0=R[0].board,ps=[...new Set(R.filter(x=>x.board===b0).map(x=>x.group))].flatMap(g=>R.filter(x=>x.board===b0&&x.group===g).slice(0,3)).slice(0,10);
   const ops=["A","B","C"],bias={A:0,B:.6,C:-.4},out=["Board,Pad,Operator,Trial,Volume,Height,Area"];
   ps.forEach(p=>ops.forEach(o=>{for(let t=1;t<=3;t++){out.push([b0,p.pad,o,t,(p.volume+bias[o]+gauss(r)*1.1).toFixed(2),(p.height+bias[o]*.5+gauss(r)*.9).toFixed(2),(p.area+bias[o]*.6+gauss(r)*1).toFixed(2)].join(","))}}));return out.join("\n")}

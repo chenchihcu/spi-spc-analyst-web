@@ -524,7 +524,7 @@ async function route(req, env) {
   if (path === '/api/records') return handleRecordsApi(req, repo, user, env);
   if (path === '/api/records/batch-delete') return handleBatchDeleteApi(req, repo, user);
   if (path === '/api/admin/users') return handleAdminApi(req, repo, user, env);
-  if (path === '/api/share') return handleShare(req, repo, user, env);
+  if (path === '/api/share') return handleShare(req, repo, user);
   if (path === '/api/analyze') return handleAnalyze(req, env, user);
   if (path.startsWith('/api/')) return Response.json({ error: '找不到 API' }, { status: 404 });
   // 首頁是新版面（含 ?share=… 分享連結開啟）。舊版主畫面已移除（最後含舊版的 main 是 commit a01cbf8，v10.62.0）：

@@ -1,7 +1,7 @@
-/* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 關聯分析」五頁。
-   畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
+/* 展示層：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入資料」到「比較與報告」六頁。
+   畫面只讀資料接口（engine）算好的結果，不自己算統計。 */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
+import type { ChangeEvent, KeyboardEvent as RKeyboardEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { placeLight } from "../app/place-match.mts";
@@ -11,11 +11,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
+import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
@@ -55,7 +55,7 @@ interface RunMeta {
 const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
 /** 本機量測檔要套用的受控座標檔（與現行版匯入時「受控座標檔」相同：只能選雲端已驗證的座標檔） */
 interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
-type FileOpt = { stencil?: number; heightUnit?: "um" | "mm" };
+type FileOpt = { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: "comma" | "dot" };
 const placeNote = (p: LocalPlace) => `座標檔：${p.rec.part} ${p.rec.rev} ${p.side}（受控座標檔，位置與封裝群組依位號對應）`;
 const MAX_RUNS = 6;
 
@@ -63,7 +63,13 @@ const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", 
 
 /** 部署在正式站（有登入後端）時才顯示舊版入口與登出；claude.ai 預覽頁與本機檔案不顯示 */
 // 離線版（window.SPI_OFFLINE）即使放在網站上開啟也不連雲端
-const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && (window as unknown as { SPI_OFFLINE?: boolean }).SPI_OFFLINE);
+declare global {
+  interface Window {
+    /** 離線版單檔：不連雲端 */
+    SPI_OFFLINE?: boolean;
+  }
+}
+const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && window.SPI_OFFLINE);
 
 const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const fmtInt = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
@@ -193,8 +199,8 @@ export function App() {
   const localSrc = useRef(new Map<number, { name: string; bytes: Uint8Array; opt: FileOpt }>());
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
-  const [settingsTick, setSettingsTick] = useState(0);
-  void settingsTick;
+  // 目前的 AI 服務商與模型：設定存檔後更新這個狀態，AI 面板跟著重繪（取代以前只為了強制重繪的計數器）
+  const [aiSel, setAiSel] = useState(() => aiSetup());
 
   useEffect(() => {
     if (typeof location === "undefined" || typeof fetch !== "function") return;
@@ -278,7 +284,7 @@ export function App() {
       } else loadRuns([r], false, { ...NO_META, ...extra });
     } catch (err) {
       const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
-      if (code === "stencil" || code === "height_unit") setFileAsk({ name, bytes, need: code, opt });
+      if (code === "stencil" || code === "height_unit" || code === "decimal_sep") setFileAsk({ name, bytes, need: code, opt, msg: err instanceof Error ? err.message : "" });
       else setLoadError(err instanceof Error ? err.message : String(err));
     }
   }
@@ -494,7 +500,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -532,7 +538,7 @@ export function App() {
             if (run) setRuns((old) => old.map((r) => (r.id === run.id ? { ...r, cfg: { ...r.cfg, wipe: w } } : r)));
           }}
           onClose={() => setShowSettings(false)}
-          onSaved={() => setSettingsTick((n) => n + 1)}
+          onSaved={() => setAiSel(aiSetup())}
         />
       )}
     </div>
@@ -662,15 +668,34 @@ function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemo
 interface FileAsk {
   name: string;
   bytes: Uint8Array;
-  need: "stencil" | "height_unit";
-  opt: { stencil?: number; heightUnit?: "um" | "mm" };
+  need: "stencil" | "height_unit" | "decimal_sep";
+  opt: FileOpt;
+  /** decimal_sep：buildRows 的說明（哪一欄、哪個值） */
+  msg?: string;
 }
 
 /** 本機量測檔缺資料時請使用者補填：加工廠橫排要鋼板厚度、高度欄沒標單位要選 µm／mm */
-function FileAskBox(props: { ask: FileAsk; onAnswer: (more: { stencil?: number; heightUnit?: "um" | "mm" }) => void; onCancel: () => void }) {
+function FileAskBox(props: { ask: FileAsk; onAnswer: (more: FileOpt) => void; onCancel: () => void }) {
   const [thk, setThk] = useState("");
   const n = Number(thk);
   const ok = thk.trim() !== "" && Number.isFinite(n) && n >= 30 && n <= 300;
+  if (props.ask.need === "decimal_sep")
+    return (
+      <div className="ask" role="group" aria-label="數值的逗號" data-testid="file-ask">
+        <p>
+          {props.ask.name}：{props.ask.msg || "數值裡的逗號可能是小數點也可能是千分位"}
+        </p>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ decimalSep: "comma" })}>
+          逗號是小數點
+        </button>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ decimalSep: "dot" })}>
+          逗號是千分位
+        </button>
+        <button type="button" className="btn ghost" onClick={props.onCancel}>
+          取消
+        </button>
+      </div>
+    );
   if (props.ask.need === "height_unit")
     return (
       <div className="ask" role="group" aria-label="高度單位" data-testid="file-ask">
@@ -719,7 +744,7 @@ function LoadPage(props: {
   check: ReturnType<typeof checkTrace>;
   loadError: string;
   fileAsk: FileAsk | null;
-  onFileAnswer: (more: { stencil?: number; heightUnit?: "um" | "mm" }) => void;
+  onFileAnswer: (more: FileOpt) => void;
   onFileCancel: () => void;
   locked: (keyof TraceInfo)[];
   notes: string[];
@@ -958,7 +983,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   const [qd, setQd] = useState("");
   const [gen, setGen] = useState(0);
   const [askUnit, setAskUnit] = useState<CloudRecord | null>(null);
-  const [askThk, setAskThk] = useState<{ rec: CloudRecord; unit?: "um" | "mm" } | null>(null);
+  const [askThk, setAskThk] = useState<{ rec: CloudRecord; unit?: "um" | "mm"; stencil?: number; need: "stencil" | "decimal_sep"; msg?: string } | null>(null);
 
   // 關鍵字停止輸入 300 ms 後才向伺服器查；1 個字不查
   useEffect(() => {
@@ -1008,17 +1033,18 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
     }
   }
 
-  async function open(r: CloudRecord, unit?: "um" | "mm", stencil?: number) {
+  async function open(r: CloudRecord, unit?: "um" | "mm", stencil?: number, dec?: "comma" | "dot") {
     setBusy(r.id);
     setErr("");
     setAskUnit(null);
     setAskThk(null);
     try {
-      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit, stencil));
+      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit, stencil, dec));
     } catch (e) {
       const code = e && typeof e === "object" ? (e as { code?: string }).code : "";
       if (code === "height_unit") setAskUnit(r);
-      else if (code === "stencil") setAskThk({ rec: r, unit });
+      else if (code === "stencil") setAskThk({ rec: r, unit, need: "stencil" });
+      else if (code === "decimal_sep") setAskThk({ rec: r, unit, stencil, need: "decimal_sep", msg: e instanceof Error ? e.message : "" });
       else setErr(`無法開啟 ${r.part} ${r.rev}：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(null);
@@ -1066,8 +1092,8 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
       )}
       {askThk && (
         <FileAskBox
-          ask={{ name: [askThk.rec.part, askThk.rec.rev, askThk.rec.side].filter(Boolean).join(" ") || askThk.rec.name, bytes: new Uint8Array(), need: "stencil", opt: {} }}
-          onAnswer={(more) => open(askThk.rec, askThk.unit, more.stencil)}
+          ask={{ name: [askThk.rec.part, askThk.rec.rev, askThk.rec.side].filter(Boolean).join(" ") || askThk.rec.name, bytes: new Uint8Array(), need: askThk.need, opt: {}, msg: askThk.msg }}
+          onAnswer={(more) => open(askThk.rec, askThk.unit, more.stencil ?? askThk.stencil, more.decimalSep)}
           onCancel={() => setAskThk(null)}
         />
       )}
@@ -1383,7 +1409,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; onOpenSettings?: () => void }
+interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; aiSel: AiSel; onOpenSettings?: () => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -1426,7 +1452,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
       ) : tab === "ai" ? (
-        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} onOpenSettings={props.out.onOpenSettings} />
+        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
         <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (
@@ -2765,7 +2791,7 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
       {bins.length === 0 ? (
         <p className="mute">沒有資料</p>
       ) : (
-        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role={props.binRows ? "group" : "img"} data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
           {yt.ticks.filter((v) => Number.isInteger(v)).map((v) => (
             <g key={"y" + v}>
               <line className="grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -2784,6 +2810,9 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
               data-i={i}
               data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆${props.binRows && b.count ? "\n點一下列出這些焊墊" : ""}`}
               tabIndex={props.binRows && b.count ? 0 : undefined}
+              role={props.binRows && b.count ? "button" : undefined}
+              aria-label={props.binRows && b.count ? `${fmt(b.lo, 1)}–${fmt(b.hi, 1)}，${fmtInt(b.count)} 筆，列出這些焊墊` : undefined}
+              aria-pressed={props.binRows && b.count ? binSel === i : undefined}
               onClick={props.binRows && b.count ? () => toggleBin(i) : undefined}
               onKeyDown={props.binRows && b.count ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleBin(i); } } : undefined}
             />
@@ -3163,16 +3192,29 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
         <button type="button" className="btn sm" onClick={mv.reset} disabled={mv.view.s <= 1}>全板</button>
         <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
       </div>
-      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="img" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
+      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
+          // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）
+          const a11y = {
+            tabIndex: 0,
+            role: "button",
+            "aria-label": `${p.key}（${p.group}）${d.label} ${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`,
+            "aria-pressed": sel === p.key,
+            onKeyDown: (e: RKeyboardEvent<SVGElement>) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                props.onSpot(p.key);
+              }
+            },
+          } as const;
           return p.round ? (
-            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
+            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           ) : (
-            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
+            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           );
         })}
       </svg>
