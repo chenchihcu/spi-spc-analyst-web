@@ -52,7 +52,7 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
         <WipeCard x={x} />
       </div>
       <AlignCard x={x} setBoard={(b) => setSel({ ...sel, alignBoard: b })} />
-      <div className="two">
+      <div className="vstack">
         <LisaCard x={x} />
         <RelCard x={x} kind={sel.rel} setKind={(k) => setSel({ ...sel, rel: k })} />
       </div>
@@ -245,7 +245,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
           <p className="small" data-testid="prof-summary">
             座標：{p.coordLevel === "pad" ? "實體焊墊" : "元件中心"} · X 斜率 {sl(p.xAxis)} · Y 斜率 {sl(p.yAxis)}
           </p>
-          <div className="two">
+          <div className="vstack">
             <div>
               <b className="small">X 座標 (mm)</b>
               {lines(p.xAxis, "X")}
@@ -328,7 +328,20 @@ function AlignCard(props: { x: DeepExt; setBoard: (b: string) => void }) {
           <Sel label="向量放大" value={String(k)} opts={[["20", "× 20"], ["40", "× 40"], ["80", "× 80"], ["150", "× 150"]]} set={(v) => setK(Number(v))} />
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
+        <div>
+          {cur && !cur.noCoords && a.vec.length ? (
+            <>
+              <p className="small" data-testid="align-summary">
+                {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
+              </p>
+              <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
+              <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
+            </>
+          ) : (
+            <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
+          )}
+        </div>
         <div className="scroll">
           <table aria-label="各板對位分解" data-testid="align-tbl">
             <thead>
@@ -360,19 +373,6 @@ function AlignCard(props: { x: DeepExt; setBoard: (b: string) => void }) {
               ))}
             </tbody>
           </table>
-        </div>
-        <div>
-          {cur && !cur.noCoords && a.vec.length ? (
-            <>
-              <p className="small" data-testid="align-summary">
-                {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
-              </p>
-              <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
-              <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
-            </>
-          ) : (
-            <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
-          )}
         </div>
       </div>
     </div>
