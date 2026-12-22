@@ -2,7 +2,7 @@ import type { PlaceCheck } from "../app/place-match.mts";
 /* src/next/engine.mjs 的型別說明 */
 import type { AnalysisResult } from "../app/analysis-result.mts";
 import type { Overview } from "../app/overview.mts";
-import type { ChartKind, ItemView } from "../app/item.mts";
+import type { BinMember, ChartKind, ItemView } from "../app/item.mts";
 import type { DetailView } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
 import type { CompareView } from "../app/compare.mts";
@@ -108,6 +108,7 @@ export function runFromFile(name: string, bytes: Uint8Array, opt?: { stencil?: n
 export function computeView(run: Run, scope: Scope): View;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
 export function computeItem(run: Run, scope: Scope, pick: ItemPick): ItemView;
+export function computeBinRows(run: Run, scope: Scope, pick: ItemPick, i: number, limit?: number): { total: number; lo: number; hi: number; rows: BinMember[] };
 export interface DetailPick { metric: string; board: string | null; pad: string | null }
 export function computeDetail(run: Run, scope: Scope, pick: DetailPick): DetailView;
 export function computeRelations(run: Run, scope: Scope, pick: { metric: string }): RelationsView;

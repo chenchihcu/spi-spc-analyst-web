@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { compsOf, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -97,6 +97,8 @@ export function App() {
     () => (run && started && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
     [run, started, layer, scope, metric, chart, pad],
   );
+  // 直方圖點長條時才算該區間的量測列（同一份分箱）
+  const binRows = useMemo(() => (run && started ? (i: number) => computeBinRows(run, scope, { metric, chart, pad }, i) : undefined), [run, started, scope, metric, chart, pad]);
   const [dims, setDims] = useState("area,height");
   const ext = useMemo<ControlExt | null>(
     () => (run && started && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
@@ -476,6 +478,12 @@ export function App() {
                   }}
                   onPad={(k) => {
                     setSpot(k);
+                    go("l3");
+                  }}
+                  binRows={binRows}
+                  onBoardPad={(b, p) => {
+                    setBoard(b);
+                    setSpot(p);
                     go("l3");
                   }}
                 />
@@ -1783,6 +1791,8 @@ function ItemPage(props: {
   onGroup: (g: string) => void;
   onBoard: (b: string) => void;
   onPad: (k: string) => void;
+  binRows?: (i: number) => ReturnType<typeof computeBinRows>;
+  onBoardPad?: (board: string, pad: string) => void;
 }) {
   const { item } = props;
   const flagged = item.main.pts.filter((p) => p.flagged).length;
@@ -1890,7 +1900,7 @@ function ItemPage(props: {
       </div>
 
       <div className="two">
-        <DistPanel item={item} />
+        <DistPanel item={item} binRows={props.binRows} onBoardPad={props.onBoardPad} />
         <GroupPanel item={item} onGroup={props.onGroup} />
       </div>
 
@@ -2657,8 +2667,14 @@ function CapPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
   );
 }
 
-function DistPanel(props: { item: ItemView }) {
+function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<typeof computeBinRows>; onBoardPad?: (board: string, pad: string) => void }) {
   const d = props.item.dist;
+  // 點長條列出落在這個區間的量測列（標準 I11）；換項目或範圍（分箱改變）就收起
+  const binKey = `${props.item.metric}|${d.n}|${d.bins.length}|${d.bins[0] ? d.bins[0].lo : ""}`;
+  const [pickBin, setPickBin] = useState<{ key: string; i: number } | null>(null);
+  const binSel = pickBin && pickBin.key === binKey ? pickBin.i : null;
+  const binRes = useMemo(() => (binSel != null && props.binRows ? props.binRows(binSel) : null), [binSel, props.binRows]);
+  const toggleBin = (i: number) => setPickBin(binSel === i ? null : { key: binKey, i });
   // 直方圖：座標寬＝容器寬（S1）；加橫軸數值與縱軸筆數刻度（A6）；規格線名稱寫在上緣，不與刻度擠在一起
   const [svgRef, W] = useFitWidth(420);
   const H = 240, L = 50, R = 14, T = 22, B = 30;
@@ -2708,7 +2724,19 @@ function DistPanel(props: { item: ItemView }) {
           ))}
           <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>筆數</text>
           {bins.map((b, i) => (
-            <rect key={i} x={x(b.lo) + 1} width={Math.max(0, x(b.hi) - x(b.lo) - 2)} y={y(b.count)} height={H - B - y(b.count)} data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆`} />
+            <rect
+              key={i}
+              x={x(b.lo) + 1}
+              width={Math.max(0, x(b.hi) - x(b.lo) - 2)}
+              y={y(b.count)}
+              height={H - B - y(b.count)}
+              className={(props.binRows && b.count ? "hit" : "") + (binSel === i ? " on" : "")}
+              data-i={i}
+              data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆${props.binRows && b.count ? "\n點一下列出這些焊墊" : ""}`}
+              tabIndex={props.binRows && b.count ? 0 : undefined}
+              onClick={props.binRows && b.count ? () => toggleBin(i) : undefined}
+              onKeyDown={props.binRows && b.count ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleBin(i); } } : undefined}
+            />
           ))}
           <line className="axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
           {xt.ticks.map((v) => (
@@ -2719,6 +2747,48 @@ function DistPanel(props: { item: ItemView }) {
           {vline(usl, "spec", "USL")}
           {vline(tgt, "tgt", "目標", tgtLow)}
         </svg>
+      )}
+      {binRes && (
+        <div className="binlist" data-testid="hist-bin">
+          <p className="zoombar small">
+            <span>
+              {fmt(binRes.lo, 1)}–{fmt(binRes.hi, 1)} {props.item.unit}：{fmtInt(binRes.total)} 筆{binRes.total > binRes.rows.length ? `，依數值列出前 ${binRes.rows.length} 筆` : "，依數值排序"}
+            </span>
+            <button type="button" className="link" onClick={() => setPickBin(null)}>
+              收起
+            </button>
+          </p>
+          <div className="scroll">
+            <table aria-label="直方圖區間內的量測">
+              <thead>
+                <tr>
+                  <th>板號</th>
+                  <th>焊墊</th>
+                  <th>元件群組</th>
+                  <th className="num">{props.item.label}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {binRes.rows.map((r, k) => (
+                  <tr key={r.board + "|" + r.pad + "|" + k}>
+                    <td>{r.board}</td>
+                    <td>
+                      {props.onBoardPad ? (
+                        <button type="button" className="link" onClick={() => props.onBoardPad && props.onBoardPad(r.board, r.pad)}>
+                          {r.pad}
+                        </button>
+                      ) : (
+                        r.pad
+                      )}
+                    </td>
+                    <td>{r.group}</td>
+                    <td className="num">{fmt(r.v)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
       <p className="small" data-testid="normal">
         常態檢定：{normalNote}

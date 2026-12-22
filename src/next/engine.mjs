@@ -20,7 +20,7 @@ import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
 import { pdfFileName } from "../render/print.mjs";
 import { buildOverview } from "../app/overview.mts";
 import { placeCheckOf } from "../app/place-match.mts";
-import { buildItem } from "../app/item.mts";
+import { binMembers, buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
@@ -366,6 +366,12 @@ export function computeView(run, scope) {
 export function computeItem(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
   return buildItem(analyze(S), S, pick.chart);
+}
+
+/** 第 2 層直方圖：點選第 i 個長條時，列出落在這個區間的量測列（同一套分箱，最多 limit 筆） */
+export function computeBinRows(run, scope, pick, i, limit = 50) {
+  setScope(run, scope, { metric: pick.metric, chart: pick.chart, pad: pick.pad || null });
+  return binMembers(analyze(S), i, limit);
 }
 
 /** 第 3 層：板面位置圖、逐板統計、單一焊墊與原始資料。pick：{ metric, board, pad } */

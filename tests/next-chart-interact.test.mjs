@@ -240,3 +240,22 @@ test("項目 7：散佈圖的點寫出板號與焊墊，點一下開到 3 板與
   await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "開到該焊墊");
   assert.equal(d.querySelector("select[aria-label=選擇板]").value, "", "全部板");
 });
+
+test("項目 8：點直方圖的長條列出這個區間的焊墊，筆數與長條一致；點焊墊開到那片板", async () => {
+  btn(d, "2 單項分析").click();
+  const rects = await until(() => { const r = [...d.querySelectorAll("[data-testid=hist] rect.hit")]; return r.length && r; }, "直方圖長條可點");
+  const r = rects.reduce((a, b) => (Number(b.getAttribute("data-tip").split("\n")[1].replace(/\D/g, "")) > Number(a.getAttribute("data-tip").split("\n")[1].replace(/\D/g, "")) ? b : a));
+  const count = Number(r.getAttribute("data-tip").split("\n")[1].replace(/\D/g, ""));
+  r.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  const box = await until(() => d.querySelector("[data-testid=hist-bin]"), "區間清單");
+  assert.match(box.textContent, new RegExp(`${count.toLocaleString("zh-Hant")} 筆`), "筆數＝長條高度");
+  const rows = [...box.querySelectorAll("tbody tr")];
+  assert.equal(rows.length, Math.min(50, count));
+  const vs = rows.map((tr) => Number(tr.lastElementChild.textContent.replace(/,/g, "")));
+  assert.deepEqual(vs, [...vs].sort((a, b) => a - b), "依數值排序");
+  assert.ok(r.classList.contains("on"), "選中的長條加框");
+  const board = rows[0].firstElementChild.textContent, pad = rows[0].children[1].textContent;
+  btn(rows[0], pad).click();
+  await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "開到該焊墊");
+  assert.equal(d.querySelector("select[aria-label=選擇板]").value, board);
+});
