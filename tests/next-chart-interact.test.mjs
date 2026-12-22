@@ -222,3 +222,21 @@ test("項目 6：多變異圖點圖例隱藏／顯示一條線，指到圖例時
   btn(legend, "全部顯示").click();
   await until(() => lines() === n0, "全部顯示");
 });
+
+test("項目 7：散佈圖的點寫出板號與焊墊，點一下開到 3 板與焊墊細節的該焊墊", async () => {
+  btn(d, "4 關聯分析").click();
+  const ha = await until(() => d.querySelector("[data-testid=scatter-ha-chart] circle.hit"), "高度×面積散佈點可點");
+  const tip = ha.getAttribute("data-tip");
+  const m = tip.split("\n")[0].match(/^(.+) · (.+)$/);
+  assert.ok(m, "第一行是「板號 · 焊墊」：" + tip);
+  ha.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${m[2]}"]`), "開到該焊墊");
+  assert.equal(d.querySelector("select[aria-label=選擇板]").value, m[1], "選到那片板");
+  // 面積比 × 轉移效率：點是跨板的焊墊，開到全部板
+  btn(d, "4 關聯分析").click();
+  const ar = await until(() => d.querySelector("[data-testid=ar-chart] circle.hit"), "面積比散佈點可點");
+  const pad = ar.getAttribute("data-tip").split("\n")[0].replace(/（.*$/, "");
+  ar.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "開到該焊墊");
+  assert.equal(d.querySelector("select[aria-label=選擇板]").value, "", "全部板");
+});

@@ -484,7 +484,7 @@ export function App() {
               {layer === "l3" && detail && (
                 <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
-              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} />}
+              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
                 <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
@@ -1534,7 +1534,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
         </div>
       </div>
       {gs.length > 0 && (
-        <div className="two">
+        <div className="vstack">
           <PairBars title="轉移效率 %（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.te[0])} b={gs.map((l) => l.te[1])} names={[cmp.nameA, cmp.nameB]} d={1} />
           <PairBars title="不良 PPM（各群組）" labels={gs.map((l) => l.group)} a={gs.map((l) => l.ppm[0])} b={gs.map((l) => l.ppm[1])} names={[cmp.nameA, cmp.nameB]} d={0} />
         </div>
@@ -2175,9 +2175,10 @@ function OverlapCard(props: { o: IssueExt["overlap"]; onBoard: (b: string) => vo
 }
 
 /** 高度×面積散佈圖：正常點與不良點（不良點全畫） */
-function ScatterHACard(props: { sc: IssueExt["scatter"] }) {
+function ScatterHACard(props: { sc: IssueExt["scatter"]; onPad?: (board: string | null, pad: string) => void }) {
   const sc = props.sc;
   const pts = [...sc.ok, ...sc.bad];
+  const ids = [...(sc.okIds || []), ...(sc.badIds || [])];
   return (
     <div className="card" data-testid="scatter-ha">
       <div className="card-head">
@@ -2190,7 +2191,7 @@ function ScatterHACard(props: { sc: IssueExt["scatter"] }) {
           <p className="small" data-testid="scatter-sub">
             {[sc.derived ? "機台體積由面積×高度計算，相關性不具佐證意義" : Number.isFinite(sc.rHA) ? `體積與高度×面積的組內 r＝${fmt(sc.rHA, 3)}` : "", sc.disclosure].filter(Boolean).join("；")}
           </p>
-          <Scatter xs={pts.map((p) => p[0])} ys={pts.map((p) => p[1])} hl={pts.map((_, i) => i >= sc.ok.length)} xLabel="面積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="高度與面積散佈圖" testid="scatter-ha-chart" />
+          <Scatter xs={pts.map((p) => p[0])} ys={pts.map((p) => p[1])} hl={pts.map((_, i) => i >= sc.ok.length)} xLabel="面積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="高度與面積散佈圖" testid="scatter-ha-chart" ids={ids.map(([b, p]) => `${b} · ${p}`)} onPoint={props.onPad && ids.length === pts.length ? (i) => props.onPad!(ids[i][0], ids[i][1]) : undefined} pointHint="點一下開到這片板的這個焊墊" />
           <Legend>紅點是不良焊墊</Legend>
         </>
       )}
@@ -2295,7 +2296,7 @@ function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d: DiagS
           </table>
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
         <div className="card" data-testid="diag-box">
           <div className="card-head">
             <h2>分層量測分布</h2>
@@ -3228,7 +3229,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 const fmtP = (p: number) => (!Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 
-function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void }) {
+function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; onPad?: (board: string | null, pad: string) => void }) {
   const { rel } = props;
   return (
     <section className="page l4" aria-labelledby="h-l4">
@@ -3302,11 +3303,11 @@ function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; se
       </div>
       {props.issx && (
         <div className="two">
-          <ScatterHACard sc={props.issx.scatter} />
+          <ScatterHACard sc={props.issx.scatter} onPad={props.onPad} />
           <FmCard fm={props.issx.fm} />
         </div>
       )}
-      {props.deep && <DeepCards x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} />}
+      {props.deep && <DeepCards x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} onPad={props.onPad} />}
     </section>
   );
 }

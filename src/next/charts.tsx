@@ -262,7 +262,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; limit?: n
 }
 
 /** 散佈圖：x、y 兩組值；hl 為真的點標紅；可加參考線（refX／refY＝灰實線，refXs／refYs＝紅虛線界限） */
-export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string }[]; marks?: { x: number; y: number; cls: string; label: string }[] }) {
+export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string }[]; marks?: { x: number; y: number; cls: string; label: string }[]; onPoint?: (i: number) => void; pointHint?: string; ids?: string[] }) {
   const [svgRef, W] = useFitWidth();
   const L0 = L + YT;
   const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : "", i] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
@@ -313,7 +313,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {(props.refYs || []).map((v, i) => <line key={"ry" + i} x1={pl} x2={pr} y1={sy(v)} y2={sy(v)} className="lim" />)}
       {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="ref" />}
       {pts.map(([a, b, h, c, k], i) => (
-        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={c || (h ? "bad" : "dot")} data-tip={`${props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}`} />
+        <circle key={i} cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} />
       ))}
       {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}

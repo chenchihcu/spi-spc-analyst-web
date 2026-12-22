@@ -34,14 +34,17 @@ function Na(props: { children: string; testid?: string }) {
   );
 }
 
-export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel) => void }) {
+/** 散佈點可點時開到 3 板與焊墊細節：board 為 null 表示全部板（點是跨板的焊墊） */
+type OnPad = (board: string | null, pad: string) => void;
+
+export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel) => void; onPad?: OnPad }) {
   const { x, sel, setSel } = props;
   return (
     <>
       <h2 className="sect" id="h-deep">
         製程跡象
       </h2>
-      <ArCard x={x} />
+      <ArCard x={x} onPad={props.onPad} />
       <div className="two">
         <OrientCard x={x} />
         <BullCard x={x} />
@@ -52,9 +55,9 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
         <WipeCard x={x} />
       </div>
       <AlignCard x={x} setBoard={(b) => setSel({ ...sel, alignBoard: b })} />
-      <div className="two">
-        <LisaCard x={x} />
-        <RelCard x={x} kind={sel.rel} setKind={(k) => setSel({ ...sel, rel: k })} />
+      <div className="vstack">
+        <LisaCard x={x} onPad={props.onPad} />
+        <RelCard x={x} kind={sel.rel} setKind={(k) => setSel({ ...sel, rel: k })} onPad={props.onPad} />
       </div>
       <div className="two">
         <MorphCard x={x} />
@@ -64,7 +67,7 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
   );
 }
 
-function ArCard(props: { x: DeepExt }) {
+function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
   const a = props.x.ar;
   const cls = a.pads.map((p) => (p.level === "ng" ? "bad" : p.level === "warn" ? "z-warn" : "z-ok"));
   const n = { ng: 0, warn: 0, ok: 0 } as Record<string, number>;
@@ -83,7 +86,7 @@ function ArCard(props: { x: DeepExt }) {
       ) : (
         <>
           {a.single && <p className="note small" data-testid="ar-single">所有焊墊開孔與鋼板厚度相同（AR {fmt(a.pads[0].ar, 2)}），本圖只能比較各焊墊的轉移效率分布，無法看出面積比的影響。</p>}
-          <Scatter xs={a.pads.map((p) => p.ar)} ys={a.pads.map((p) => p.te)} cls={cls} refXs={[0.66]} refXLabels={["AR 0.66"]} refYs={[a.lsl, a.usl].filter((v): v is number => v != null)} refYLabels={[a.lsl, a.usl].filter((v): v is number => v != null).map((v) => (v === a.lsl ? `LSL ${fmt(v, 0)}` : `USL ${fmt(v, 0)}`))} xLabel="面積比 AR" yLabel="平均轉移效率（體積 %）" label="面積比與轉移效率散佈圖" testid="ar-chart" />
+          <Scatter xs={a.pads.map((p) => p.ar)} ys={a.pads.map((p) => p.te)} cls={cls} refXs={[0.66]} refXLabels={["AR 0.66"]} refYs={[a.lsl, a.usl].filter((v): v is number => v != null)} refYLabels={[a.lsl, a.usl].filter((v): v is number => v != null).map((v) => (v === a.lsl ? `LSL ${fmt(v, 0)}` : `USL ${fmt(v, 0)}`))} xLabel="面積比 AR" yLabel="平均轉移效率（體積 %）" label="面積比與轉移效率散佈圖" testid="ar-chart" ids={a.pads.map((p) => `${p.pad}（${p.group}）`)} onPoint={props.onPad ? (i) => props.onPad!(null, a.pads[i].pad) : undefined} pointHint="點一下看這個焊墊的板面位置與數值" />
           <Legend>
             風險 {n.ng} 個焊墊 · 注意 {n.warn} 個 · 正常 {n.ok} 個 · 直虛線：AR 0.66（IPC-7525 建議下限） · 橫虛線：體積規格上下限
           </Legend>
@@ -245,7 +248,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
           <p className="small" data-testid="prof-summary">
             座標：{p.coordLevel === "pad" ? "實體焊墊" : "元件中心"} · X 斜率 {sl(p.xAxis)} · Y 斜率 {sl(p.yAxis)}
           </p>
-          <div className="two">
+          <div className="vstack">
             <div>
               <b className="small">X 座標 (mm)</b>
               {lines(p.xAxis, "X")}
@@ -328,7 +331,20 @@ function AlignCard(props: { x: DeepExt; setBoard: (b: string) => void }) {
           <Sel label="向量放大" value={String(k)} opts={[["20", "× 20"], ["40", "× 40"], ["80", "× 80"], ["150", "× 150"]]} set={(v) => setK(Number(v))} />
         </div>
       </div>
-      <div className="two">
+      <div className="vstack">
+        <div>
+          {cur && !cur.noCoords && a.vec.length ? (
+            <>
+              <p className="small" data-testid="align-summary">
+                {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
+              </p>
+              <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
+              <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
+            </>
+          ) : (
+            <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
+          )}
+        </div>
         <div className="scroll">
           <table aria-label="各板對位分解" data-testid="align-tbl">
             <thead>
@@ -361,25 +377,12 @@ function AlignCard(props: { x: DeepExt; setBoard: (b: string) => void }) {
             </tbody>
           </table>
         </div>
-        <div>
-          {cur && !cur.noCoords && a.vec.length ? (
-            <>
-              <p className="small" data-testid="align-summary">
-                {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
-              </p>
-              <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
-              <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
-            </>
-          ) : (
-            <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
-          )}
-        </div>
       </div>
     </div>
   );
 }
 
-function LisaCard(props: { x: DeepExt }) {
+function LisaCard(props: { x: DeepExt; onPad?: OnPad }) {
   const l = props.x.lisa;
   if (!l.valid)
     return (
@@ -400,7 +403,7 @@ function LisaCard(props: { x: DeepExt }) {
         <span className={"pill " + (l.sig ? "warn" : "ok")}>{l.sig ? `顯著空間群聚 (Z=${l.zScore})` : "空間隨機無群聚"}</span> Moran's I = {l.moranI} · Z = {l.zScore}
         {l.pPerm != null ? ` · 置換 p = ${l.pPerm}` : ""} · 熱點 {l.counts.HH} 處 · 冷點 {l.counts.LL} 處 · 空間離群 {l.counts.LH + l.counts.HL} 處
       </p>
-      <Scatter xs={l.pts.map((p) => p.x)} ys={l.pts.map((p) => p.y)} cls={l.pts.map((p) => "q-" + p.quad.toLowerCase())} xLabel="X (mm)" yLabel="Y (mm)" label="LISA 空間群聚圖" testid="lisa-chart" />
+      <Scatter xs={l.pts.map((p) => p.x)} ys={l.pts.map((p) => p.y)} cls={l.pts.map((p) => "q-" + p.quad.toLowerCase())} xLabel="X (mm)" yLabel="Y (mm)" label="LISA 空間群聚圖" testid="lisa-chart" ids={l.pts.map((p) => `${p.pad} · ${p.quad === "NS" ? "不顯著" : p.quad}`)} onPoint={props.onPad ? (i) => l.pts[i].pad && props.onPad!(null, l.pts[i].pad) : undefined} pointHint="點一下看這個位置的板面位置與數值" />
       <Legend>紅：熱點（高值群聚）· 藍：冷點（低值群聚）· 橘：空間離群 · 灰：不顯著。各點雙尾 p &lt; 0.05，未做多重比較校正，只標示位置{l.sig ? "" : "；整體未達顯著，標示點可能為隨機變異"}</Legend>
     </div>
   );
@@ -417,7 +420,7 @@ function radarSpread(series: { label: string; data: number[] }[]) {
 /** 統計異常點的觸發規則改成中文（核心仍輸出原字串，匯出檔不變） */
 const ruleText = (r: string) => (r === "OOC (超出規格或 |z|>3)" ? "超出規格或 |z| > 3" : r);
 
-function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void }) {
+function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void; onPad?: OnPad }) {
   const r = props.x.rel;
   return (
     <div className="card" data-testid="rel">
@@ -437,7 +440,7 @@ function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void
           </p>
           {r.kind === "specScatter" && (
             <>
-              <Scatter xs={[...r.ok.map((p) => p[0]), ...r.bad.map((p) => p[0])]} ys={[...r.ok.map((p) => p[1]), ...r.bad.map((p) => p[1])]} hl={[...r.ok.map(() => false), ...r.bad.map(() => true)]} xLabel="體積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="體積與高度散佈圖" testid="rel-chart" />
+              <Scatter xs={[...r.ok.map((p) => p[0]), ...r.bad.map((p) => p[0])]} ys={[...r.ok.map((p) => p[1]), ...r.bad.map((p) => p[1])]} hl={[...r.ok.map(() => false), ...r.bad.map(() => true)]} xLabel="體積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="體積與高度散佈圖" testid="rel-chart" ids={[...(r.okIds || []), ...(r.badIds || [])].map(([b, p]) => `${b} · ${p}`)} onPoint={props.onPad && (r.okIds || []).length === r.ok.length ? (i) => { const id = [...r.okIds, ...r.badIds][i]; if (id) props.onPad!(id[0], id[1]); } : undefined} pointHint="點一下開到這片板的這個焊墊" />
               <Legend>藍點為正常、紅點為不良</Legend>
             </>
           )}
