@@ -248,6 +248,8 @@ test("Worker：POST 料號規格由伺服器驗證本體與指紋；specs_for �
   const AUTH = { AUTH_USERS: JSON.stringify({ "local@example.com": "pepper-hmac-sha256$600000$" + "0".repeat(64) }), AUTH_PEPPER: "p".repeat(40), AUTH_SECRET: "s".repeat(40), AUTH_KDF_ITER: "600000" };
   const db = makeD1(), env = { ...AUTH, DB: db, BLOBS: r2(), ASSETS: { fetch: async () => new Response("") } };
   const cookie = `${COOKIE}=${await issueToken(env, "local@example.com")}`;
+  // 設預設規格只限管理者（健檢 M1）
+  db.sqlite.prepare("INSERT INTO admin_roles (user, granted_at, granted_by) VALUES (?, ?, ?)").run("local@example.com", 1, "test");
   const U = "https://spi.example.test/api/records";
   const post = (b, meta, shaHdr = sha(b)) => handleRequest(new Request(U, { method: "POST", body: gzipSync(b), headers: { cookie, origin: "https://spi.example.test", "content-type": "application/gzip", "x-raw-bytes": String(b.length), "x-raw-sha256": shaHdr, "x-rec-meta": encodeURIComponent(JSON.stringify(meta)) } }), env);
   const meta = { kind: "spec", part: "301-000100124", makeDefault: true };
@@ -269,6 +271,38 @@ test("Worker：POST 料號規格由伺服器驗證本體與指紋；specs_for �
   assert.deepEqual(defaults(db, "301-000100124"), [v2.id]);
   // 量測紀錄列表（預設 kind=spi）不會混入料號規格
   assert.equal((await (await handleRequest(new Request(U, { headers: { cookie } }), env)).json()).records.length, 0);
+});
+
+test("健檢 M1：一般使用者可新增規格版本，但不能設成料號預設（POST makeDefault、PATCH set_default_spec 都回 403）；管理者可以", async () => {
+  const users = { "boss@example.com": "pepper-hmac-sha256$600000$" + "0".repeat(64), "user@example.com": "pepper-hmac-sha256$600000$" + "1".repeat(64) };
+  const AUTH = { AUTH_USERS: JSON.stringify(users), AUTH_PEPPER: "p".repeat(40), AUTH_SECRET: "s".repeat(40), AUTH_KDF_ITER: "600000" };
+  const db = makeD1(), env = { ...AUTH, DB: db, BLOBS: r2(), ASSETS: { fetch: async () => new Response("") } };
+  db.sqlite.prepare("INSERT INTO admin_roles (user, granted_at, granted_by) VALUES (?, ?, ?)").run("boss@example.com", 1, "test");
+  const boss = `${COOKIE}=${await issueToken(env, "boss@example.com")}`;
+  const user = `${COOKIE}=${await issueToken(env, "user@example.com")}`;
+  const U = "https://spi.example.test/api/records";
+  const post = (cookie, b, meta) => handleRequest(new Request(U, { method: "POST", body: gzipSync(b), headers: { cookie, origin: "https://spi.example.test", "content-type": "application/gzip", "x-raw-bytes": String(b.length), "x-raw-sha256": sha(b), "x-rec-meta": encodeURIComponent(JSON.stringify(meta)) } }), env);
+  const patch = (cookie, id) => handleRequest(new Request(U, { method: "PATCH", body: JSON.stringify({ action: "set_default_spec", id }), headers: { cookie, origin: "https://spi.example.test", "content-type": "application/json" } }), env);
+  const part = "301-000100124";
+  const v1 = (await (await post(boss, body(spec()), { kind: "spec", part, makeDefault: true })).json()).record;
+  assert.equal(v1.isDefault, true, "管理者建立時可直接設為預設");
+
+  const denied = await post(user, body(spec(undefined, { note: "u" })), { kind: "spec", part, makeDefault: true });
+  assert.equal(denied.status, 403);
+  assert.match((await denied.json()).error, /只有管理者/);
+  const v2res = await post(user, body(spec(undefined, { note: "u" })), { kind: "spec", part, makeDefault: false });
+  assert.equal(v2res.status, 201, "一般使用者仍可新增規格版本");
+  const v2 = (await v2res.json()).record;
+  assert.equal(v2.isDefault, false);
+  assert.equal((await patch(user, v2.id)).status, 403, "一般使用者不能切換預設");
+  assert.deepEqual(defaults(db, part), [v1.id], "預設版本沒有被一般使用者改動");
+
+  const listUser = await (await handleRequest(new Request(U + "?specs_for=" + part, { headers: { cookie: user } }), env)).json();
+  const listBoss = await (await handleRequest(new Request(U + "?specs_for=" + part, { headers: { cookie: boss } }), env)).json();
+  assert.equal(listUser.isAdmin, false, "介面據此隱藏「設為預設」");
+  assert.equal(listBoss.isAdmin, true);
+  assert.equal((await patch(boss, v2.id)).status, 200, "管理者可把一般使用者新增的版本設為預設");
+  assert.deepEqual(defaults(db, part), [v2.id]);
 });
 
 /* ---------- 本機模式（IndexedDB）與雲端行為對等 ---------- */
