@@ -1,7 +1,7 @@
 /* 展示層（新版面預覽）：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入」到「4 關聯分析」五頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
+import type { ChangeEvent, KeyboardEvent as RKeyboardEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
 import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { placeLight } from "../app/place-match.mts";
@@ -2765,7 +2765,7 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
       {bins.length === 0 ? (
         <p className="mute">沒有資料</p>
       ) : (
-        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role={props.binRows ? "group" : "img"} data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
           {yt.ticks.filter((v) => Number.isInteger(v)).map((v) => (
             <g key={"y" + v}>
               <line className="grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -2784,6 +2784,9 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
               data-i={i}
               data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆${props.binRows && b.count ? "\n點一下列出這些焊墊" : ""}`}
               tabIndex={props.binRows && b.count ? 0 : undefined}
+              role={props.binRows && b.count ? "button" : undefined}
+              aria-label={props.binRows && b.count ? `${fmt(b.lo, 1)}–${fmt(b.hi, 1)}，${fmtInt(b.count)} 筆，列出這些焊墊` : undefined}
+              aria-pressed={props.binRows && b.count ? binSel === i : undefined}
               onClick={props.binRows && b.count ? () => toggleBin(i) : undefined}
               onKeyDown={props.binRows && b.count ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleBin(i); } } : undefined}
             />
@@ -3163,16 +3166,29 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
         <button type="button" className="btn sm" onClick={mv.reset} disabled={mv.view.s <= 1}>全板</button>
         <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
       </div>
-      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="img" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
+      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
+          // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）
+          const a11y = {
+            tabIndex: 0,
+            role: "button",
+            "aria-label": `${p.key}（${p.group}）${d.label} ${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`,
+            "aria-pressed": sel === p.key,
+            onKeyDown: (e: RKeyboardEvent<SVGElement>) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                props.onSpot(p.key);
+              }
+            },
+          } as const;
           return p.round ? (
-            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
+            <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           ) : (
-            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} />
+            <rect key={p.key} className={cls} x={X(p.x) - w / 2} y={Y(p.y) - h / 2} width={w} height={h} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           );
         })}
       </svg>
