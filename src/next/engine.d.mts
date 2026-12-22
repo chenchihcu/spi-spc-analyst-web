@@ -53,6 +53,15 @@ export interface RecDb {
 }
 export function recordsDb(): RecDb;
 export function downloadRecord(rec: DbRecord): Promise<boolean>;
+export interface RecordsPageQuery { kind: string; q?: string; lifecycle?: string; part?: string; rev?: string; side?: string; placeId?: string; sort?: "" | "created" | "measured" | "part"; cursor?: string; limit?: number }
+export type PageRecord = DbRecord & { unmatchedCount: number; placeLabel?: string; placeLifecycle?: string; placeGone?: boolean; usedBy?: number };
+/** 記錄庫清單一頁（伺服器分頁、篩選與排序）；total 只有第一頁才有 */
+export function recordsPage(query: RecordsPageQuery): Promise<{ records: PageRecord[]; next: string; total: number | null }>;
+export interface PartEntry { part: string; rev: string; side: string; n: number }
+/** 已登錄的料號、版次、面別 */
+export function partCatalog(): Promise<PartEntry[]>;
+export function recordCounts(): Promise<{ spi: number; place: number; layout: number }>;
+export function correctionCandidates(rec: DbRecord): Promise<DbRecord[]>;
 export interface PlaceRef { id: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; lifecycle: string; name: string; created: number }
 /** 仍引用這個座標檔的量測：總筆數與最新 10 筆 */
 export function placeRefs(id: string, exclude?: string[]): Promise<{ count: number; refs: PlaceRef[] }>;
