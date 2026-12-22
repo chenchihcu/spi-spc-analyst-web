@@ -210,7 +210,8 @@ test("設定：管理者在「帳號權限」授予與撤銷管理者；記錄�
   try {
     (await until(() => btn(d, "記錄庫"), "頁首記錄庫")).click();
     const rec = await until(() => d.querySelector("[aria-labelledby=h-records-modal]"), "記錄庫抽屜");
-    await until(() => rec.querySelector("[data-testid=rec-list]"), "記錄庫清單");
+    // 這個測試台沒有任何紀錄，清單不會出現；分頁標上筆數代表記錄庫已讀完
+    await until(() => /量測紀錄\s*\d/.test(btn(rec, "量測紀錄").textContent), "記錄庫讀取完成");
     assert.equal(btn(rec, "帳號權限"), undefined, "記錄庫不再有帳號權限分頁");
     assert.equal(rec.querySelector("[data-testid=admin-users]"), null);
     btn(rec, "關閉").click();
