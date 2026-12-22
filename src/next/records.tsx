@@ -1,17 +1,16 @@
-/* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。
+/* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。帳號權限是系統設定，在「設定」（admin-users.tsx）。
    讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
 import { useEffect, useMemo, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import type { AdminUser, AuditEntry, DbRecord } from "./engine.mjs";
-import { LAYOUT_LAYER_NAME, adminUsersList, setAdminRole, correctionChoices, downloadRecord, parseGerberFile, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
+import type { AuditEntry, DbRecord } from "./engine.mjs";
+import { LAYOUT_LAYER_NAME, correctionChoices, downloadRecord, parseGerberFile, recordsDb, saveLayouts, savePlacement } from "./engine.mjs";
 
-type Tab = "spi" | "place" | "layout" | "audit" | "users";
+type Tab = "spi" | "place" | "layout" | "audit";
 const TABS: [Tab, string][] = [
   ["spi", "量測紀錄"],
   ["place", "座標檔"],
   ["layout", "板面圖檔"],
   ["audit", "稽核紀錄"],
-  ["users", "帳號權限"],
 ];
 const LIFE: Record<string, [string, string]> = {
   active: ["有效", "ok"],
@@ -104,19 +103,17 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
         </div>
         <div className="modal-body">
           <div className="charts" role="tablist" aria-label="記錄類型">
-            {TABS.filter(([k]) => k !== "users" || (canUse && db.isAdmin)).map(([k, label]) => (
+            {TABS.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); }}>
                 {label}
-                {k !== "audit" && k !== "users" && all ? ` ${counts[k] || 0}` : ""}
+                {k !== "audit" && all ? ` ${counts[k] || 0}` : ""}
               </button>
             ))}
           </div>
           {all !== null && !canUse && <p className="err">記錄庫需要登入雲端資料庫。</p>}
           {err && <p className="err" role="alert">{err}</p>}
           {msg && !err && <p className="note" role="status" data-testid="rec-msg">{msg}</p>}
-          {tab === "users" ? (
-            <AdminUsersPane />
-          ) : tab === "audit" ? (
+          {tab === "audit" ? (
             <AuditPane admin={db.isAdmin} />
           ) : (
             <>
@@ -406,65 +403,6 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
         {err && <p className="err">{err}</p>}
       </form>
     </details>
-  );
-}
-
-/** 帳號權限（只有管理者看得到）：列出登入過的帳號，授予或撤銷管理者；與現行版同一組函式 */
-function AdminUsersPane() {
-  const db = recordsDb();
-  const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState("");
-  async function load() {
-    try {
-      setUsers(await adminUsersList());
-      setErr("");
-    } catch (ex) {
-      setErr("無法讀取角色：" + errText(ex));
-    }
-  }
-  useEffect(() => {
-    load();
-  }, []);
-  async function toggle(u: AdminUser) {
-    if (u.isAdmin && u.user === db.me && !window.confirm("確定撤銷自己的管理者權限？撤銷後無法再管理帳號與記錄。")) return;
-    setBusy(u.user);
-    try {
-      await setAdminRole(u.user, !u.isAdmin);
-      await load();
-    } catch (ex) {
-      setErr(errText(ex));
-    } finally {
-      setBusy("");
-    }
-  }
-  return (
-    <div data-testid="admin-users">
-      <p className="mute small">清單是網站設定的登入帳號。管理者可以改名、封存座標檔、判定待審紀錄、刪除稽核與管理帳號。</p>
-      {err && <p className="err" role="alert">{err}</p>}
-      {users === null ? (
-        <p className="mute small">讀取中…</p>
-      ) : (
-        <table aria-label="帳號權限">
-          <thead>
-            <tr><th>登入帳號</th><th>角色</th><th>操作</th></tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.user}>
-                <td>{u.user}{u.user === db.me ? "（你）" : ""}</td>
-                <td>{u.isAdmin ? "管理者" : "一般使用者"}</td>
-                <td>
-                  <button type="button" className={"btn" + (u.isAdmin ? " danger" : "")} disabled={!!busy} onClick={() => toggle(u)}>
-                    {busy === u.user ? "處理中…" : u.isAdmin ? "撤銷管理者" : "授予管理者"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
   );
 }
 

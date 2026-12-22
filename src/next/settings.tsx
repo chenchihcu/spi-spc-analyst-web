@@ -1,4 +1,4 @@
-/* 展示層：系統與 AI 設定（介面主題、AI 服務商與各家金鑰、模型、推理強度、自訂端點、使用量上限與用量，以及擦拭間隔）。
+/* 展示層：系統與 AI 設定（介面主題、AI 服務商與各家金鑰、模型、推理強度、自訂端點、使用量上限與用量、擦拭間隔，以及管理者才看得到的帳號權限）。
    與現行版「介面與 AI 服務」設定同一份 localStorage 與同一組函式（src/ui/ai.mjs）：模型選單、模型檢查、計價基準、
    用量上限存到伺服器都呼叫現行版函式；金鑰狀態與用量進度條的判斷在 src/app/ai-settings.mts，與現行版 updateAiKeyBadge、renderAiUsageUI 相同。 */
 import { useEffect, useState } from "react";
@@ -22,6 +22,7 @@ import {
   saveAiCfg,
   saveAiLimitsToServer,
 } from "./engine.mjs";
+import { AdminUsersSection } from "./admin-users.tsx";
 import { THEME_KEY, keyBadge, keyStatus, themeOf, usageBars } from "../app/ai-settings.mts";
 import type { Bar, Theme, Usage } from "../app/ai-settings.mts";
 
@@ -369,6 +370,8 @@ export function SettingsModal(props: {
               </label>
             </div>
           </section>
+
+          <AdminUsersSection />
 
           {msg && (
             <p className="note" role="status" data-testid="ai-msg">
