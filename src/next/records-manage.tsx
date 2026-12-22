@@ -6,6 +6,7 @@ import type { PartSpecWin } from "./engine.mjs";
 import { fetchBytes, listPlaces, listSpecs, setDefaultSpec, uploadRecord } from "./cloud.mts";
 import type { CloudRecord } from "./cloud.mts";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
+import { taipeiToday } from "../app/taipei-date.mts";
 
 const METRIC_LABELS: Record<string, string> = {
   volume: "體積 %",
@@ -25,7 +26,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
   const [side, setSide] = useState<"TOP" | "BOT">("TOP");
   const [lot, setLot] = useState("");
   const [workOrder, setWorkOrder] = useState("");
-  const [measuredDate, setMeasuredDate] = useState(new Date().toISOString().slice(0, 10));
+  const [measuredDate, setMeasuredDate] = useState(() => taipeiToday());
   const [stencil, setStencil] = useState("120");
   const [places, setPlaces] = useState<CloudRecord[]>([]);
   const [placeId, setPlaceId] = useState("");
