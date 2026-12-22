@@ -3350,6 +3350,11 @@ function MultiVariCard(props: { rel: RelationsView }) {
   // 分類色盤只有 7 色（docs/chart-standard.md C5），超過的群組寫「另 N 個未畫出」
   const strata = (mv.strata ?? []).slice(0, 7);
   const [svgRef, W] = useFitWidth(680);
+  // 圖例切換（標準 I9）：點圖例隱藏／顯示一條線，縱軸依顯示中的線重算；指到圖例或線時其他線淡化
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [focus, setFocus] = useState<string | null>(null);
+  const shown = strata.filter((st) => !hidden.includes(st.key));
+  const toggle = (k: string) => setHidden((h) => (h.includes(k) ? h.filter((x) => x !== k) : [...h, k]));
   const boards = mv.boards ?? [];
   const head = (
     <div className="card-head">
@@ -3366,13 +3371,13 @@ function MultiVariCard(props: { rel: RelationsView }) {
     );
   }
   const vals: number[] = [];
-  for (const s of strata) for (const p of s.pts) if (Number.isFinite(p.mean)) vals.push(p.mean);
+  for (const s of shown.length ? shown : strata) for (const p of s.pts) if (Number.isFinite(p.mean)) vals.push(p.mean);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (hi === lo) { hi += 1; lo -= 1; }
   { const pd = (hi - lo) * 0.06; lo -= pd; hi += pd; }
   // 線端直接標群組名（C6：橘、青、黃、粉對底色低於 3:1，要有名稱）；右側留出名稱寬度
   const lastPt = (st: (typeof strata)[number]) => [...st.pts].reverse().find((p) => Number.isFinite(p.mean));
-  const R = Math.min(140, Math.max(14, ...strata.map((st) => textWidth(st.key) + 18)));
+  const R = Math.min(140, Math.max(14, ...shown.map((st) => textWidth(st.key) + 18)));
   const H = 240, L = 54 + 16, T = 12, B = 26;
   const bi = new Map(boards.map((b, i) => [b, i]));
   const x = (b: string) => L + ((bi.get(b) ?? 0) * (W - L - R)) / Math.max(1, boards.length - 1);
@@ -3380,7 +3385,7 @@ function MultiVariCard(props: { rel: RelationsView }) {
   const yt = niceTicks(lo, hi, yTickN(H - T - B));
   // 線端名稱：依端點高度排序，相鄰至少隔 14px；被推開時畫一小段引線連回線端
   const ends = strata
-    .map((st, i) => { const p = lastPt(st); return p ? { i, key: st.key, x: x(p.board), y0: y(p.mean), y: y(p.mean) } : null; })
+    .map((st, i) => { const p = lastPt(st); return p && !hidden.includes(st.key) ? { i, key: st.key, x: x(p.board), y0: y(p.mean), y: y(p.mean) } : null; })
     .filter((e): e is { i: number; key: string; x: number; y0: number; y: number } => !!e)
     .sort((a, b) => a.y0 - b.y0);
   for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
@@ -3400,11 +3405,19 @@ function MultiVariCard(props: { rel: RelationsView }) {
           </g>
         ))}
         <text x={13} y={(T + H - B) / 2} textAnchor="middle" transform={`rotate(-90 13 ${(T + H - B) / 2})`}>{`各板平均（${props.rel.unit}）`}</text>
-        {strata.map((s, i) => (
-          <polyline key={s.key} className={"mvl s" + i} points={s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ")} data-tip={s.key} />
-        ))}
+        {strata.map((s, i) => {
+          if (hidden.includes(s.key)) return null;
+          const pts = s.pts.filter((p) => Number.isFinite(p.mean)).map((p) => `${x(p.board).toFixed(1)},${y(p.mean).toFixed(1)}`).join(" ");
+          return (
+            <g key={s.key} className={focus && focus !== s.key ? "dim" : undefined} data-key={s.key}>
+              <polyline className={"mvl s" + i} points={pts} />
+              {/* 線只有 2px：疊一條透明的 12px 寬線，滑鼠好指到 */}
+              <polyline className="mvhit" points={pts} data-tip={`${s.key}\n${s.pts.filter((p) => Number.isFinite(p.mean)).length} 片板`} onPointerEnter={() => setFocus(s.key)} onPointerLeave={() => setFocus(null)} />
+            </g>
+          );
+        })}
         {ends.map((e) => (
-          <g key={"e" + e.key}>
+          <g key={"e" + e.key} className={focus && focus !== e.key ? "dim" : undefined}>
             {Math.abs(e.y - e.y0) > 3 && <line x1={e.x + 2} y1={e.y0} x2={e.x + 8} y2={e.y} className="grid" />}
             <text x={e.x + 10} y={e.y + 4} className="elab">{e.key}</text>
           </g>
@@ -3415,12 +3428,28 @@ function MultiVariCard(props: { rel: RelationsView }) {
           </text>
         ))}
       </svg>
-      <p className="legend">
+      <p className="legend" data-testid="multivari-legend">
         {strata.map((s, i) => (
-          <span key={s.key} className="lg">
+          <button
+            key={s.key}
+            type="button"
+            className={"lg lgbtn" + (hidden.includes(s.key) ? " off" : "")}
+            aria-pressed={!hidden.includes(s.key)}
+            title={hidden.includes(s.key) ? "點一下顯示這條線" : "點一下隱藏這條線"}
+            onClick={() => toggle(s.key)}
+            onPointerEnter={() => setFocus(s.key)}
+            onPointerLeave={() => setFocus(null)}
+            onFocus={() => setFocus(s.key)}
+            onBlur={() => setFocus(null)}
+          >
             <span className={"key s" + i} /> {s.key}
-          </span>
+          </button>
         ))}
+        {hidden.length > 0 && (
+          <button type="button" className="link" onClick={() => setHidden([])}>
+            全部顯示
+          </button>
+        )}
         {(mv.strata ?? []).length > strata.length && <span className="mute">另 {(mv.strata ?? []).length - strata.length} 個群組未畫出</span>}
         {mv.strataBy === "group" && props.rel.groupCount > (mv.strata ?? []).length && <span className="mute">只畫筆數最多的 {(mv.strata ?? []).length} 個元件群組（共 {props.rel.groupCount} 個）</span>}
         <span className="mute">· 單位 {props.rel.unit}</span>
