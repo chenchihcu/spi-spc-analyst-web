@@ -26,6 +26,7 @@ function createD1Stub() {
   const settings = new Map();
   const stats = new Map();
   return {
+    stats,
     prepare(sql) {
       let bound = [];
       const stmt = {
@@ -38,6 +39,13 @@ function createD1Stub() {
           if (sql.includes('FROM stats WHERE key = ?')) {
             const val = stats.get(bound[0]);
             return val !== undefined ? { value: val } : null;
+          }
+          if (sql.includes('INTO stats') && sql.includes('RETURNING value')) {
+            // 預留請求：未達上限才 +1（WHERE stats.value < ?），與 SQLite 單一 UPSERT 相同為不可分割
+            const [k, , limit] = bound, cur = stats.get(k);
+            if (cur === undefined) { stats.set(k, 1); return { value: 1 }; }
+            if (cur < limit) { stats.set(k, cur + 1); return { value: cur + 1 }; }
+            return null;
           }
           return null;
         },
@@ -54,6 +62,9 @@ function createD1Stub() {
           } else if (sql.includes('INTO stats')) {
             const k = bound[0], delta = Number(bound[1] || 0);
             stats.set(k, (stats.get(k) || 0) + delta);
+          } else if (sql.includes('UPDATE stats SET value = MAX(value - 1, 0)')) {
+            const k = bound[1];
+            if (stats.has(k)) stats.set(k, Math.max(stats.get(k) - 1, 0));
           }
           return { success: true };
         },
@@ -906,4 +917,66 @@ test('NVIDIA 選定模型只推理不出正文：備援中先產出正文的模�
     process.off('unhandledRejection', onUnhandled);
   }
   assert.deepEqual(unhandled, [], '落敗請求不可留下未處理的 rejection');
+});
+
+test('健檢 M3：同時送出多個分析請求，每日上限仍只放行上限數量', async () => {
+  const DB = createD1Stub();
+  const env = { ...ENV, DB };
+  await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'PUT', body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 2, monthlyTokenLimit: 1000000, monthlyUsdLimit: 100 } }) }), env, USER);
+  let upstreamCalls = 0;
+  const statuses = await withFetch(async (url, init) => {
+    upstreamCalls++;
+    const sent = JSON.parse(init.body);
+    return new Response(sse(sent.model, '結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }, async () => Promise.all(Array.from({ length: 5 }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), env, USER);
+    await res.text();
+    return res.status;
+  })));
+  assert.deepEqual(statuses.slice().sort(), [200, 200, 429, 429, 429]);
+  assert.equal(upstreamCalls, 2, '只有放行的 2 個請求呼叫上游');
+  const day = [...DB.stats.entries()].find(([k]) => /^ai:d:.*:req$/.test(k));
+  assert.equal(day[1], 2, '今日次數記 2 次，不多記也不少記');
+});
+
+test('健檢 M3：使用者中途取消串流仍記帳；上游完全沒回應時退回預留的次數', async () => {
+  const DB = createD1Stub();
+  const env = { ...ENV, DB };
+  // 上游送出一段文字後停住（不送 usage），使用者此時取消
+  let sentFirst;
+  const firstChunk = new Promise((r) => { sentFirst = r; });
+  await withFetch(async (url, init) => {
+    const sent = JSON.parse(init.body);
+    const enc = new TextEncoder();
+    // 與真的 fetch 相同：請求被 abort 時，回應本文以 AbortError 中斷
+    const stream = new ReadableStream({
+      start(c) {
+        c.enqueue(enc.encode(`data: ${JSON.stringify({ model: sent.model, choices: [{ index: 0, delta: { content: '部分結果'.repeat(50) } }] })}\n\n`));
+        init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        sentFirst();
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), env, USER);
+    const reader = res.body.getReader();
+    await firstChunk;
+    await reader.read();
+    await reader.cancel();
+    // 等 start() 的 finally 記帳完成
+    for (let i = 0; i < 50 && ![...DB.stats.keys()].some((k) => k.endsWith(':in_tok')); i++) await new Promise((r) => setTimeout(r, 10));
+  });
+  const get = (re) => ([...DB.stats.entries()].find(([k]) => re.test(k)) || [, 0])[1];
+  assert.ok(get(/:in_tok$/) > 0, '取消後仍記輸入 tokens');
+  assert.ok(get(/:out_tok$/) > 0, '取消後仍記輸出 tokens');
+  assert.equal(get(/^ai:d:.*:req$/), 1);
+
+  // 上游連線失敗：不佔次數
+  const DB2 = createD1Stub();
+  await withFetch(async () => { throw new TypeError('fetch failed'); }, async () => {
+    const res = await handleAnalyze(new Request('https://spi.example/api/analyze', { method: 'POST', body: BODY }), { ...ENV, DB: DB2 }, USER);
+    assert.match(await res.text(), /AI 分析失敗/);
+  });
+  const day2 = [...DB2.stats.entries()].find(([k]) => /^ai:d:.*:req$/.test(k));
+  assert.equal(day2 ? day2[1] : 0, 0, '上游沒回應時退回預留的次數');
 });
