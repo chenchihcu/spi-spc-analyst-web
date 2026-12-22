@@ -58,7 +58,7 @@ function metaOf(r: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** 伺服器的一筆紀錄 → CloudRecord（欄位名稱新舊並存，與現行版 recordView 相同的取法） */
-export function recordOf(r: Record<string, unknown>): CloudRecord {
+function recordOf(r: Record<string, unknown>): CloudRecord {
   const m = metaOf(r);
   const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const stencil = Number(r.stencil ?? m.stencil);
@@ -111,13 +111,13 @@ export async function pageMeasurements(fetchFn: FetchFn, opt: { q?: string; curs
 async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new Error("此瀏覽器不支援解壓縮，請更新瀏覽器");
   const limit = expected > 0 && expected <= MAX_RAW ? expected : MAX_RAW;
-  const src = new ReadableStream<Uint8Array>({
+  const src = new ReadableStream<Uint8Array<ArrayBuffer>>({
     start(c) {
-      c.enqueue(new Uint8Array(buf));
+      c.enqueue(owned(new Uint8Array(buf)));
       c.close();
     },
   });
-  const rd = src.pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+  const rd = src.pipeThrough(new DecompressionStream("gzip")).getReader();
   const parts: Uint8Array[] = [];
   let n = 0;
   for (;;) {
@@ -139,8 +139,13 @@ async function gunzip(buf: ArrayBuffer, expected: number): Promise<Uint8Array> {
   return all;
 }
 
+/** 型別上可直接當 BufferSource／BodyInit 的位元組：本來就獨佔一個 ArrayBuffer 就原樣回傳，否則複製一份（取代雙重型別斷言） */
+function owned(u8: Uint8Array): Uint8Array<ArrayBuffer> {
+  return u8.buffer instanceof ArrayBuffer ? (u8 as Uint8Array<ArrayBuffer>) : new Uint8Array(u8);
+}
+
 async function sha256Hex(u8: Uint8Array): Promise<string> {
-  const h = await crypto.subtle.digest("SHA-256", u8 as unknown as ArrayBuffer);
+  const h = await crypto.subtle.digest("SHA-256", owned(u8));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -249,7 +254,7 @@ export const UPLOAD_MAX_GZ = 4 * 1048576;
 
 async function gzipBytes(u8: Uint8Array): Promise<Uint8Array> {
   if (typeof CompressionStream === "undefined") throw new Error("此瀏覽器不支援壓縮，請更新瀏覽器");
-  return new Uint8Array(await new Response(new Response(u8 as unknown as BodyInit).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  return new Uint8Array(await new Response(new Response(owned(u8)).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 }
 
 /** 上傳量測或料號規格到雲端資料庫（D1 + R2） */
@@ -266,7 +271,7 @@ export async function uploadRecord(fetchFn: FetchFn, bytes: Uint8Array, meta: Re
       "X-Raw-Bytes": String(bytes.length),
       "X-Raw-SHA256": sha,
     },
-    body: gz as unknown as BodyInit,
+    body: owned(gz),
   });
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
