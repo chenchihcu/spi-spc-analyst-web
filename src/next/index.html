@@ -123,7 +123,7 @@ thead th{font-size:13px;color:var(--mute);font-weight:600}
 .ctl .lim{fill:none;stroke:var(--bad);stroke-width:1.1;stroke-dasharray:5 4}
 .ctl circle{fill:var(--ink)}.ctl circle.flag{fill:var(--bad)}
 .legend .ln{display:inline-block;width:18px;border-top:2px solid var(--ink);margin-left:8px}
-.legend .ln.cl{border-top-color:var(--acc)}.legend .ln.lim{border-top:2px dashed var(--bad)}
+.legend .ln.cl{border-top-color:var(--acc)}.legend .rsw0{background:var(--acc)}.legend .rsw1{background:var(--warn)}.legend .rsw2{background:var(--ok)}.legend .rsw3{background:var(--bad)}.legend .rsw4{background:var(--ink)}.legend .rsw5{background:var(--mute)}.legend .ln.v2{border-top:2px dashed var(--mute)}.legend .ln.lim{border-top:2px dashed var(--bad)}
 .legend .pt{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:8px}
 .rules{list-style:none;margin:0;padding:0}
 .rules li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:2px 10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -159,6 +159,10 @@ details.fm{border-top:1px solid var(--line);padding:6px 0}details.fm summary{cur
 .svgc .rs{fill-opacity:.12;stroke-width:1.8}.svgc .rs0{fill:var(--acc);stroke:var(--acc)}.svgc .rs1{fill:var(--warn);stroke:var(--warn)}.svgc .rs2{fill:var(--ok);stroke:var(--ok)}.svgc .rs3{fill:var(--bad);stroke:var(--bad)}.svgc .rs4{fill:var(--ink);stroke:var(--ink)}.svgc .rs5{fill:var(--mute);stroke:var(--mute)}
 h2.sect{margin:28px 0 10px;font-size:1.1rem;border-top:1px solid var(--line);padding-top:16px}
 td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2px 0}tr.sum th,tr.sum td{font-weight:700}.card h3{margin:14px 0 6px}
+.svgc .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.svgc .rlab{font-size:11px;fill:var(--bad);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.svgc .rlab.rcl{fill:var(--acc)}.svgc .vlab,.svgc .plab{font-size:11px;fill:var(--ink)}
+.ctl .grid{stroke:var(--line);stroke-width:.6;opacity:.7}.ctl .rlab{font-size:11px;fill:var(--bad)}.ctl .flag2{fill:var(--bad)}
+/* 圖表內的資料系列用藍色，和代表不良的紅色分得開；介面強調色（按鈕、頁籤）維持陶土色。圖說的「藍」指的就是這個顏色 */
+.svgc,.ctl,.hist,.legend,svg.bars{--acc:light-dark(#2f6690,#8ab8dc);--acct:light-dark(#dde9f2,#1e2e3a)}
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 .wide-first{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
 .bmap{width:100%;height:auto;display:block}
@@ -207,7 +211,7 @@ td.wrap{white-space:normal;min-width:16em}
 .verdict h2{margin:0 0 6px}.verdict p{margin:0}
 table.cmp tr.all{font-weight:600}.up{color:var(--ok)}.down{color:var(--bad)}
 svg.bars{width:100%;height:auto}svg.bars .axis{stroke:var(--line)}svg.bars .tick{fill:var(--mute);font-size:11px}
-svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
+svg.bars .vlab{fill:var(--ink);font-size:11px}svg.bars .ba,.sw.ba{fill:var(--mute);background:var(--mute);opacity:.55}svg.bars .bb,.sw.bb{fill:var(--acc);background:var(--acc)}
 .legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px}
 .report-doc{border:1px solid var(--line);border-radius:8px;padding:16px 20px;line-height:1.6;overflow-wrap:anywhere}
 .report-doc h1{font-size:20px;margin:0 0 10px}.report-doc h2{font-size:16px;margin:18px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}

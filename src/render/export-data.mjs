@@ -46,7 +46,7 @@ function compareMdFile(cmp, metric) {
         `### ${side} 套用規格\n\n${lines.map(line => "- " + String(line).replace(/[\r\n]/g, " ")).join("\n")}\n\n`).join("")
     : "";
   return { filename: "run-compare.md", data: `# 試產回合比較\n\n- 版本：${APP.ver} · 系統更新 ${APP.built} · 產生時間：${fmtNowUtc8()}\n- A（基準）：${ra.name}\n- B（比較）：${rb.name}\n\n${specSection}| 元件群組 | 面積比 | 轉移效率 % | 錫量 CV % | Ppk（${METRICS[metric].short}） | 不良 PPM（全部判定項目） | 判定 |\n|---|---|---|---|---|---|---|\n`
-  +R.map(x=>{const gLabel=x.g==="整體"&&x.comparable&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
+  +R.map(x=>{const gLabel=x.g==="整體"&&x.comparable&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.a.ppkGroup&&x.b.ppkGroup&&x.a.ppkGroup!==x.b.ppkGroup?`A ${x.a.ppkGroup}、B ${x.b.ppkGroup}`:x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
     const detail=(x.better&&x.better.length?"改善："+x.better.join("、"):"")+(x.better&&x.better.length&&x.worse&&x.worse.length?"；":"")+(x.worse&&x.worse.length?"惡化："+x.worse.join("、"):"");
     const verdictCell=detail?`${x.verdict}（${detail}）`:x.verdict;
     return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${x.tTE?`（p ${f(x.tTE.p,3)}）`:""} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}${x.pD != null ? `（p ${f(x.pD,3)}）` : ""} | ${verdictCell} |`}).join("\n")

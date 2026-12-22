@@ -155,11 +155,13 @@ function distView(A: Analysis): DistView {
 function panels(A: Analysis, chart: ChartKind, unit: string): { main: ChartPanel; second: ChartPanel | null; notes: { rejected?: boolean; reason?: string; subgroupWarning?: string } } {
   const flag = A.nel ? A.nel.flag : new Set<number>();
   const f = (i: number) => flag.has(i);
+  // 第二張圖（S、MR）沒有判異規則，但點落在管制界限外仍要標紅，否則讀者看不出該板異常
+  const out = (v: number, ucl: number, lcl: number) => (Number.isFinite(ucl) && v > ucl) || (Number.isFinite(lcl) && v < lcl);
   if (chart === "imr" && A.imr) {
     const c = A.imr;
     return {
       main: { title: `I 圖（焊墊 ${c.pad} 個別值）`, cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: c.ucl, lcl: c.lcl, flagged: f(i) })) },
-      second: { title: "MR 圖（移動全距）", cl: c.mrbar, unit, pts: c.mr.map((p) => ({ lab: p.lab, v: p.v, ucl: c.mrucl, lcl: NaN, flagged: false })) },
+      second: { title: "MR 圖（移動全距）", cl: c.mrbar, unit, pts: c.mr.map((p) => ({ lab: p.lab, v: p.v, ucl: c.mrucl, lcl: NaN, flagged: out(p.v, c.mrucl, NaN) })) },
       notes: c,
     };
   }
@@ -183,7 +185,7 @@ function panels(A: Analysis, chart: ChartKind, unit: string): { main: ChartPanel
   if (!c) return { main: { title: "X̄ 圖", cl: NaN, unit, pts: [] }, second: null, notes: {} };
   return {
     main: { title: "X̄ 圖（每板平均）", cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, flagged: f(i) })) },
-    second: { title: "S 圖（板內標準差）", cl: c.s.length && c.s[0] ? c.s[0].cl : NaN, unit, pts: c.s.map((p) => ({ lab: p.lab, v: p.v, cl: p.cl, ucl: p.ucl, lcl: p.lcl, flagged: false })) },
+    second: { title: "S 圖（板內標準差）", cl: c.s.length && c.s[0] ? c.s[0].cl : NaN, unit, pts: c.s.map((p) => ({ lab: p.lab, v: p.v, cl: p.cl, ucl: p.ucl, lcl: p.lcl, flagged: out(p.v, p.ucl, p.lcl) })) },
     notes: c,
   };
 }

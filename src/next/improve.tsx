@@ -60,7 +60,7 @@ export function DfmPanel(props: { run: Run }) {
           </span>
         </div>
         <p className="mute small">全板分析，不隨元件範圍變動。判定依據 IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值依 SPI 資料推算，開鋼板前請與鋼板廠確認。</p>
-        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} digits={1} label="各元件群組風險分數" testid="dfm-chart" />
+        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} digits={1} label="各元件群組風險分數" testid="dfm-chart" />
         <Legend>風險分數 = 面積比、寬厚比、轉移效率偏離、錫量變異、焊墊 Cpk、不良六項加總；虛線為 2（中）與 4（高）</Legend>
         <div className="scroll">
           <table aria-label="鋼板開孔修改建議" data-testid="dfm-tbl">
