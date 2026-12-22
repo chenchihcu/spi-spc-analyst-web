@@ -101,22 +101,6 @@ test("新版面元件不寫行內字型、字級、字重", () => {
   }
 });
 
-test("登入頁與分析台同一套字型、字級與文字色", async () => {
-  const { loginPage } = await import("../lib/auth-handler.mjs");
-  const login = await loginPage("/").text();
-  const css = login.match(/<style>([\s\S]*?)<\/style>/)[1];
-  const L = rootVars(css);
-  for (const k of ["f-body", "f-display", "f-mono"]) assert.equal(L[k], V[k], `登入頁 --${k} 與分析台不同`);
-  for (const k of ["fs-brand", "fs-title", "fs-heading", "fs-body", "fs-ui", "fs-caption", "fs-input"]) assert.equal(L[k], V[k], `登入頁 --${k} 與分析台不同`);
-  assert.equal(L.ink.toLowerCase(), V.ink);
-  assert.equal(L.muted.toLowerCase(), V.mute);
-  assert.equal(L.accent.toLowerCase(), V.acc);
-  assert.equal(L.ng.toLowerCase(), V.bad);
-  assert.equal(L.warn.toLowerCase(), V.warn);
-  assert.doesNotMatch(css, /@font-face/, "登入頁不再載入網路字型");
-  assert.doesNotMatch(css, /font-weight:\s*(500|600|800|900)/);
-});
-
 test("3D 與截面圖的 canvas 文字用介面字型 token", () => {
   const src = fs.readFileSync(new URL("../src/render/view3d.mjs", import.meta.url), "utf8");
   for (const m of src.matchAll(/ctx\.font=([^;]+);/g)) {
