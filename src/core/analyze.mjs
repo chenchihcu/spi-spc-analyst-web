@@ -7,6 +7,7 @@ import { buildSpatialPoints, spatialXY } from "./spatial.mjs";
 import { NELSON, Phi, andersonDarling, c4, computeXbarR, mean, nelson, pearson, quant, sd, shapiroWilk, skewKurt, threeWaySigma } from "./stats-base.mjs";
 import { calcCpkVal, classify, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, isNumLim, scopeFilter, scopeSpecGroup } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
+import { f } from "./num-fmt.mjs";
 /* ============ 分析 ============ */
 /* 分析快取（大檔效能）：同一份資料（rows 陣列）與相同設定直接沿用上次結果，數值與重新計算逐位元相同。
    資料層＝逐列不良分類（只受規格／鋼板設定影響）；量測層＝所選量測項目與群組的統計（最近 8 組）；
@@ -342,7 +343,6 @@ function crossValidate(A){
 /* AD 檢定結論：p 為 NaN（樣本不足或零變異）時不可寫成「偏離常態」 */
 const adVerdict=ad=>!ad||!isFinite(ad.p)?"樣本不足":ad.p>=.05?"未拒絕常態":"偏離常態";
 const fmtPpm=v=>!isFinite(v)?"—":v>=1000?Math.round(v).toLocaleString():v>=1?v.toFixed(0):v.toFixed(2);
-const f=(v,d=2)=>v==null||!isFinite(v)?"—":(+v).toFixed(d);
 const stabilityText=A=>A&&A.stable===null?`無法判定${A.xs&&A.xs.reason?`：${A.xs.reason}`:""}`:A&&A.stable?"穩定":"未穩定";
 const stabilityCaveat=A=>A&&A.stable===null?`製程穩定性${stabilityText(A)}，能力僅供參考 · `:A&&A.stable===false?"製程未穩定，僅供參考 · ":"";
 
