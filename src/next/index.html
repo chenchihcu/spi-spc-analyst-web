@@ -50,6 +50,9 @@ h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .cols>div{display:grid;gap:10px;align-content:start}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .drop b{width:100%}.drop.dim{opacity:.8}
+/* 可收合的區塊（details.drop）不用並排：標題在上、內容在下佔滿整列，表單欄位才能橫向並排，不會擠成一欄 */
+details.drop{display:block}details.drop>summary{cursor:pointer}details.drop[open]>summary{margin-bottom:10px}
+.form>.btn{align-self:end;justify-self:start}.form>.err,.form>.row{grid-column:1/-1}
 .btn{display:inline-block;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 14px;cursor:pointer;transition:background-color .12s,border-color .12s}.btn:hover:not(:disabled){border-color:var(--acc)}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:700;justify-self:start}
 .btn.primary:disabled{opacity:.45;cursor:not-allowed}
@@ -242,7 +245,7 @@ svg.bars .vlab{fill:var(--ink);font-size:11px}svg.bars .ba,.sw.ba{fill:var(--mut
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:14px;max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:600;padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:13px}
-@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
 </style>
 </head>
 <body>
