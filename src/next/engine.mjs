@@ -394,10 +394,17 @@ export function renameRun(run, name) {
   return n ? { ...run, name: n } : run;
 }
 
+// 回合的板、群組、元件數只由量測列決定：以 rows 參照記住，畫面每次重繪與每次切換範圍不再重掃全部列（健檢 M15）。
+// 回傳的陣列凍結，呼叫端不能改到共用的結果。
+const FACTS = new WeakMap();
 export function runFacts(run) {
+  let f = FACTS.get(run.rows);
+  if (f) return f;
   const boards = new Set(), groups = new Set(), comps = new Set();
   for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); }
-  return { boards: [...boards], groups: [...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true })), comps: comps.size, pads: run.rows.length };
+  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length });
+  FACTS.set(run.rows, f);
+  return f;
 }
 
 // 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
