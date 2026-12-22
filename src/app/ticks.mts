@@ -55,3 +55,25 @@ export function xLabels(xs: number[], labels: string[], left: number, right: num
   out.push(last);
   return out.map(({ i, x, t }) => ({ i, x, t }));
 }
+
+/**
+ * 散佈圖橫軸刻度（A5、T4）：首尾靠近繪圖區邊緣時改靠邊對齊；依實際對齊方式算外框，
+ * 與前一個刻度間距不足 6px 時略過，最後一個優先保留。
+ */
+export function scatterXTicks(ticks: { x: number; t: string }[], pl: number, pr: number) {
+  const n = ticks.length;
+  const box = (k: { x: number; t: string }, i: number) => {
+    const anchor: "start" | "end" | "middle" = i === 0 && k.x - pl < 20 ? "start" : i === n - 1 && pr - k.x < 20 ? "end" : "middle";
+    const tw = textWidth(k.t), x0 = anchor === "start" ? k.x : anchor === "end" ? k.x - tw : k.x - tw / 2;
+    return { ...k, anchor, x0, x1: x0 + tw };
+  };
+  const all = ticks.map(box), out: ReturnType<typeof box>[] = [];
+  for (let i = 0; i < n; i++) {
+    const b = all[i];
+    const clash = () => out.length > 0 && b.x0 < out[out.length - 1].x1 + 6;
+    if (i < n - 1) { if (!clash()) out.push(b); continue; }
+    while (clash()) out.pop();
+    out.push(b);
+  }
+  return out;
+}

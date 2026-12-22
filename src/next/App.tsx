@@ -2729,15 +2729,24 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
   const ymax = Math.max(1, ...bins.map((b) => b.count), ...d.curve.map((c) => c.y));
   const x = (v: number) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
   const y = (v: number) => T + (1 - v / ymax) * (H - T - B);
-  // 規格線名稱寫在上緣；目標名稱和 LSL／USL 名稱太近（間距 < 6px）時改寫在線右側的繪圖區內，不互相壓字（T4）
-  const tagW = (v: number, name: string) => textWidth(`${name} ${fmt(v, 1)}`);
-  const near = (a: number, an: string, b: number, bn: string) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(x(a) - x(b)) < (tagW(a, an) + tagW(b, bn)) / 2 + 6;
+  // 規格線名稱寫在上緣；目標名稱和 LSL／USL 名稱（依實際對齊方式算外框）間距 < 6px 時改寫在線右側的繪圖區內，不互相壓字（T4）
+  const tagAnchor = (v: number) => (x(v) < L + 40 ? "start" : x(v) > W - R - 40 ? "end" : "middle");
+  const tagBox = (v: number, name: string) => {
+    const tw = textWidth(`${name} ${fmt(v, 1)}`), an = tagAnchor(v), a = an === "start" ? x(v) : an === "end" ? x(v) - tw : x(v) - tw / 2;
+    return [a, a + tw] as const;
+  };
+  const shown = (v: number) => Number.isFinite(v) && v >= x0 && v <= x1;
+  const near = (a: number, an: string, b: number, bn: string) => {
+    if (!shown(a) || !shown(b)) return false;
+    const p = tagBox(a, an), q = tagBox(b, bn);
+    return p[0] < q[1] + 6 && q[0] < p[1] + 6;
+  };
   const tgtLow = near(tgt, "目標", lsl, "LSL") || near(tgt, "目標", usl, "USL");
   const vline = (v: number, cls: string, name: string, low = false) =>
-    Number.isFinite(v) && v >= x0 && v <= x1 ? (
+    shown(v) ? (
       <g className={cls}>
         <line x1={x(v)} x2={x(v)} y1={T} y2={H - B} />
-        <text x={low ? x(v) + 4 : x(v)} y={low ? T + 12 : T - 6} textAnchor={low ? "start" : x(v) < L + 40 ? "start" : x(v) > W - R - 40 ? "end" : "middle"}>
+        <text x={low ? x(v) + 4 : x(v)} y={low ? T + 12 : T - 6} textAnchor={low ? "start" : tagAnchor(v)}>
           {`${name} ${fmt(v, 1)}`}
         </text>
       </g>
