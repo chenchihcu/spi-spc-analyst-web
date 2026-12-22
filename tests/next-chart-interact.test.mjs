@@ -179,3 +179,24 @@ test("項目 4：點 1 總覽柏拉圖的一個失效模式，開到板面位置
   await until(() => !d.querySelector("[data-testid=bmap] .spot.dim"), "取消篩選");
   assert.equal(d.querySelector("[data-testid=bmap-mode]").value, "");
 });
+
+test("項目 5：點焊墊 Cpk 排行的長條開到該焊墊；點開孔建議的長條在表格標出該群組", async () => {
+  btn(d, "2 單項分析").click();
+  const bar = await until(() => d.querySelector("[data-testid=padcpk-chart] rect.hit"), "焊墊 Cpk 長條可點");
+  const pad = bar.getAttribute("data-lab");
+  assert.equal(bar.getAttribute("role"), "button", "鍵盤可操作");
+  bar.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  await until(() => d.querySelector(`[data-testid=bmap] .spot.on[data-key="${pad}"]`), "第 3 層位置圖選到該焊墊");
+  // 開孔建議
+  btn(d, "比較與報告").click();
+  (await until(() => [...d.querySelectorAll("[role=tab]")].find((t) => t.textContent.includes("開孔建議")), "開孔建議分頁")).click();
+  const bars = await until(() => { const b = d.querySelectorAll("[data-testid=dfm-chart] rect.hit"); return b.length > 1 && b; }, "開孔建議長條可點");
+  const b2 = bars[1], g = b2.getAttribute("data-lab");
+  b2.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+  const row = await until(() => d.querySelector("[data-testid=dfm-tbl] tr.pick"), "表格標出群組");
+  assert.equal(row.getAttribute("data-g"), g);
+  assert.ok(d.querySelector("[data-testid=dfm-chart] rect.on"), "長條也標出");
+  // 鍵盤 Enter 再按一次取消
+  d.querySelector("[data-testid=dfm-chart] rect.on").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await until(() => !d.querySelector("[data-testid=dfm-tbl] tr.pick"), "再按一次取消");
+});

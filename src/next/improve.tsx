@@ -1,5 +1,5 @@
 /* 展示層：「比較與報告」頁的「開孔建議」與「實驗驗證」。數字全部來自 engine（與現行版「改善與實驗」同一組函式），這裡只排版與畫圖。 */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { aoiFromText, aoiSample, computeAoi, computeDfm, computeDoe, computeGrr, grrFromText, grrSample } from "./engine.mjs";
 import type { AoiRow, AoiView, DfmView, DoeView, GrrData, GrrView, Run } from "./engine.mjs";
@@ -50,6 +50,14 @@ async function readText(e: ChangeEvent<HTMLInputElement>) {
 export function DfmPanel(props: { run: Run }) {
   const d = useMemo<DfmView>(() => computeDfm(props.run), [props.run]);
   const high = d.rows.filter((x) => x.lvl === "高").length;
+  // 點長條：表格標出該群組並捲到那一列（標準 I8）
+  const [pick, setPick] = useState<string | null>(null);
+  const tbl = useRef<HTMLTableElement | null>(null);
+  useEffect(() => {
+    if (!pick || !tbl.current) return;
+    const tr = Array.from(tbl.current.querySelectorAll("tr[data-g]")).find((r) => r.getAttribute("data-g") === pick);
+    if (tr && (tr as HTMLElement).scrollIntoView) (tr as HTMLElement).scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [pick]);
   return (
     <>
       <div className="card" data-testid="dfm">
@@ -60,10 +68,10 @@ export function DfmPanel(props: { run: Run }) {
           </span>
         </div>
         <p className="mute small">全板分析，不隨元件範圍變動。判定依據 IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值依 SPI 資料推算，開鋼板前請與鋼板廠確認。</p>
-        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} refKinds={["ref", "lim"]} yTitle="風險分數" digits={1} label="各元件群組風險分數" testid="dfm-chart" />
+        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : "z-ok"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} refKinds={["ref", "lim"]} yTitle="風險分數" digits={1} label="各元件群組風險分數" testid="dfm-chart" onBar={(g) => setPick((p) => (p === g ? null : g))} onBarHint="點一下在下表標出這個群組" picked={pick} />
         <Legend>風險分數 = 面積比、寬厚比、轉移效率偏離、錫量變異、焊墊 Cpk、不良六項加總；灰線為 2（中）、紅虛線為 4（高）</Legend>
         <div className="scroll">
-          <table aria-label="鋼板開孔修改建議" data-testid="dfm-tbl">
+          <table ref={tbl} aria-label="鋼板開孔修改建議" data-testid="dfm-tbl">
             <thead>
               <tr>
                 <th className="num">#</th>
@@ -82,7 +90,7 @@ export function DfmPanel(props: { run: Run }) {
             </thead>
             <tbody>
               {d.rows.map((x, i) => (
-                <tr key={x.g} data-lvl={x.lvl}>
+                <tr key={x.g} data-lvl={x.lvl} data-g={x.g} className={pick === x.g ? "pick" : undefined}>
                   <td className="num">{i + 1}</td>
                   <th scope="row">{x.g}</th>
                   <td className="num">

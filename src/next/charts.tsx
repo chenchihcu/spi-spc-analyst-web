@@ -149,7 +149,7 @@ function clampLo(lo: number, data: number[]) {
 const nodeR = (n: number) => (n <= 60 ? 3.5 : 2.5);
 
 /** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅 */
-export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; onBar?: (lab: string) => void }) {
+export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; onBar?: (lab: string) => void; onBarHint?: string; picked?: string | null }) {
   const [svgRef, W] = useFitWidth();
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
   const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
@@ -173,7 +173,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         const vt = fmt(props.values[i], props.digits ?? 2);
         return (
           <g key={i}>
-            <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={props.tones ? props.tones[i] : red[i] ? "bad" : "bar"} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
+            <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={(props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
             {props.valueLabels && Number.isFinite(props.values[i]) && textWidth(vt) <= slot - 2 && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );
