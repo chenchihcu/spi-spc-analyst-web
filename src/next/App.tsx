@@ -475,6 +475,10 @@ export function App() {
                     setBoard(b);
                     go("l3");
                   }}
+                  onPad={(k) => {
+                    setSpot(k);
+                    go("l3");
+                  }}
                 />
               )}
               {layer === "l3" && detail && (
@@ -1819,6 +1823,7 @@ function ItemPage(props: {
   setPad: (p: string | null) => void;
   onGroup: (g: string) => void;
   onBoard: (b: string) => void;
+  onPad: (k: string) => void;
 }) {
   const { item } = props;
   const flagged = item.main.pts.filter((p) => p.flagged).length;
@@ -1932,7 +1937,7 @@ function ItemPage(props: {
 
       {props.issx && <OverlapCard o={props.issx.overlap} onBoard={props.onBoard} />}
 
-      {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} />}
+      {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} onPad={props.onPad} />}
 
       {props.ext && (
         <div className="vstack">
@@ -1960,7 +1965,7 @@ const specNum = (sp: { lsl?: unknown; usl?: unknown } | null | undefined, k: "ls
 const pv = (p: number) => (p < 0.001 ? "< 0.001" : `＝${fmt(p, 3)}`);
 
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk（與現行版「製程能力」頁同一組函式） */
-function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void }) {
+function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
@@ -2013,7 +2018,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           <p className="small" data-testid="padcpk-summary">
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
-          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Cpk" label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" />
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Cpk" label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
         </div>
         <div className="card" data-testid="sided">
           <div className="card-head">
