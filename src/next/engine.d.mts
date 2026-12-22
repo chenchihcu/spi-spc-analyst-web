@@ -1,3 +1,4 @@
+import type { PlaceCheck } from "../app/place-match.mts";
 /* src/next/engine.mjs 的型別說明 */
 import type { AnalysisResult } from "../app/analysis-result.mts";
 import type { Overview } from "../app/overview.mts";
@@ -17,6 +18,8 @@ export interface Run {
   heightUnit?: string;
   /** 高度由高度 % 換算 µm 時所用的鋼板厚度（改厚度時重算） */
   hPctThk?: number;
+  /** 套用座標檔時的位號對應結果（沒有套用座標檔則無） */
+  placeCheck?: PlaceCheck | null;
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
@@ -243,6 +246,17 @@ export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: R
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;
 export function aiEffortApplies(provider: string, model: string): boolean;
 export const AI_EFFORT_OPTION_TEXT: Record<string, string>;
+/** 伺服器回報的各服務商狀態（aiServerInfo 之後才有值；與現行版同一份物件） */
+export const AI_SERVER_META: Record<string, { hasServerKey: boolean; usage: unknown; limits: unknown; availableModels: { sig: string; models: string[] } | null }>;
+/** 「檢查可用模型」按鈕文字（與 lib/ai-providers.mjs 相同） */
+export const AI_CHECK_MODELS_BTN: string;
+/** 模型可用清單的鍵：服務商＋金鑰＋端點 */
+export function aiModelSig(provider: string, pCfg: Record<string, unknown> | undefined): string;
+/** 計價基準說明 */
+export function aiPricingLabel(provider: string, model: string): string;
+export function fmtAiListTime(ms: number): string;
+export function loadAiLiveModels(provider: string): { at: number; models: string[] } | null;
+export function loadAiVerified(provider: string): { at: number; models: string[] } | null;
 
 export interface AdminUser { user: string; isAdmin: boolean }
 export function adminUsersList(): Promise<AdminUser[]>;

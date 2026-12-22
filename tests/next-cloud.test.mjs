@@ -99,19 +99,20 @@ test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字�
     assert.match(readout.textContent, /8 片板、64 筆焊墊量測/);
     assert.match(readout.textContent, /座標檔：PW V1 TOP/);
     assert.match(readout.textContent, /規格：料號 PW 預設規格 v1/);
+    // 雲端紀錄連結的座標檔也自動比對位號：橫排的 C1、C2、U1 都在座標檔 → 綠燈
+    assert.equal(d.querySelector("[data-testid=runs] [data-testid=place-lamp]")?.textContent, "綠燈：座標檔已對應（3 個位號）");
     for (const [label, v] of [["產品料號", "PW"], ["版次", "V1"], ["面別", "TOP"], ["自訂工單號碼", "WO-9"], ["批號", "L-7"], ["量測日期", "2026-12-01"], ["鋼板厚度 µm", "120"]]) {
       const inp = fieldOf(d, label);
       assert.equal(inp.value, v, label + " 帶入");
       assert.ok(inp.readOnly, label + " 鎖住");
     }
-    assert.equal(fieldOf(d, "數量（片）").readOnly, false, "數量由使用者填");
-    assert.ok(btn(d, "③ 開始分析").disabled, "量測時間與數量還沒填");
-    setVal(w, fieldOf(d, "量測時間"), "08:30");
-    setVal(w, fieldOf(d, "數量（片）"), "8");
+    assert.ok(fieldOf(d, "數量（片，依量測資料）").readOnly, "數量不能手動填");
+    assert.equal(fieldOf(d, "數量（片，依量測資料）").value, "8", "數量＝紀錄的板數");
+    assert.equal(fieldOf(d, "量測時間").value, "", "量測時間選填，沒填也能開始");
     await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
     btn(d, "③ 開始分析").click();
     const head = await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
-    assert.match(d.querySelector(".trace").textContent, /PW.*V1.*TOP.*工單 WO-9.*2026-12-01 08:30.*8 片/);
+    assert.match(d.querySelector(".trace").textContent, /PW.*V1.*TOP.*工單 WO-9.*量測 2026-12-01.*8 片/);
 
     // 現行版開啟同一筆紀錄（自動套用）→ 量測列、規格與主數字要一樣
     classic = new JSDOM(fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, ""), {
@@ -190,8 +191,8 @@ test("雲端紀錄：指紋不符停止開啟；高度欄沒標單位時讓使�
     assert.match(readout.textContent, /高度單位：依您選的 µm/);
     assert.equal(fieldOf(d, "版次").readOnly, false, "紀錄沒有版次時由使用者填");
     // 沒有料號規格時與現行版相同：不分析（不拿示範規格代替）
-    for (const [label, v] of [["版次", "A"], ["自訂工單號碼", "W-1"], ["量測日期", "2026-12-02"], ["量測時間", "09:00"], ["數量（片）", "25"]]) setVal(w, fieldOf(d, label), v);
-    await until(() => /必填 8／8 已填/.test(d.body.textContent), "必填填完");
+    for (const [label, v] of [["版次", "A"], ["自訂工單號碼", "W-1"], ["量測日期", "2026-12-02"], ["量測時間", "09:00"]]) setVal(w, fieldOf(d, label), v);
+    await until(() => /必填 5／5 已填/.test(d.body.textContent), "必填填完");
     assert.ok(btn(d, "③ 開始分析").disabled, "沒有規格不能開始分析");
     assert.match(d.querySelector("[data-testid=no-spec]").textContent, /還沒有預設規格/);
   } finally {
@@ -221,8 +222,6 @@ test("雲端紀錄回合的匯出與分享：匯出前確認紀錄狀態（非�
     await until(() => panel.querySelectorAll(".recs li").length === 1, "清單 1 筆");
     panel.querySelector("[data-testid=cloud-open]").click();
     await until(() => d.querySelector(".readout"), "開啟後的讀取結果");
-    setVal(w, fieldOf(d, "量測時間"), "08:30");
-    setVal(w, fieldOf(d, "數量（片）"), "8");
     await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
     btn(d, "③ 開始分析").click();
     await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
@@ -313,8 +312,6 @@ test("雲端載入兩回合：回合比較與 Markdown 均顯示實際 A/B 規�
     };
     await open("PAIR-A");
     await open("PAIR-B");
-    setVal(w, fieldOf(d, "量測時間"), "08:30");
-    setVal(w, fieldOf(d, "數量（片）"), "8");
     await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
     btn(d, "③ 開始分析").click();
     await until(() => q("headline"), "分析畫面");

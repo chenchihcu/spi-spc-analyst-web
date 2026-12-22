@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import * as core from "../src/core/core.mjs";
 import { buildOverview } from "../src/app/overview.mts";
-import { checkTrace, EMPTY_TRACE } from "../src/app/trace.mts";
+import { checkTrace, EMPTY_TRACE, TRACE_FIELDS, traceLine, withQty } from "../src/app/trace.mts";
 import { buildItem, CHART_KINDS } from "../src/app/item.mts";
 import { buildDetail, RAW_LIMIT } from "../src/app/detail.mts";
 import { buildRelations } from "../src/app/relations.mts";
@@ -18,17 +18,22 @@ async function until(fn, what, ms = 8000) {
   for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("等不到：" + what); await sleep(20); }
 }
 
-test("trace：必填沒填完不能開始，數量與板數不一致會提醒", () => {
+test("trace：必填沒填完不能開始；量測日期、時間選填；數量取量測資料的板數，不由人工填寫", () => {
   const c0 = checkTrace(EMPTY_TRACE, 25);
   assert.equal(c0.ready, false);
-  assert.equal(c0.required, 8);
-  assert.ok(c0.missing.includes("量測時間") && c0.missing.includes("數量（片）"));
-  const t = { part: "P", rev: "A", side: "TOP", stencil: "120", workOrder: "W1", lot: "", date: "2026-12-18", time: "09:00", qty: "24" };
+  assert.equal(c0.required, 5, "必填只剩料號、版次、面別、鋼板厚度、工單");
+  assert.ok(!c0.missing.includes("量測日期") && !c0.missing.includes("量測時間"), "日期與時間選填");
+  assert.ok(!c0.missing.some((m) => m.startsWith("數量")), "數量不是人工必填");
+  const t = { part: "P", rev: "A", side: "TOP", stencil: "120", workOrder: "W1", lot: "", date: "", time: "", qty: "" };
   const c1 = checkTrace(t, 25);
-  assert.equal(c1.ready, true, "批號是選填");
-  assert.match(c1.qtyNote, /請確認/);
-  assert.equal(checkTrace({ ...t, qty: "25" }, 25).qtyNote, "數量 25 片，檔案讀到 25 片板");
+  assert.equal(c1.ready, true, "批號、日期、時間都選填");
+  assert.equal(c1.qtyNote, "數量 25 片，依量測資料的板數自動算出");
   assert.equal(checkTrace(t, 0).ready, false, "沒有資料不能開始");
+  assert.equal(checkTrace(t, 0).qtyNote, null);
+  assert.equal(withQty({ ...t, qty: "99" }, 25).qty, "25", "人工或舊紀錄的數量一律被板數取代");
+  assert.equal(withQty(t, 0).qty, "", "沒有資料時留空");
+  assert.ok(TRACE_FIELDS.find((f) => f.key === "qty").auto, "數量欄標為自動");
+  assert.deepEqual(traceLine({ ...t, qty: "25" }), ["P", "A", "TOP", "工單 W1", "25 片"], "沒填日期時不列量測時間");
 });
 
 const sampleState = () => ({ ...core.S, rows: core.sampleData(), metrics: ["volume", "height", "area", "offx", "offy"], metric: "volume", chart: "xbars", pad: null, group: "ALL", comp: null, board: null, specs: JSON.parse(JSON.stringify(core.DEF_SPECS)), specsG: null, stencil: 120, heightUnit: "um", step: { on: false, zones: [] }, aperture: { groups: {} }, wipe: 5 });
@@ -169,11 +174,14 @@ test("預覽頁：載入 → 填製程資料 → 1 總覽 → 2 單項分析 →
     await until(() => document.querySelector(".readout"), "讀取結果");
     assert.match(document.querySelector(".readout").textContent, /25 片板/);
     assert.ok(btn("③ 開始分析").disabled, "必填沒填完");
-    assert.match(document.body.textContent, /必填 1／8 已填/);
+    assert.match(document.body.textContent, /必填 1／5 已填/, "範例預先帶入鋼板厚度");
+    const qtyIn = [...document.querySelectorAll(".field")].find((l) => l.querySelector("span").textContent.startsWith("數量")).querySelector("input");
+    assert.ok(qtyIn.readOnly, "數量欄不能手動填");
+    assert.equal(qtyIn.value, "25", "數量＝範例的板數");
 
     btn("填入範例值").click();
     await until(() => !btn("③ 開始分析").disabled, "開始分析可以按");
-    assert.match(document.body.textContent, /數量 25 片，檔案讀到 25 片板/);
+    assert.match(document.body.textContent, /數量 25 片，依量測資料的板數自動算出/);
     btn("③ 開始分析").click();
 
     const head = await until(() => document.querySelector("[data-testid=headline]"), "第 1 層");

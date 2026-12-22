@@ -2,8 +2,9 @@
    畫面只讀資料接口（engine）算好的結果，不自己算統計。比較與報告在之後的 PR 搬進來。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
-import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine } from "../app/trace.mts";
+import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
+import { placeLight } from "../app/place-match.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { MetricSummary, Overview } from "../app/overview.mts";
 import { CHART_KINDS, isChartKind } from "../app/item.mts";
@@ -82,8 +83,10 @@ export function App() {
 
   const run = runs.find((r) => r.id === runId) ?? null;
   const cur = (run && meta[run.id]) || NO_META;
-  const { trace, locked, notes } = cur;
+  const { locked, notes } = cur;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
+  // 數量不由人工填寫：一律取目前回合量測資料的板數
+  const trace = withQty(cur.trace, facts ? facts.boards.length : 0);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
   const view = useMemo<View | null>(() => (run && started ? computeView(run, scope) : null), [run, started, scope]);
   const item = useMemo<ItemView | null>(
@@ -575,6 +578,19 @@ function LegacyPanel(props: { onOpen: (name: string, bytes: Uint8Array, stencil:
 }
 
 /** 回合清單一列：名稱（點選切換）、板數與筆數、鋼板厚度、改名、移除；改名規則與現行版「回合管理」相同（safeId） */
+/** 座標檔 × 量測紀錄自動比對的燈號：對得上綠燈、對不上紅燈，加一行簡短說明；沒套用座標檔則不顯示 */
+function PlaceLamp(props: { run: Run }) {
+  const l = placeLight(props.run.placeCheck);
+  if (!l) return null;
+  return (
+    <span className={"lamp " + (l.ok ? "ok" : "ng")} role="status" data-testid="place-lamp" title={l.detail || undefined}>
+      <i aria-hidden="true" />
+      <span className="sr">{l.ok ? "綠燈：" : "紅燈："}</span>
+      {l.text}
+    </span>
+  );
+}
+
 function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemove: () => void; onRename: (name: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const f = runFacts(props.run);
@@ -603,6 +619,7 @@ function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemo
         />
       )}
       {props.run.cfg.specSrc === "none" && <span className="pill ng">沒有規格</span>}
+      <PlaceLamp run={props.run} />
       <span className="mute small">
         {f.boards.length} 片板 · {f.pads.toLocaleString("zh-Hant")} 筆 · 鋼板 {String(props.run.cfg.stencil)} µm
       </span>
@@ -766,7 +783,7 @@ function LoadPage(props: {
           </h2>
           <div className="form">
             {TRACE_FIELDS.map((f) => (
-              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) ? " lock" : "")}>
+              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) || f.auto ? " lock" : "")}>
                 <span>
                   {f.label}
                   {f.required ? "＊" : ""}
@@ -774,9 +791,11 @@ function LoadPage(props: {
                 <input
                   type={f.type}
                   value={trace[f.key]}
-                  onChange={(e) => setTrace({ ...trace, [f.key]: e.target.value })}
+                  onChange={f.auto ? undefined : (e) => setTrace({ ...trace, [f.key]: e.target.value })}
                   aria-required={f.required}
-                  readOnly={props.locked.includes(f.key)}
+                  readOnly={f.auto || props.locked.includes(f.key)}
+                  placeholder={f.auto ? "載入量測資料後自動算出" : undefined}
+                  title={f.auto ? "依量測資料的板數自動算出，不能手動填寫" : undefined}
                 />
               </label>
             ))}

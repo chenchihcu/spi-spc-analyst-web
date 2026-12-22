@@ -74,6 +74,10 @@ test("本機量測檔選受控座標檔：群組與現行版匯入相同；換�
     await until(() => /使用中：LP V1 TOP/.test(panel.textContent), "使用中");
     const r2 = await until(() => { const r = d.querySelector(".readout"); return r && /座標檔：LP V1 TOP/.test(r.textContent) && r; }, "重新讀取");
     assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/, "取代原回合，不多一個");
+    // 系統自動比對座標檔與量測紀錄：全部位號對得上 → 綠燈
+    const lamp = await until(() => d.querySelector("[data-testid=runs] [data-testid=place-lamp]"), "對應燈號");
+    assert.equal(lamp.className, "lamp ok");
+    assert.equal(lamp.textContent, "綠燈：座標檔已對應（3 個位號）");
     const groups = classicGroups();
     assert.deepEqual(groups, ["C0402", "QFN16"], "現行版依座標檔的封裝分群");
     assert.match(r2.textContent, new RegExp(`${groups.length} 個元件群組`), "群組數與現行版相同");
@@ -82,6 +86,7 @@ test("本機量測檔選受控座標檔：群組與現行版匯入相同；換�
     btn(panel, "不用座標檔").click();
     await until(() => { const r = d.querySelector(".readout"); return r && !/座標檔：/.test(r.textContent); }, "取消座標檔");
     assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/);
+    assert.equal(d.querySelector("[data-testid=place-lamp]"), null, "沒用座標檔就不顯示燈號");
 
     // 登錄座標檔 → 記錄庫的座標檔分頁
     btn(panel, "登錄座標檔").click();
@@ -111,6 +116,34 @@ test("上傳至雲端：「受控座標檔」選單列出伺服器上的有效�
     const sel = [...modal.querySelectorAll(".field")].find((l) => l.querySelector("span").textContent === "受控座標檔＊").querySelector("select");
     await until(() => [...sel.options].some((o) => /LP V1 TOP/.test(o.textContent)), "選單列出座標檔");
     assert.doesNotMatch(modal.textContent, /請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔/, "有座標檔時不顯示登錄提示");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
+
+test("座標檔與量測紀錄對不上：有位號不在座標檔時亮紅燈，說明幾個對不上", async () => {
+  const h = await createCloudHarness();
+  await h.upload({ kind: "place", part: "LP", rev: "V1", side: "TOP", unit: "mm", name: "LP_TOP.csv" }, PLACE);
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    const panel = await until(() => d.querySelector("[data-testid=local-place]"), "受控座標檔區塊");
+    setVal(w, panel.querySelector("[aria-label=座標檔料號]"), "LP");
+    const use = await until(() => [...panel.querySelectorAll("li")].find((li) => /LP V1 TOP/.test(li.textContent)), "列出座標檔");
+    btn(use, "使用").click();
+    await until(() => /使用中：LP V1 TOP/.test(panel.textContent), "使用中");
+    // 量測檔多了座標檔沒有的 R9
+    await pick(d, w, "line.csv", longCsv() + "B1,R9,R9-1,99.0,119,100\n");
+    const lamp = await until(() => d.querySelector("[data-testid=runs] [data-testid=place-lamp]"), "對應燈號");
+    assert.equal(lamp.className, "lamp ng");
+    assert.equal(lamp.textContent, "紅燈：1／4 個位號對不上座標檔");
+    assert.match(lamp.getAttribute("title"), /找不到：R9/);
   } finally {
     dom.window.close();
     h.close();
