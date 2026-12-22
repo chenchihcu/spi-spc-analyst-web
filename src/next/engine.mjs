@@ -258,17 +258,32 @@ export function recordsDb() {
 }
 
 /** 記錄庫清單一頁（伺服器分頁與篩選）：{ records, next, total（只有第一頁）}；kind：spi／place／layout */
-export async function recordsPage({ kind, q = "", lifecycle = "", part = "", rev = "", side = "", cursor = "", limit = 50 } = {}) {
+export async function recordsPage({ kind, q = "", lifecycle = "", part = "", rev = "", side = "", placeId = "", sort = "", cursor = "", limit = 50 } = {}) {
   const db = recordsDb();
   await db.ready;
   if (db.mode !== "cloud") throw new Error("記錄庫需要登入雲端資料庫");
   const p = new URLSearchParams({ view: "page", kind, limit: String(limit) });
-  for (const [k, v] of Object.entries({ q: q.trim(), lifecycle, part, rev, side, cursor })) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries({ q: q.trim(), lifecycle, part, rev, side, place_id: placeId, sort, cursor })) if (v) p.set(k, v);
   const j = await db.jfetch("/api/records?" + p.toString());
   db.me = j.me || db.me;
   db.isAdmin = !!j.isAdmin;
-  const records = (Array.isArray(j.records) ? j.records : []).map((r) => ({ ...deepClean(recordView(r)), unmatchedCount: Number(r.unmatched_count) || 0 }));
+  const records = (Array.isArray(j.records) ? j.records : []).map((r) => ({
+    ...deepClean(recordView(r)),
+    unmatchedCount: Number(r.unmatched_count) || 0,
+    // 量測所用的座標檔（伺服器 LEFT JOIN；座標檔已刪除時 placeGone）；座標檔被幾筆量測使用
+    ...(r.kind === "spi" ? { placeLabel: r.place_part == null ? "" : deepClean([r.place_part, r.place_rev, r.place_side === "BOTH" ? "TOP＋BOT" : r.place_side].filter(Boolean).join(" ")), placeLifecycle: r.place_lifecycle == null ? "" : String(r.place_lifecycle), placeGone: Boolean(r.place_id) && r.place_part == null } : {}),
+    ...(r.kind === "place" ? { usedBy: Number(r.used_by) || 0 } : {}),
+  }));
   return { records, next: j.next ? String(j.next) : "", total: j.total == null ? null : Number(j.total) || 0 };
+}
+
+/** 已登錄的料號、版次、面別（量測與座標檔）：上傳與登錄表單的選單；未登入時回空陣列 */
+export async function partCatalog() {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") return [];
+  const j = await db.jfetch("/api/records?catalog=1");
+  return (Array.isArray(j.parts) ? j.parts : []).map((x) => ({ part: String(x.part || ""), rev: String(x.rev || ""), side: String(x.side || ""), n: Number(x.n) || 0 }));
 }
 
 /** 記錄庫各類筆數 */

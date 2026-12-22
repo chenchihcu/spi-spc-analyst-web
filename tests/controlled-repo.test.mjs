@@ -494,3 +494,30 @@ test('記錄庫 API：view=page、counts=1、place_refs，以及管理者初始�
   assert.equal(refs.refs[0].work_order, 'WO-API');
   assert.equal(boots, 1, '同一個 D1 binding 只做一次管理者初始化');
 });
+
+test('pageRecords：依座標檔篩選、量測日期與料號排序（offset 分頁）、座標檔對應與使用筆數、料號清單', async () => {
+  const db = database(), r2 = bucket(), repo = new Repo(db, r2);
+  await repo.bootstrapAdmin('admin@example.com', true, 1);
+  await repo.createRecord(place(1), new Uint8Array([1]));
+  await repo.createRecord({ ...place(2), rev: 'V6' }, new Uint8Array([2]));
+  await repo.createRecord({ ...spi(50, 'sha-s0', 'WO-S0', '2026-12-03') }, new Uint8Array([50]));
+  await repo.createRecord({ ...spi(51, 'sha-s1', 'WO-S1', '2026-12-09') }, new Uint8Array([51]));
+  await repo.createRecord({ ...spi(52, 'sha-s2', 'WO-S2', '') }, new Uint8Array([52]));
+  await repo.createRecord({ ...spi(53, 'sha-s3', 'WO-S3', '2026-12-01'), rev: 'V6', placeId: id(2) }, new Uint8Array([53]));
+  const m = await repo.pageRecords({ kind: 'spi', sort: 'measured', limit: 2 });
+  assert.deepEqual(m.records.map(r => r.id), [id(51), id(50)], '量測日期新到舊');
+  assert.equal(m.next, 'o:2');
+  assert.equal(m.total, 4);
+  const m2 = await repo.pageRecords({ kind: 'spi', sort: 'measured', limit: 2, offset: 2 });
+  assert.deepEqual(m2.records.map(r => r.id), [id(53), id(52)], '沒有量測日期排最後');
+  assert.equal(m2.next, null);
+  assert.deepEqual([m.records[0].place_part, m.records[0].place_rev, m.records[0].place_side, m.records[0].place_lifecycle], ['P', 'V5', 'TOP', 'active']);
+  assert.deepEqual((await repo.pageRecords({ kind: 'spi', placeId: id(2) })).records.map(r => r.id), [id(53)], '依座標檔篩選');
+  const pl = await repo.pageRecords({ kind: 'place', sort: 'part' });
+  assert.deepEqual(pl.records.map(r => [r.rev, r.used_by]), [['V5', 3], ['V6', 1]], '依料號版次排序並附使用筆數');
+  assert.deepEqual(await repo.partCatalog(), [{ part: 'P', rev: 'V5', side: 'TOP', n: 4 }, { part: 'P', rev: 'V6', side: 'TOP', n: 2 }]);
+  await repo.deleteRecord(id(2), 'admin@example.com');
+  const gone = (await repo.pageRecords({ kind: 'spi', placeId: id(2) })).records[0];
+  assert.equal(gone.place_id, id(2));
+  assert.equal(gone.place_part, null, '座標檔已刪除時對應欄位為 null');
+});
