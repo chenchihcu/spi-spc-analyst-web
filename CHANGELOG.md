@@ -27,6 +27,7 @@
 - 新增開發用套件 ESLint（`eslint`、`@eslint/js`、`typescript-eslint`、`eslint-plugin-react-hooks`、`globals`，版本固定），設定檔 `eslint.config.mjs`；`npm run lint` 檢查新版介面（`src/next`、`src/app`）、伺服器（`lib`、`cloudflare`）與 `tools`，舊版頁面等待退役不列入。GitHub 的 Test & Build 在安裝套件後先跑 lint。
 - 修正 ESLint 找到的真錯誤：開啟帶量測項目的分享連結時，`runsFromShare` 用了沒有匯入的 `METRICS`，會拋出錯誤、分享內容無法還原。新增 `tests/next-share-runs.test.mjs`（沒修時失敗）。
 - 清掉其餘 34 項：未使用的 import 與變數、用不到的初始值、不必要的跳脫字元、兩個超過浮點精度的常數寫成實際值（計算結果相同，統計基準比對完全相同）。
+- 舊版頁面的小模型判斷正則同步改寫（與伺服器版逐字相同，`tests/report-ai.test.mjs` 比對）。
 - 保留 8 項 React hooks 相依提醒（警告，不擋 CI），之後拆大檔時一併處理。
 
 ## v10.110.0 — 2026-12-22（健檢：只有 1 筆資料不再判成「製程變異為零」）
