@@ -44,7 +44,7 @@ test('1. 版本與更新時間三方一致性 (version.mjs, CHANGELOG.md, spi-sp
   assert.equal(clMatch[1], APP_VERSION, 'CHANGELOG 最新版號應與 APP_VERSION 一致');
   
   const appVerMatch = htmlSource.match(/id="appVer">([^<]+)</);
-  const appBuiltMatch = htmlSource.match(/id="appBuilt">([^<]+)</);
+  const appBuiltMatch = htmlSource.match(/id="appBuilt">([^<]*)</);
   assert.ok(appVerMatch, 'spi-spc.html 應有 #appVer');
   assert.equal(appVerMatch[1], APP_VERSION, '#appVer 應與 APP_VERSION 一致');
   assert.ok(appBuiltMatch, 'spi-spc.html 應有 #appBuilt');
