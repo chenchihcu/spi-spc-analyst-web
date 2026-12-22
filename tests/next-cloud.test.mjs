@@ -99,6 +99,8 @@ test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字�
     assert.match(readout.textContent, /8 片板、64 筆焊墊量測/);
     assert.match(readout.textContent, /座標檔：PW V1 TOP/);
     assert.match(readout.textContent, /規格：料號 PW 預設規格 v1/);
+    // 雲端紀錄連結的座標檔也自動比對位號：橫排的 C1、C2、U1 都在座標檔 → 綠燈
+    assert.equal(d.querySelector("[data-testid=runs] [data-testid=place-lamp]")?.textContent, "綠燈：座標檔已對應（3 個位號）");
     for (const [label, v] of [["產品料號", "PW"], ["版次", "V1"], ["面別", "TOP"], ["自訂工單號碼", "WO-9"], ["批號", "L-7"], ["量測日期", "2026-12-01"], ["鋼板厚度 µm", "120"]]) {
       const inp = fieldOf(d, label);
       assert.equal(inp.value, v, label + " 帶入");

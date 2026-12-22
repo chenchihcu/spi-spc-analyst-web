@@ -51,6 +51,8 @@ h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:0}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .drop b{width:100%}.drop.dim{opacity:.8}
 /* 可收合的區塊（details.drop）不用並排：標題在上、內容在下佔滿整列，表單欄位才能橫向並排，不會擠成一欄 */
+/* 座標檔對應燈號：圓點顏色之外另有文字，色弱也能讀 */
+.lamp{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}.lamp i{width:10px;height:10px;border-radius:50%;flex:none;background:var(--ok);box-shadow:0 0 0 2px var(--okt)}.lamp.ok{color:var(--ok)}.lamp.ng{color:var(--bad)}.lamp.ng i{background:var(--bad);box-shadow:0 0 0 2px var(--badt)}
 details.drop{display:block}details.drop>summary{cursor:pointer}details.drop[open]>summary{margin-bottom:10px}
 .form>.btn{align-self:end;justify-self:start}.form>.err,.form>.row{grid-column:1/-1}
 .btn{display:inline-block;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 14px;cursor:pointer;transition:background-color .12s,border-color .12s}.btn:hover:not(:disabled){border-color:var(--acc)}

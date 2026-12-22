@@ -1,3 +1,4 @@
+import type { PlaceCheck } from "../app/place-match.mts";
 /* src/next/engine.mjs 的型別說明 */
 import type { AnalysisResult } from "../app/analysis-result.mts";
 import type { Overview } from "../app/overview.mts";
@@ -17,6 +18,8 @@ export interface Run {
   heightUnit?: string;
   /** 高度由高度 % 換算 µm 時所用的鋼板厚度（改厚度時重算） */
   hPctThk?: number;
+  /** 套用座標檔時的位號對應結果（沒有套用座標檔則無） */
+  placeCheck?: PlaceCheck | null;
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }

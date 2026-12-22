@@ -19,6 +19,7 @@ import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, load
 import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
 import { pdfFileName } from "../render/print.mjs";
 import { buildOverview } from "../app/overview.mts";
+import { placeCheckOf } from "../app/place-match.mts";
 import { buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
@@ -97,7 +98,9 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit })
   if (!res.rows.length) throw new Error("檔案裡沒有讀到量測資料");
   const hu = conv && conv.hPct ? "um" : res.info.heightUnit;
   const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
-  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct) };
+  // 有套用座標檔時，記下位號對應結果（載入頁的燈號用）
+  const placeCheck = place ? placeCheckOf(res.info && res.info.place, opts.side) : null;
+  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct), placeCheck };
 }
 
 /**
@@ -122,6 +125,7 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   const run = makeRun(name, t.rows, t.metrics, { ...cfg, stencil }, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
+  if (t.placeCheck) run.placeCheck = t.placeCheck;
   return run;
 }
 
@@ -141,6 +145,7 @@ export async function runFromFile(name, bytes, opt = {}) {
   const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
+  if (t.placeCheck) run.placeCheck = t.placeCheck;
   return run;
 }
 
