@@ -170,6 +170,17 @@ async function readAllProvidersQuota(db, env, user, now = new Date()) {
   return out;
 }
 
+// 伺服器金鑰的成本由站方承擔：一般使用者自訂上限再高，實際執行仍夾在 DEFAULT_LIMITS 硬上限內；
+// 管理者（admin_roles）不受硬上限限制。自備金鑰走使用者自己的額度，保留自訂範圍。
+export const SERVER_KEY_LIMITS = { ...DEFAULT_LIMITS };
+
+async function isAdminUser(db, user) {
+  if (!db || typeof db.prepare !== 'function' || !user) return false;
+  try {
+    return Boolean(await db.prepare(`SELECT 1 AS ok FROM admin_roles WHERE user = ? LIMIT 1`).bind(user).first());
+  } catch { return false; }
+}
+
 async function saveUserLimits(db, user, limits, provider = 'openai') {
   const p = normProvider(provider);
   const cleanLim = sanitizeLimits(limits);
@@ -289,6 +300,17 @@ function validateEndpointUrl(rawUrl, fallbackUrl) {
     return { error: '自訂 API 端點不可指向本機或內部網路位址' };
   }
   return { url: parsed.toString() };
+}
+
+// 伺服器金鑰只准送往該服務商的預設網域：自訂端點必須搭配使用者自己的金鑰，
+// 否則任何登入者都能把伺服器金鑰送到自己架的網址（健檢 H1）。
+function resolveTargetEndpoint(req, keyInfo, provCfg) {
+  const ep = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  if (ep.error) return ep;
+  if (keyInfo.source === 'server' && new URL(ep.url).origin !== new URL(provCfg.chatUrl).origin) {
+    return { error: `使用伺服器的 ${provCfg.label} 金鑰時不能改用自訂 API 端點；要用自訂端點，請在「API 金鑰與使用量設定」填入您自己的 API Key` };
+  }
+  return ep;
 }
 
 function resolveModelAndEffort(req, env, provCfg) {
@@ -832,7 +854,7 @@ async function handleProbeModels(req, env, providerId) {
   const keyInfo = resolveApiKey(req, env, providerId);
   if (keyInfo.error) return json({ ok: false, provider: providerId, error: keyInfo.error }, 400);
   if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再驗證模型` }, 400);
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const models = parseFallbackModels(req.headers.get('x-ai-probe-models'), '').slice(0, PROBE_LIMITS.maxModels);
   if (!models.length) return json({ ok: false, provider: providerId, error: '沒有要驗證的模型' }, 400);
@@ -858,7 +880,7 @@ async function handleListModels(req, env, providerId) {
   if (!keyInfo.apiKey) {
     return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再檢查可用模型` }, 400);
   }
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const modelsUrl = modelsUrlFromChatUrl(epCheck.url);
   if (!modelsUrl) return json({ ok: true, provider: providerId, models: null, reason: 'custom_endpoint' });
@@ -975,7 +997,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   const reasoningEffort = effortSent ? modelEffort.reasoningEffort : 'none';
   const reqProfile = provCfg.request;
 
-  const epCheck = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
+  const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ error: epCheck.error }, 400);
   const targetUrl = epCheck.url;
 
@@ -986,15 +1008,27 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
   const { limits: dbLimits, usage, keys } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
   const hdrLimits = parseHeaderLimits(req);
-  const activeLimits = hdrLimits ? {
+  let activeLimits = hdrLimits ? {
     dailyReqLimit: Math.min(dbLimits.dailyReqLimit, hdrLimits.dailyReqLimit),
     monthlyTokenLimit: Math.min(dbLimits.monthlyTokenLimit, hdrLimits.monthlyTokenLimit),
     monthlyUsdLimit: Math.min(dbLimits.monthlyUsdLimit, hdrLimits.monthlyUsdLimit),
   } : dbLimits;
+  // 成本閘門：用伺服器金鑰且非管理者時，自助調高的上限不生效，一律夾回硬上限
+  const serverKeyCapped = keyInfo.source === 'server' && !(await isAdminUser(env?.DB, user));
+  if (serverKeyCapped) {
+    activeLimits = {
+      dailyReqLimit: Math.min(activeLimits.dailyReqLimit, SERVER_KEY_LIMITS.dailyReqLimit),
+      monthlyTokenLimit: Math.min(activeLimits.monthlyTokenLimit, SERVER_KEY_LIMITS.monthlyTokenLimit),
+      monthlyUsdLimit: Math.min(activeLimits.monthlyUsdLimit, SERVER_KEY_LIMITS.monthlyUsdLimit),
+    };
+  }
+  const raiseHint = serverKeyCapped
+    ? '伺服器金鑰上限由管理者控管，請改用自備金鑰或聯絡管理者。'
+    : '請切換其他服務商金鑰，或在設定介面調高每日上限。';
 
   if (usage.dailyRequests >= activeLimits.dailyReqLimit) {
     return json({
-      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。請切換其他服務商金鑰，或在設定介面調高每日上限。`,
+      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
       provider: providerId,
       usage,
@@ -1022,7 +1056,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
   if (!(await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit))) {
     return json({
-      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${activeLimits.dailyReqLimit} / ${activeLimits.dailyReqLimit} 次）。請切換其他服務商金鑰，或在設定介面調高每日上限。`,
+      error: `［${provCfg.label}］已達今日 AI 分析次數上限（${activeLimits.dailyReqLimit} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
       provider: providerId,
       usage: { ...usage, dailyRequests: Math.max(usage.dailyRequests, activeLimits.dailyReqLimit) },
