@@ -115,7 +115,7 @@ test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁�
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, what, ms = 10000) => { const t0 = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("等不到：" + what); await sleep(30); } };
   const tok = {};
-  for (const m of page.matchAll(/--(fs-[a-z-]+|fw-[a-z]+|f-[a-z]+):([^;}]+)/g)) tok[m[1]] = m[2].trim();
+  for (const m of page.matchAll(/--(fs-[a-z-]+|fw-[a-z]+|f-[a-z]+|chart-fs):([^;}]+)/g)) tok[m[1]] = m[2].trim();
   const res = (v) => { let s = v; for (let i = 0; i < 5 && /var\(--/.test(s); i++) s = s.replace(/var\(--([a-z0-9-]+)\)/g, (_, k) => tok[k] ?? "?" + k); return s; };
   // jsdom 不展開含 var() 的 font 簡寫、也不做繼承：往上找到有設定的祖先，找不到就是 body 的 14px／400／--f-body
   const ROOT = { fontSize: tok["fs-body"], fontWeight: tok["fw-normal"], fontFamily: tok["f-body"] };
