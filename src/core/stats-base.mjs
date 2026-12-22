@@ -2,6 +2,7 @@
 import { computePadCoverage, validateKbRulesPayload } from "../../lib/windows-parity.mjs";
 import { f } from "./analyze.mjs";
 import { METRICS, S } from "../domain/state.mjs";
+import { betaInc, lgamma } from "../../lib/special-fns.mjs";
 /* ============ 統計核心 ============ */
 function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
@@ -22,7 +23,6 @@ function rowsFingerprint(rows){let a=2166136261,b=3735928559,x=0;const ids=new M
 function minMax(a,fn){let lo=Infinity,hi=-Infinity;for(const x of a){const v=+fn(x);if(v!==v)return[NaN,NaN];if(v<lo)lo=v;if(v>hi)hi=v}return[lo,hi]}
 function sd(a){if(a.length<2)return 0;const m=mean(a);let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-m)**2;return Math.sqrt(s/(a.length-1))}
 function quant(sorted,p){const i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo)}
-function lgamma(z){const g=7,c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];if(z<0.5)return Math.log(Math.PI/Math.sin(Math.PI*z))-lgamma(1-z);z-=1;let x=c[0];for(let i=1;i<g+2;i++)x+=c[i]/(z+i);const t=z+g+0.5;return 0.5*Math.log(2*Math.PI)+(z+0.5)*Math.log(t)-t+Math.log(x)}
 function c4(n){return n<2?1:Math.sqrt(2/(n-1))*Math.exp(lgamma(n/2)-lgamma((n-1)/2))}
 const SQRT_PI=Math.sqrt(Math.PI);
 function erfc(x){if(x<0)return 2-erfc(-x);if(x===0)return 1;if(x<1.5){let term=x,sum=x,x2=x*x;for(let k=1;k<50;k++){term*=-x2/k;const add=term/(2*k+1);sum+=add;if(Math.abs(add)<1e-17*Math.abs(sum))break}return 1-(2/SQRT_PI)*sum}let f=x,C=f,D=0;for(let m=1;m<=60;m++){const a=m/2,b=x;D=b+a*D;if(D===0)D=1e-30;C=b+a/C;if(C===0)C=1e-30;D=1/D;const delta=C*D;f*=delta;if(Math.abs(delta-1)<1e-16)break}return(Math.exp(-x*x)/SQRT_PI)/f}
@@ -59,18 +59,6 @@ function shapiroWilk(vals){
   return{valid:true,reason:"",w,W:w,p:Math.min(Math.max(pw,0),1)};
 }
 
-function betaInc(x,a,b){
-  if(x<=0)return 0;if(x>=1)return 1;if(x>(a+1)/(a+b+2))return 1-betaInc(1-x,b,a);
-  const lbeta=lgamma(a)+lgamma(b)-lgamma(a+b),front=Math.exp(Math.log(x)*a+Math.log(1-x)*b-lbeta);
-  const TINY=1e-30;let f=1.0,c=1.0,d=0.0;
-  for(let m=1;m<=300;m++){
-    const m2=2*m;let num=-(a+m-1)*(a+b+m-1)*x/((a+m2-2)*(a+m2-1));
-    d=1+num*d;if(Math.abs(d)<TINY)d=TINY;d=1/d;c=1+num/c;if(Math.abs(c)<TINY)c=TINY;f*=c*d;
-    num=m*(b-m)*x/((a+m2-1)*(a+m2));d=1+num*d;if(Math.abs(d)<TINY)d=TINY;d=1/d;c=1+num/c;if(Math.abs(c)<TINY)c=TINY;f*=c*d;
-    if(Math.abs(c*d-1.0)<1e-15)break;
-  }
-  return(front/a)*(1/f);
-}
 function invBeta(q,a,b){let lo=0,hi=1,mid=0.5;for(let i=0;i<80;i++){mid=(lo+hi)/2;if(betaInc(mid,a,b)<q)lo=mid;else hi=mid}return mid}
 function invF(q,d1,d2){const x=invBeta(q,d1/2,d2/2);return(d2*x)/(d1*(1-x))}
 

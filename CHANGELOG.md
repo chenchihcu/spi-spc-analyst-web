@@ -2,6 +2,12 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.117.0 — 2026-12-22（健檢：不完全 Beta 與 lgamma 只留一份）
+
+- 不完全 Beta 函數原本有 3 份（`stats-base` 的 `betaInc`、`advanced` 的 `ibeta`、`spi-stats-ext` 的 `_extIbeta`，參數順序還不同），lgamma 有 3 份（其中 2 份在同一檔、內容相同）。現在統一放在不匯入任何模組的 `lib/special-fns.mjs`，三處改為共用；`ibeta(a,b,x)` 保留舊參數順序給既有呼叫端。
+- 統計基準：`tests/fixtures/baseline-p1-2.json` 已重新產生。差異只有「回合比較」的 30 個 p 值，最大相對差 1.03×10⁻¹⁴（浮點運算順序不同造成），畫面顯示的三位小數與所有判定不變。慢速判定模擬 8 項通過。
+- 測試：新增 `tests/special-fns.test.mjs`（已知值、t 分布 p 值，並檢查 src/core 與 lib 不再各自定義）。
+
 ## v10.116.0 — 2026-12-22（健檢：收斂重複的格式化、錯誤訊息、下載程式與魔術數字）
 
 - 數字、整數、p 值與錯誤訊息的格式集中到 `src/app/format.mts`（`fmt`、`fmtInt`、`fmtP`、`fmtPEq`、`fmtPv`、`errText`）。之前新版介面 6 個檔各有一份 `fmt`，App 一個檔就有三種 p 值寫法，`fmtPpm` 與 `fmtInt` 內容相同，例外轉訊息的寫法重複 20 處。畫面顯示的文字不變。

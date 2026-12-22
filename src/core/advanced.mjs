@@ -1,14 +1,13 @@
 /* core/advanced.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { strokeOf } from "./runs-compare.mjs";
 import { realXY } from "./spatial.mjs";
-import { lgamma, mean, minMax, pearson, quant, sd } from "./stats-base.mjs";
+import { mean, minMax, pearson, quant, sd } from "./stats-base.mjs";
+import { betaInc } from "../../lib/special-fns.mjs";
 import { calcCpkVal, compKeyOf, hasAnySpec, scopeFilter, stepHLim, stepHpct } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
 /* ============ 進階統計 ============ */
-function betacf(a,b,x){const T=1e-300;let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<T)d=T;d=1/d;let h=d;
-  for(let m=1;m<=200;m++){const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<T)d=T;c=1+aa/c;if(Math.abs(c)<T)c=T;d=1/d;h*=d*c;
-    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<T)d=T;c=1+aa/c;if(Math.abs(c)<T)c=T;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<3e-14)break}return h}
-function ibeta(a,b,x){if(x<=0)return 0;if(x>=1)return 1;const bt=Math.exp(lgamma(a+b)-lgamma(a)-lgamma(b)+a*Math.log(x)+b*Math.log(1-x));return x<(a+1)/(a+b+2)?bt*betacf(a,b,x)/a:1-bt*betacf(b,a,1-x)/b}
+/** 正規化不完全 Beta I_x(a,b)（參數順序沿用舊呼叫端 ibeta(a,b,x)；實作共用 lib/special-fns.mjs） */
+function ibeta(a,b,x){return betaInc(x,a,b)}
 const tP=(t,df)=>!isFinite(t)||df<=0?NaN:ibeta(df/2,.5,df/(df+t*t));   // 雙尾 p
 function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),va=sd(a)**2/a.length,vb=sd(b)**2/b.length,t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df)}}
 function specFor(r,m,st){if(m==="height"&&st.heightUnit==="unknown")return null;if(m==="height"&&st.step&&st.step.on){const t=padThk(r,st),h=stepHpct(st,r.group);return{lsl:stepHLim(t,h.lo),usl:stepHLim(t,h.hi),tgt:t}}return specOfGroup(st,r.group,m)}
@@ -95,4 +94,4 @@ function advAnalyze(st,A){const m=A.m,G=st.rows.filter(scopeFilter(st));
   const corr=ms.map(a=>ms.map(b=>a===b?1:pearson(cr.map(r=>r[a]),cr.map(r=>r[b]))));
   return{padCpk,arPads,arGroups,align,stroke,odd,even,strokeLabel:SK.label,strokeFromField:SK.fromField,strokeWhy:SK.insufficient?SK.why:null,wipe:{N,rows:wipe,r:wr,p:wp,slope:ws,ph,first},corr:{ms,m:corr,n:cr.length}};
 }
-export { advAnalyze, alignFit, apVolNL, aperture, areaRatio, aspectRatio, betacf, fileAperture, geomAssumed, ibeta, maxThkForAR, msaCheck, solve3, specFor, tP, welch, wipeScan };
+export { advAnalyze, alignFit, apVolNL, aperture, areaRatio, aspectRatio, fileAperture, geomAssumed, ibeta, maxThkForAR, msaCheck, solve3, specFor, tP, welch, wipeScan };
