@@ -289,7 +289,7 @@ export function SettingsModal(props: {
             {!effOn && <p className="mute small">此模型不接受推理強度設定，依模型預設。</p>}
 
             <h4 className="set-h4">各服務商 API 金鑰</h4>
-            <div className="form">
+            <div className="form keys">
               {provIds.map((p) => {
                 const m = AI_PROVIDERS_META[p];
                 const st = keyStatus(keys[p], srvKeys[p]);
@@ -375,7 +375,7 @@ export function SettingsModal(props: {
               {msg}
             </p>
           )}
-          <div className="charts">
+          <div className="charts modal-foot">
             <button type="submit" className="btn primary">儲存設定</button>
             <button type="button" className="btn" onClick={check} disabled={checking} data-testid="ai-check">
               {checking ? "檢查中…" : AI_CHECK_MODELS_BTN}
