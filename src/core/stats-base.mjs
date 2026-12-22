@@ -209,21 +209,20 @@ let SPI_PROCESS_KB_RULES=[
 let SPI_KB_RULES_VERSION="2026.10.29（內建）";
 let SPI_KB_RULES_LOAD_ERROR=null;
 const SPI_KB_EXPECTED_FP="324914ac9c57c9cb";
-async function loadSpiKbRules(){
+/** 套用已取得的製程知識庫規則（驗證格式與指紋後才替換）；成功回 true。
+ *  統計核心不做網路讀取（健檢 M12）：下載由基礎設施層 src/infra/kb-rules.mjs 負責。 */
+function applySpiKbRules(payload){
   try{
-    /* 離線版把規則 JSON 內嵌在 window.SPI_KB_RULES，不另外下載 */
-    let payload=typeof window!=="undefined"&&window.SPI_KB_RULES?JSON.parse(JSON.stringify(window.SPI_KB_RULES)):null;
-    if(!payload){const r=await fetch("vendor/spi-process-kb-rules.json",{cache:"no-cache"});
-      if(!r.ok)throw new Error(`HTTP ${r.status}`);
-      payload=await r.json()}
     const v=validateKbRulesPayload(payload,SPI_KB_EXPECTED_FP);
     if(!v.ok)throw new Error(v.error);
     SPI_PROCESS_KB_RULES=v.rules;
     SPI_KB_RULES_VERSION=v.version;
     SPI_KB_RULES_LOAD_ERROR=null;
-  }catch(e){SPI_KB_RULES_LOAD_ERROR=e.message||String(e)}
-  if(typeof S!=="undefined"&&S.tab==="cross"&&typeof renderTab==="function")renderTab();
+    return true;
+  }catch(e){SPI_KB_RULES_LOAD_ERROR=e.message||String(e);return false}
 }
+/** 下載失敗時記下原因（沿用內建規則） */
+function setSpiKbRulesLoadError(msg){SPI_KB_RULES_LOAD_ERROR=String(msg||"未知錯誤")}
 
 
 function updatePadCoverageState(){
@@ -289,4 +288,4 @@ function nelson(z,allow){
   return{rules:hits.map(h=>({...h,idx:[...h.idx].sort((a,b)=>a-b)})),flag};
 }
 
-export { AIAG_CONSTANTS, FP_F64, FP_U32, NELSON, Phi, SPI_KB_EXPECTED_FP, SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES, SQRT_PI, XBAR_FA, XBAR_FA_AI, adSample, adSampleHash, andersonDarling, betaInc, c4, computeXbarR, erf, erfc, gauss, hotellingT2, invBeta, invF, invPhi, lgamma, loadSpiKbRules, matInvAndCond, mean, minMax, nelson, padReps, pearson, poly, quant, rng, rowsFingerprint, sd, shapiroWilk, skewKurt, threeWaySigma, updatePadCoverageState, xbarSigTxt };
+export { AIAG_CONSTANTS, FP_F64, FP_U32, NELSON, Phi, SPI_KB_EXPECTED_FP, SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES, SQRT_PI, XBAR_FA, XBAR_FA_AI, adSample, adSampleHash, andersonDarling, betaInc, c4, computeXbarR, erf, erfc, gauss, hotellingT2, invBeta, invF, invPhi, lgamma, applySpiKbRules, setSpiKbRulesLoadError, matInvAndCond, mean, minMax, nelson, padReps, pearson, poly, quant, rng, rowsFingerprint, sd, shapiroWilk, skewKurt, threeWaySigma, updatePadCoverageState, xbarSigTxt };

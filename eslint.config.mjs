@@ -10,7 +10,7 @@ const unused = ["error", { args: "after-used", argsIgnorePattern: "^_", varsIgno
 export default tseslint.config(
   { ignores: ["dist/**", ".build/**", ".ui-gate/**", "node_modules/**", "vendor/**", "spi-spc.html", "src/ui/**", "src/core/**", "src/vendor/**", "**/*.min.js"] },
   {
-    files: ["src/next/**/*.{ts,tsx,mts,mjs}", "src/app/**/*.{ts,tsx,mts,mjs}", "lib/**/*.mjs", "cloudflare/**/*.mjs", "tools/**/*.mjs"],
+    files: ["src/next/**/*.{ts,tsx,mts,mjs}", "src/app/**/*.{ts,tsx,mts,mjs}", "src/infra/**/*.mjs", "lib/**/*.mjs", "cloudflare/**/*.mjs", "tools/**/*.mjs"],
     extends: [js.configs.recommended],
     languageOptions: { ecmaVersion: 2023, sourceType: "module", globals: { ...globals.browser, ...globals.node, ...globals.worker } },
     rules: {
