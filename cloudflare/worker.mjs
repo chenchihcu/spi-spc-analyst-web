@@ -278,7 +278,7 @@ async function handleRecordsApi(req, repo, user, env) {
       return json({ error: '資料格式不正確（需為 gzip 壓縮）' }, 400);
     }
 
-    let bytes = rawBytes || bodyBuf.length, sha256 = clientSha, specNote = null;
+    let bytes, sha256, specNote = null;   // 每種紀錄都由伺服器以解壓後的內容重算長度與指紋
     let verified = null, related = [], proof = null, layoutProof = null, layoutMeta = null;
     // 料號規格：伺服器解壓並驗證本體（格式、數值、標準化、料號一致），指紋由伺服器計算
     if (chk.meta.kind === 'spec') {

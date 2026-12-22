@@ -869,7 +869,7 @@ export function aiPreview(run, scope, metric, anon) {
 export function runsFromShare(d) {
   return (d.runs || []).slice(0, 6).map((r0) => {
     const rows = Array.isArray(r0.rows) ? r0.rows : [];
-    const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => METRICS[m] && m !== "hpct");
+    const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => BASE_METRICS.includes(m));
     const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
     return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, Boolean(cfg.specSrc === "sample"));
   });

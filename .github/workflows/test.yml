@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint (ESLint：未使用的變數與 import、hooks 規則、常見錯誤)
+        run: npm run lint
+
       - name: Probe UI gate (watch paths vs merge-base)
         id: ui_gate
         shell: bash
