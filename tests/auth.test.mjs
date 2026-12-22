@@ -78,6 +78,11 @@ test("流程：未登入導向登入頁、API 回 401；登入後可進入；錯
   assert.equal(await r.text(), "PAGE");
 
   r = await handle(new Request("https://s.example/__logout"), E, ok);
+  assert.equal(r.status, 200, "GET /__logout 只顯示確認頁");
+  assert.equal(r.headers.get("set-cookie"), null);
+  assert.match(await r.text(), /<form method="post" action="\/__logout">/);
+  r = await handle(new Request("https://s.example/__logout", { method: "POST", headers: { cookie: sess, origin: "https://s.example" } }), E, ok);
+  assert.equal(r.status, 303);
   assert.match(r.headers.get("set-cookie"), /Max-Age=0/);
 });
 
