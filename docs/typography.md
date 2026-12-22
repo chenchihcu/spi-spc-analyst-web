@@ -1,7 +1,7 @@
 # 文字規則（字型、字級、字重、文字色）
 
 - 版本：v1（2026-12-22）
-- 適用：新版面所有頁面、子頁、彈出視窗（`src/next/index.html` 的樣式）、3D 與截面圖的 canvas 文字（`src/render/view3d.mjs`）。登入頁（`lib/auth-handler.mjs`）的字級 token 已同名同值，字型與文字色另案統一（需要更新登入頁的畫面基準圖）。圖內文字另依 `docs/chart-standard.md` 第 2 節，本檔只訂它的字級、字重與字型。
+- 適用：新版面所有頁面、子頁、彈出視窗（`src/next/index.html` 的樣式）、3D 與截面圖的 canvas 文字（`src/render/view3d.mjs`）。登入頁（`lib/auth-handler.mjs`）的字級 token 已同名同值；字型與文字色維持原樣（2026-12-22 決定先不改）。圖內文字另依 `docs/chart-standard.md` 第 2 節：字級用它的 `--chart-fs`（12px，與本檔 `--fs-caption` 同值）。
 - 依據：Institution 06（CJK 雙字重、禁 <12px、內文 14px、微文案 12px、行動輸入框 ≥16px、token 集中）；舊版主畫面的字級 token（`--fs-*`，`tests/type-scale.test.mjs`）沿用同名同值。
 - 原則：頁面樣式只引用 token，不寫死 px、字重或色碼；改規則只改 `:root` 一處。
 - 檢查：`node --test tests/next-typography.test.mjs`。

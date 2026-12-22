@@ -44,22 +44,15 @@ test("字級 token：8 級、值與舊版／登入頁同名同值、沒有小於
   assert.match(V["f-body"], /sans-serif$/);
 });
 
-test("頁面樣式的字級只用 token；圖表舊值由最後的圖表文字規則覆寫成 12px", () => {
-  const chartRule = R.filter((r) => /font-size:var\(--fs-caption\)/.test(r.body) && /\.svgc \.rlab/.test(r.sel)).pop();
-  assert.ok(chartRule, "缺少圖表文字收尾規則");
-  const chartSels = new Set(chartRule.sel.split(",").map((s) => s.trim()));
-  // 收尾規則必須是全檔最後一條設定字級的圖表規則（同權重後者勝）
-  const idx = R.indexOf(chartRule);
+test("頁面樣式的字級只用 token；圖內文字用圖表標準的 --chart-fs，值等於 --fs-caption", () => {
+  const chartFs = style.match(/--chart-fs:([^;}]+)/);
+  assert.ok(chartFs, "缺少 --chart-fs");
+  assert.equal(chartFs[1].trim(), V["fs-caption"], "--chart-fs 應與 --fs-caption 同值");
   const bad = [];
-  R.forEach((r, i) => {
-    for (const m of r.body.matchAll(/font-size:\s*([^;}]+)/g)) {
-      const v = m[1].trim();
-      if (/^var\(--fs-[a-z-]+\)$/.test(v) || v === "inherit") continue;
-      const sels = r.sel.split(",").map((s) => s.trim());
-      if (i < idx && sels.every((s) => chartSels.has(s))) continue;
-      bad.push(`${r.sel}{font-size:${v}}`);
-    }
-  });
+  for (const r of R) for (const m of r.body.matchAll(/font-size:\s*([^;}]+)/g)) {
+    const v = m[1].trim();
+    if (!/^var\(--(fs-[a-z-]+|chart-fs)\)$/.test(v) && v !== "inherit") bad.push(`${r.sel}{font-size:${v}}`);
+  }
   assert.deepEqual(bad, [], "裸字級：\n" + bad.join("\n"));
   assert.ok(!/font-size:[^;}]*(rem|em)\b/.test(style), "不得用 rem／em");
 });

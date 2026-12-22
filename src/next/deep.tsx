@@ -83,7 +83,7 @@ function ArCard(props: { x: DeepExt }) {
       ) : (
         <>
           {a.single && <p className="note small" data-testid="ar-single">所有焊墊開孔與鋼板厚度相同（AR {fmt(a.pads[0].ar, 2)}），本圖只能比較各焊墊的轉移效率分布，無法看出面積比的影響。</p>}
-          <Scatter xs={a.pads.map((p) => p.ar)} ys={a.pads.map((p) => p.te)} cls={cls} refXs={[0.66]} refYs={[a.lsl, a.usl].filter((v): v is number => v != null)} xLabel="面積比 AR" yLabel="平均轉移效率（體積 %）" label="面積比與轉移效率散佈圖" testid="ar-chart" />
+          <Scatter xs={a.pads.map((p) => p.ar)} ys={a.pads.map((p) => p.te)} cls={cls} refXs={[0.66]} refXLabels={["AR 0.66"]} refYs={[a.lsl, a.usl].filter((v): v is number => v != null)} refYLabels={[a.lsl, a.usl].filter((v): v is number => v != null).map((v) => (v === a.lsl ? `LSL ${fmt(v, 0)}` : `USL ${fmt(v, 0)}`))} xLabel="面積比 AR" yLabel="平均轉移效率（體積 %）" label="面積比與轉移效率散佈圖" testid="ar-chart" />
           <Legend>
             風險 {n.ng} 個焊墊 · 注意 {n.warn} 個 · 正常 {n.ok} 個 · 直虛線：AR 0.66（IPC-7525 建議下限） · 橫虛線：體積規格上下限
           </Legend>
@@ -156,7 +156,7 @@ function OrientCard(props: { x: DeepExt }) {
         刮刀 {o.sqDir} 軸 · 0°−90° = {(o.diff ?? 0) >= 0 ? "+" : ""}
         {fmt(o.diff, 2)} {u} · p = {fmtP(o.p)} · d = {fmt(o.cohenD, 2)}
       </p>
-      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" />
+      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" />
       <Legend>框為平均 ± 95% 信賴區間，中線為平均（{u}）</Legend>
     </div>
   );
@@ -221,6 +221,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
         ...(split && p.hasStroke ? [{ name: "前行程", values: ax.bins.map((b) => b.fwdMean), cls: "s2" }, { name: "後行程", values: ax.bins.map((b) => b.revMean), cls: "s3" }] : []),
       ]}
       label={`板面 ${name} 剖面`}
+      yTitle={u}
       testid={"prof-" + name.toLowerCase()}
     />
   );
@@ -254,7 +255,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
               {lines(p.yAxis, "Y")}
             </div>
           </div>
-          <Legend>實線為區帶均值，虛線為 95% 信賴區間{split && p.hasStroke ? "；橘虛線為前行程、綠點線為後行程" : ""}（{u}）</Legend>
+          <Legend>實線為區帶均值，虛線為 95% 信賴區間{split && p.hasStroke ? "；橘虛線為前行程、青點線為後行程" : ""}（{u}）</Legend>
         </>
       )}
     </div>
@@ -275,7 +276,7 @@ function StrokeCard(props: { x: DeepExt }) {
           <p className="small" data-testid="stroke-summary">
             <span className={"pill " + (s.p < 0.05 ? "warn" : "ok")}>{s.p < 0.05 ? "有顯著差異" : "無顯著差異"}</span> 差值 {fmt(s.ma - s.mb, 2)} {METRICS[m] ? METRICS[m].unit : ""}，t = {fmt(s.t, 2)}，df = {fmt(s.df, 1)}，p = {fmtP(s.p)}
           </p>
-          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" />
+          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} yTitle={METRICS[m] ? METRICS[m].unit : undefined} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" />
           <Legend>框為平均 ± 95% 信賴區間，中線為平均</Legend>
         </>
       ) : (
@@ -298,7 +299,7 @@ function WipeCard(props: { x: DeepExt }) {
       <p className="small" data-testid="wipe-summary">
         {w.p < 0.05 ? `推定擦拭後第 1 片為 ${w.first}（已掃描 ${w.N} 種起點，p 值已校正）` : `未找到明顯週期（已掃描 ${w.N} 種起點）；下圖以最接近的起點 ${w.first || "—"} 分組`}
       </p>
-      <Bars labels={w.rows.map((r) => `第 ${r.k} 片`)} values={w.rows.map((r) => r.p * 100)} label="擦拭後各片不良率" testid="wipe-chart" />
+      <Bars labels={w.rows.map((r) => `第 ${r.k} 片`)} values={w.rows.map((r) => r.p * 100)} yTitle="不良率 (%)" label="擦拭後各片不良率" testid="wipe-chart" />
       <Legend>
         長條為不良率（%）；平均：{w.rows.map((r) => `第 ${r.k} 片 ${fmt(r.mean, 2)}`).join("、")}
       </Legend>
@@ -453,7 +454,7 @@ function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void
               <Legend>
                 {r.series.map((s, k) => (
                   <span key={s.label}>
-                    <span className={"sw rsw" + (k % 6)} />
+                    <span className={"sw k" + ((k % 7) + 1)} />
                     {s.label}
                   </span>
                 ))}
