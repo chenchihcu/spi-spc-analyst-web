@@ -12,6 +12,7 @@ import {
   NVIDIA_CHAT_URL,
   PROVIDERS,
   DEFAULT_LIMITS,
+  SERVER_KEY_LIMITS,
   extractUpstreamError,
   planUpstreamRetry,
   modelsUrlFromChatUrl,
@@ -25,12 +26,18 @@ import { lookupModelPricing } from '../lib/ai-providers.mjs';
 function createD1Stub() {
   const settings = new Map();
   const stats = new Map();
+  const admins = new Set();
   return {
+    _stats: stats,
+    _admins: admins,
     prepare(sql) {
       let bound = [];
       const stmt = {
         bind(...args) { bound = args; return stmt; },
         async first() {
+          if (sql.includes('FROM admin_roles')) {
+            return admins.has(bound[0]) ? { ok: 1 } : null;
+          }
           if (sql.includes('FROM system_settings WHERE key = ?')) {
             const val = settings.get(bound[0]);
             return val !== undefined ? { value: val } : null;
@@ -262,6 +269,35 @@ test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿�
   assert.equal(r4.res.status, 429);
   const err4 = JSON.parse(r4.text);
   assert.equal(err4.code, 'monthly_token_limit_exceeded');
+});
+
+test('成本閘門：一般使用者自助調高上限，伺服器金鑰仍夾硬上限；自備金鑰與管理者不受限', async () => {
+  assert.deepEqual(SERVER_KEY_LIMITS, DEFAULT_LIMITS);
+  const DB = createD1Stub();
+  const envWithDb = { ...ENV, DB };
+  const user = 'alice@example.com';
+  // 自助把上限調到最高
+  const put = await handleAnalyze(new Request('https://spi.example/api/analyze', {
+    method: 'PUT',
+    body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 500, monthlyTokenLimit: 10000000, monthlyUsdLimit: 500 } }),
+  }), envWithDb, user);
+  assert.equal(put.status, 200);
+  // 種今日用量到硬上限（台北日期）
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  DB._stats.set(`ai:d:${user}:${day}:req`, DEFAULT_LIMITS.dailyReqLimit);
+  // 伺服器金鑰：被硬上限擋下，回報的上限是預設值而非自助調高的 500
+  const capped = await postWithCapture(envWithDb, { user });
+  assert.equal(capped.res.status, 429);
+  const cappedErr = JSON.parse(capped.text);
+  assert.equal(cappedErr.code, 'daily_limit_exceeded');
+  assert.equal(cappedErr.limits.dailyReqLimit, DEFAULT_LIMITS.dailyReqLimit);
+  // 自備金鑰：保留自訂範圍，同一用量可通過
+  const own = await postWithCapture(envWithDb, { user, headers: { 'X-OpenAI-Key': 'user-custom-key' } });
+  assert.equal(own.res.status, 200);
+  // 管理者：伺服器金鑰也不受硬上限限制
+  DB._admins.add(user);
+  const admin = await postWithCapture(envWithDb, { user });
+  assert.equal(admin.res.status, 200);
 });
 
 test('recordUsage 依 gpt-6-astra 模型計價：1M 輸入 tokens 約 $10 累加', async () => {
