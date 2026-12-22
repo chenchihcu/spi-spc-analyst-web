@@ -100,16 +100,19 @@ function computeXbarR(st,rows,m,isZeroSd,overallSd){
       }
     }
   }else{
-    const bMap=new Map();
-    for(const r of rows){let a=bMap.get(r.board);if(!a)bMap.set(r.board,a=[]);a.push(r)}
-    for(const[board,rs]of bMap){
+    // 以「板 × 元件群組」為合理子群組（健檢 M7）：同一子群組只含同類元件，避免不同元件的差異被算進組內全距而放寬管制界限
+    const bMap=new Map(),groups=new Set();
+    for(const r of rows){const g=r.group==null?"":String(r.group),key=r.board+"\u0000"+g;groups.add(g);let a=bMap.get(key);if(!a)bMap.set(key,a={board:r.board,group:g,rs:[]});a.rs.push(r)}
+    const multi=groups.size>1;
+    for(const{board,group,rs}of bMap.values()){
+      const base=multi?`${board}·${group}`:String(board);
       if(rs.length===n){
         const vs=rs.map(r=>r[m]),subMean=mean(vs),rVal=Math.max(...vs)-Math.min(...vs);
-        subgroups.push({lab:board,mean:subMean,r:rVal,n});
+        subgroups.push({lab:base,mean:subMean,r:rVal,n});
       }else{
         for(let i=0;i+n<=rs.length;i+=n){
           const chunk=rs.slice(i,i+n),vs=chunk.map(r=>r[m]),subMean=mean(vs),rVal=Math.max(...vs)-Math.min(...vs);
-          const lab=rs.length>n?`${board}-${Math.floor(i/n)+1}`:board;
+          const lab=rs.length>n?`${base}-${Math.floor(i/n)+1}`:base;
           subgroups.push({lab,mean:subMean,r:rVal,n});
         }
       }
