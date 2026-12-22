@@ -95,5 +95,7 @@ export interface Analysis {
 }
 
 export function analyze(st: AnalysisState): Analysis;
+/** UTC+8 日期時間格式化（fmt 用 YYYY/MM/DD HH:mm:ss 佔位） */
+export function formatUtc8Date(date: Date | number, fmt?: string): string;
 /** 不良分類：回傳一列的不良代碼（例如 INS、EXC），沒有不良時為空陣列；與 analyze() 用同一套分類 */
 export function clsOf(st: AnalysisState): (r: Row) => string[];
