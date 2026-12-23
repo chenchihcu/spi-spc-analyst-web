@@ -103,6 +103,28 @@ test('M-07: Xbar-R Control Chart & AIAG Constants (TV-1)', () => {
   assert.equal(resPad.n, 5);
 });
 
+// 健檢 M7：以板為子群組時，同一片板上不同元件（目標量不同）混在一組，組內全距被元件差異撐大、管制界限偏寬；
+// 改成「板 × 元件群組」後每組只含同類元件
+test('健檢 M7：X̄-R 以「板 × 元件群組」分子群組，不同元件不混組', () => {
+  const { computeXbarR } = core;
+  const rows = [];
+  for (let b = 1; b <= 5; b++) {
+    for (let i = 0; i < 4; i++) {
+      // 兩種元件交錯排列：C1 約 100、C2 約 200
+      rows.push({ board: 'B0' + b, group: 'C1', pad: 'C1-' + i, volume: 100 + ((b + i) % 3) });
+      rows.push({ board: 'B0' + b, group: 'C2', pad: 'C2-' + i, volume: 200 + ((b * i) % 3) });
+    }
+  }
+  const res = computeXbarR({ xrSize: 4, xrMode: 'board' }, rows, 'volume', false, 50);
+  assert.equal(res.rejected, false);
+  assert.equal(res.k, 10, '5 片板 × 2 種元件 = 10 個子群組');
+  for (const p of res.pts) assert.match(p.lab, /^B0\d·C[12]$/);
+  assert.ok(res.rbar <= 2, `組內全距只反映同類元件的變異（R̄=${res.rbar}），不含元件間 ~100 的差異`);
+  // 單一元件群組時標籤維持板號
+  const one = computeXbarR({ xrSize: 4, xrMode: 'board' }, rows.filter((r) => r.group === 'C1'), 'volume', false, 1);
+  assert.deepEqual(one.pts.map((p) => p.lab), ['B01', 'B02', 'B03', 'B04', 'B05']);
+});
+
 test('M-08: Hotelling T2 Multivariate Control Chart (TV-16)', () => {
   const { hotellingT2 } = core;
 
