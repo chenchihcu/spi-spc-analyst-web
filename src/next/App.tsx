@@ -346,7 +346,10 @@ export function App() {
             <button type="button" className="btn ghost" onClick={() => setShowSettings(true)}>
               設定
             </button>
-            <a href="/__logout">登出</a>
+            {/* 登出走同源 POST（GET 只顯示確認頁），避免其他網站用連結把人登出 */}
+            <form method="post" action="/__logout" className="logout-form">
+              <button type="submit" className="btn ghost">登出</button>
+            </form>
           </nav>
         )}
       </header>

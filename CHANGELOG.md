@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.112.0 — 2026-12-22（健檢：登出讓憑證失效、寫入請求統一檢查來源網站）
+
+- 登出改為同源 POST，並在伺服器記下登出時間點；之前簽發的登入憑證（即使被複製保存）一律失效，要重新登入。之前登出只清掉瀏覽器的 cookie，憑證本身 12 小時內仍可使用。`GET /__logout` 改為顯示「要登出嗎？」確認頁，避免其他網站用連結或圖片把人登出；分析台右上的「登出」改為按鈕。
+- 所有寫入類請求（`/api/*` 的 POST／PUT／PATCH／DELETE、登入、登出）在登入閘道統一檢查 Origin，不同網站送來的一律 403。之前分享的刪除、批次刪除與登入沒有檢查。共用函式 `crossOrigin()` 取代三處重複寫法。
+- 登出時間點存在既有的 `system_settings` 表（鍵 `session_epoch:<帳號>`），不需資料庫遷移。
+- 測試：新增 `tests/auth-logout-origin.test.mjs`（沒修時失敗）；`tests/auth.test.mjs` 改為以 POST 登出。
+
 ## v10.111.0 — 2026-12-22（健檢：加入 ESLint，修好它找到的分享連結錯誤）
 
 - 新增開發用套件 ESLint（`eslint`、`@eslint/js`、`typescript-eslint`、`eslint-plugin-react-hooks`、`globals`，版本固定），設定檔 `eslint.config.mjs`；`npm run lint` 檢查新版介面（`src/next`、`src/app`）、伺服器（`lib`、`cloudflare`）與 `tools`，舊版頁面等待退役不列入。GitHub 的 Test & Build 在安裝套件後先跑 lint。

@@ -1,4 +1,4 @@
-import { configured, handle as handleAuth, users } from '../lib/auth-handler.mjs';
+import { configured, crossOrigin, CROSS_ORIGIN_ERROR, handle as handleAuth, users } from '../lib/auth-handler.mjs';
 import { SEC } from '../lib/security-headers.mjs';
 import { APP_VERSION } from '#build-info';
 import { Repo } from '../lib/repo.mjs';
@@ -106,8 +106,7 @@ async function bootstrapOnce(repo, env) {
 }
 
 async function handleAdminApi(req, repo, user, env) {
-  const origin = req.headers.get('origin');
-  if (req.method !== 'GET' && origin && origin !== new URL(req.url).origin) return json({ error: '不接受其他網站的請求' }, 403);
+  if (crossOrigin(req)) return json({ error: CROSS_ORIGIN_ERROR }, 403);
   await bootstrapOnce(repo, env);
   if (!(await repo.isAdmin(user))) return json({ error: '需要管理者權限' }, 403);
   const accounts = users(env);
@@ -125,8 +124,7 @@ async function handleAdminApi(req, repo, user, env) {
 
 async function handleRecordsApi(req, repo, user, env) {
   const url = new URL(req.url);
-  const origin = req.headers.get('origin');
-  if (req.method !== 'GET' && origin && origin !== url.origin) return json({ error: '不接受其他網站的請求' }, 403);
+  if (crossOrigin(req)) return json({ error: CROSS_ORIGIN_ERROR }, 403);
   await bootstrapOnce(repo, env);
   const admin = await repo.isAdmin(user);
 
