@@ -2745,6 +2745,10 @@ function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<
   const binSel = pickBin && pickBin.key === binKey ? pickBin.i : null;
   const binRes = useMemo(() => (binSel != null && props.binRows ? props.binRows(binSel) : null), [binSel, props.binRows]);
   const toggleBin = (i: number) => setPickBin(binSel === i ? null : { key: binKey, i });
+  // 換項目或範圍時清掉選取；不清的話切回原項目，舊的區間清單會自己重開（#277 code-review）
+  useEffect(() => {
+    setPickBin((p) => (p && p.key !== binKey ? null : p));
+  }, [binKey]);
   // 直方圖：座標寬＝容器寬（S1）；加橫軸數值與縱軸筆數刻度（A6）；規格線名稱寫在上緣，不與刻度擠在一起
   const [svgRef, W] = useFitWidth(420);
   const H = 240, L = 50, R = 14, T = 22, B = 30;
