@@ -1,5 +1,5 @@
 /* domain/state.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
-import { realXY } from "../core/spatial.mjs";
+import { realXY } from "../core/xy.mjs";
 /* ============ 狀態 ============ */
 const METRICS={volume:{label:"體積",short:"體積",unit:"%"},height:{label:"高度",short:"高度",get unit(){return S.heightUnit==="unknown"?"單位未知":"µm"}},hpct:{label:"高度 % 鋼板厚",short:"高度%厚",unit:"%"},area:{label:"面積",short:"面積",unit:"%"},offx:{label:"X 偏移",short:"X 偏移",unit:"µm"},offy:{label:"Y 偏移",short:"Y 偏移",unit:"µm"}};
 const DEF_SPECS={volume:{lsl:70,usl:130,tgt:100},height:{lsl:90,usl:150,tgt:120},hpct:{lsl:75,usl:125,tgt:100},area:{lsl:70,usl:130,tgt:100},offx:{lsl:-75,usl:75,tgt:0},offy:{lsl:-75,usl:75,tgt:0}};

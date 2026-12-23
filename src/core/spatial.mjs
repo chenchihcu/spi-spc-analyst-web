@@ -1,11 +1,8 @@
 /* core/spatial.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { clsOf } from "./analyze.mjs";
 import { S } from "../domain/state.mjs";
+import { compXY, hasSpatialXY, realXY, spatialXY } from "./xy.mjs";
 /* Number.isFinite：空白座標欄解析為 null，全域 isFinite(null) 會當成 0 */
-const realXY=r=>Boolean(r&&!r.gridPos&&Number.isFinite(r.x)&&Number.isFinite(r.y));
-const compXY=r=>Boolean(r&&Number.isFinite(r.componentX)&&Number.isFinite(r.componentY));
-const spatialXY=r=>realXY(r)?{x:r.x,y:r.y,level:"pad"}:compXY(r)?{x:r.componentX,y:r.componentY,level:"comp"}:null;
-const hasSpatialXY=r=>Boolean(spatialXY(r));
 function buildSpatialPoints(rows,metricKey,preRows){
   const coordRows=preRows||[];
   let hasPad=false;

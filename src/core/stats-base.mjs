@@ -1,6 +1,6 @@
 /* core/stats-base.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { computePadCoverage, validateKbRulesPayload } from "../../lib/windows-parity.mjs";
-import { f } from "./analyze.mjs";
+import { f } from "./num-fmt.mjs";
 import { METRICS, S } from "../domain/state.mjs";
 import { betaInc, lgamma } from "../../lib/special-fns.mjs";
 /* ============ 統計核心 ============ */

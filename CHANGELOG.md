@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.118.0 — 2026-12-22（健檢 M11：統計核心循環匯入，stats-base 可單獨匯入）
+
+- 統計核心（src/core、src/domain）原本 11 個模組互相匯入成一個大循環，直接匯入 `stats-base.mjs` 會拋「Cannot access 'Phi' before initialization」。把量測列座標判斷抽成 `src/core/xy.mjs`、數字格式 `f` 抽成 `src/core/num-fmt.mjs`（兩者都不匯入任何模組），`stats-base`、`domain/state`、`domain/import` 因此脫離循環；長度 6 以內的循環從 89 條降到 36 條，所有核心模組都能單獨匯入。原本的匯出名稱不變（`spatial.mjs`、`analyze.mjs` 照樣轉出）。
+- 其餘 8 個模組（analyze、issues、advanced、runs-compare、spatial、failure-modes、domain/scope、domain/export）仍互相依賴，需要配合大檔拆分再處理。
+- 統計基準比對完全相同。
+- 測試：新增 `tests/module-cycles.test.mjs`（每個核心模組可單獨匯入；上述 5 個模組不在循環裡），沒修時失敗。
+
 ## v10.117.0 — 2026-12-22（健檢：不完全 Beta 與 lgamma 只留一份）
 
 - 不完全 Beta 函數原本有 3 份（`stats-base` 的 `betaInc`、`advanced` 的 `ibeta`、`spi-stats-ext` 的 `_extIbeta`，參數順序還不同），lgamma 有 3 份（其中 2 份在同一檔、內容相同）。現在統一放在不匯入任何模組的 `lib/special-fns.mjs`，三處改為共用；`ibeta(a,b,x)` 保留舊參數順序給既有呼叫端。
