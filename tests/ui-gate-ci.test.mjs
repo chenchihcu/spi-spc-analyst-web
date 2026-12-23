@@ -13,7 +13,7 @@ test('ui-gate-ci skips when check says not triggered', () => {
     cwd: root,
     encoding: 'utf8',
   });
-  assert.equal(probe.status, 0, probe.stderr);
+  // --check 在 triggered 且尚無有效結果時 exit 1，但仍輸出 JSON（同 CI probe 步驟）
   const check = JSON.parse(String(probe.stdout).trim());
   if (check.triggered) {
     assert.ok(check.reason, 'triggered in this worktree — ui-gate-ci integration deferred to CI');
