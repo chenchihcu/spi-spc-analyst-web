@@ -246,6 +246,9 @@ test('步驟 7 (D-53): 匯入流程狀態、錯誤導引、來源說明與共用
   assert.equal(hook.importSearchMatch({ supplierWo: 'SUP-001', name: 'spi.csv' }, 'sup-001'), true);
   assert.equal(hook.importSearchMatch({ supplierWo: 'SUP-001', name: 'spi.csv' }, 'missing'), false);
 
+  // jsdom 31 起 hidden 祖先內的欄位 focus() 不生效（與瀏覽器一致）；模擬使用者已開啟匯入面板
+  document.getElementById('recPickerModal').classList.add('open');
+  document.getElementById('boxPickImport').hidden = false;
   document.getElementById('selSide').value = 'TOP';
   await document.getElementById('btnApply').onclick();
   const summary = document.getElementById('impValidationSummary');

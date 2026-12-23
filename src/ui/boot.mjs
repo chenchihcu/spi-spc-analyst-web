@@ -203,7 +203,7 @@ $("#btnApply").onclick=async()=>{if(!IMP||!IMP.res)return;const I0=IMP,demo=!!I0
   const cfg=demo?sampleCfg():newRunCfg(thk,ps),locked=cfg.specSrc==="none",partNo=src?src.part:"";
   const{rows,metrics}=IMP.res,info={...IMP.res.info,heightUnit:IMP.conv&&IMP.conv.hPct?"um":IMP.res.info.heightUnit,src:src?(src.store==="offline"?src:srcInfo(src)):null,...(IMP.conv&&IMP.conv.hPct?{hPctThk:IMP.conv.thk}:{})},mode=(document.querySelector("input[name=impMode]:checked")||{}).value,name=safeId($("#inRunName").value)||safeId(IMP.name);
   __set_IMPORT_FLOW_RESULT(demo?"範例資料已載入並開始分析。":OFFLINE?(locked?"資料已載入記憶體（未存檔）；請設定規格後開始分析。":"資料已載入記憶體（未存檔）並開始分析。"):locked?"資料已保存；請完成規格設定後開始分析。":"資料已保存並開始分析。");
-  runBusy(`正在分析 ${rows.length.toLocaleString()} 筆資料…`,()=>{
+  await runBusy(`正在分析 ${rows.length.toLocaleString()} 筆資料…`,()=>{
   holdRender(()=>{if(mode==="replace"&&curRun()){const c=curRun();c.rows=rows;c.metrics=runMetrics(metrics,info.heightUnit);c.name=name;c.info=info;c.aoi=null;c.sample=demo;c.cfg=cfg;S.runId=null;switchRun(c.id)}
     else{const id=addRun(name,rows,metrics,cfg,info);if(demo)S.runs.find(r=>r.id===id).sample=true;switchRun(id)}});
   $("#mapBox").hidden=true;__set_IMP(null);__set_IMPORT_FLOW_COMPLETE(true);__set_IMPORT_FLOW_PHASE("");updateImportWorkflow();

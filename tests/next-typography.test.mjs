@@ -123,7 +123,9 @@ test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁�
   const own = (x) => { let c = memo.get(x); if (!c) { const cs = w.getComputedStyle(x); c = { fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontFamily: cs.fontFamily }; memo.set(x, c); } return c; };
   const get = (e, prop) => { for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const v = own(x)[prop]; if (v && v !== "inherit") return res(v); } return ROOT[prop]; };
   const sizes = new Set(Object.entries(tok).filter(([k]) => k.startsWith("fs-")).map(([, v]) => v));
-  const fams = new Set([tok["f-body"], tok["f-display"], tok["f-mono"]]);
+  // jsdom 31 起 getComputedStyle 會展開 var() 並正規化字型清單（去引號、逗號後加空白），比對前兩邊同樣正規化
+  const normFam = (v) => v.replace(/["']/g, "").replace(/\s*,\s*/g, ", ").trim();
+  const fams = new Set([tok["f-body"], tok["f-display"], tok["f-mono"]].map(normFam));
   const bad = [];
   let count = 0;
   const seen = new Set();
@@ -139,7 +141,7 @@ test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁�
       if (seen.has(sig)) continue;
       seen.add(sig);
       const fs = get(el, "fontSize"), fw = get(el, "fontWeight"), ff = get(el, "fontFamily");
-      if (!sizes.has(fs) || !/^(400|700|normal|bold)$/.test(fw) || !fams.has(ff)) bad.push(`${where}：<${el.tagName.toLowerCase()}> ${fs} ${fw} ${ff.slice(0, 16)}「${el.textContent.trim().slice(0, 16)}」`);
+      if (!sizes.has(fs) || !/^(400|700|normal|bold)$/.test(fw) || !fams.has(normFam(ff))) bad.push(`${where}：<${el.tagName.toLowerCase()}> ${fs} ${fw} ${ff.slice(0, 16)}「${el.textContent.trim().slice(0, 16)}」`);
     }
   };
   try {

@@ -2,6 +2,14 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.124.0 — 2026-12-23（健檢階段 1-2：jsdom 大版本升版）
+
+- 開發用套件 jsdom 24.1.3 → 31.3.0（parse5 7.3.0 → 8.1.1），修掉健檢報告列的 jsdom／parse5 已知弱點；jsdom 只在開發機與 CI 跑舊頁面測試，不進正式產物，正式站功能不變。
+- 傳遞依賴 semver 7.8.5 → 7.8.6（typescript-eslint 與 wrangler／miniflare／sharp 共用），以 package.json `overrides` 只釘 7.x 這串，babel 用的 semver 6.3.2 不動。
+- 匯入套用流程改為等分析完成才回傳，開啟紀錄的提示不再被規格提示蓋掉（jsdom 31 速度變化下暴露的時序問題）。
+- jsdom 31 的行為差異一併適配測試：字型掃描比對前正規化 `getComputedStyle` 展開的 var() 字型清單；匯入錯誤導引測試先開啟匯入面板（hidden 欄位 focus 不生效與瀏覽器一致）。
+- 測試：`npm test`、`npm run lint`、`npm run build:cloudflare`、`npm run release-check:scans` 通過（結果見 PR）。
+
 ## v10.123.0 — 2026-12-23（健檢階段 1-1：開發套件升版）
 
 - 開發用套件 vite 6.3.5 → 6.4.6、wrangler 4.151.0 → 4.176.2，修掉健檢報告列的開發套件已知弱點（vite critical 與 wrangler／miniflare／undici／ws high）。這兩個套件只在開發機與 CI 使用，不進正式產物，正式站功能不變。
