@@ -620,7 +620,7 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
   );
 }
 
-/** 稽核紀錄：新到舊，可載入更多；管理者可刪除單筆稽核（伺服器另記一筆「刪除稽核」） */
+/** 稽核紀錄（只限管理者讀取，非管理者由伺服器回 403 並顯示原因）：新到舊，可載入更多；管理者可刪除單筆稽核（伺服器另記一筆「刪除稽核」） */
 function AuditPane(props: { admin: boolean }) {
   const db = recordsDb();
   const [rows, setRows] = useState<AuditEntry[] | null>(null);

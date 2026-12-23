@@ -23,6 +23,7 @@ const CSP_REPORT_ONLY = buildInfo.CSP_SCRIPT_HASHES?.length ? reportOnlyCsp(buil
 const plain = (message, status) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 const json = (obj, status = 200) => Response.json(obj, { status, headers: { 'Cache-Control': 'no-store' } });
 const MAX_PAGE_OFFSET = 5000;
+const AUDIT_ADMIN_ONLY = '只有管理者可以查看稽核紀錄';
 const SPEC_DEFAULT_ADMIN_ONLY = '只有管理者可以設定料號的預設規格';
 
 const secure = (response, path = '') => {
@@ -174,6 +175,8 @@ async function handleRecordsApi(req, repo, user, env) {
 
     // 稽核紀錄 (F-2: 支援 before 游標)
     if (url.searchParams.get('audit') === '1') {
+      // 稽核紀錄只限管理者讀取（健檢 Low：原本所有登入者都能讀到全部人的操作）
+      if (!admin) return json({ error: AUDIT_ADMIN_ONLY }, 403);
       const beforeSeq = url.searchParams.get('before') || null;
       const entries = await repo.listAuditLog(100, beforeSeq);
       const hasMore = entries.hasMore === true;

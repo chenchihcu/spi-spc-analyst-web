@@ -63,7 +63,7 @@ export function AdminUsersSection() {
   return (
     <section className="set-sec" aria-labelledby="h-set-users" data-testid="admin-users">
       <h3 id="h-set-users">帳號權限</h3>
-      <p className="mute small">清單是網站設定的登入帳號。管理者可以改名、封存座標檔、判定待審紀錄、刪除稽核與管理帳號。授予或撤銷立即生效，不必按「儲存設定」。</p>
+      <p className="mute small">清單是網站設定的登入帳號。管理者可以改名、封存座標檔、判定待審紀錄、查看與刪除稽核紀錄、管理帳號。授予或撤銷立即生效，不必按「儲存設定」。</p>
       {err && <p className="err" role="alert">{err}</p>}
       {users === null ? (
         <p className="mute small">讀取中…</p>
