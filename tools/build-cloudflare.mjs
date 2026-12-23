@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { formatBuilt } from './build-time.mjs';
 import { buildOffline } from './build-offline.mjs';
 import { renderNextHtml } from './build-next.mjs';
+import { inlineScriptHashes } from '../lib/csp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const allowed = new Set(['index.html', 'vendor', '_headers', 'offline']);
@@ -28,7 +29,9 @@ export async function build({ out = join(root, 'dist'), info = join(root, '.buil
   const next = nextSrc.replace(marker, `$1${built}$2`);
   await writeFile(join(out, 'index.html'), next);
   await mkdir(dirname(info), { recursive: true });
-  await writeFile(info, `// 由 tools/build-cloudflare.mjs 產生，勿手改\nexport const APP_VERSION = ${JSON.stringify(APP_VERSION)};\nexport const APP_BUILT = ${JSON.stringify(built)};\n`);
+  // CSP 只回報版：首頁與登入／登出頁的內嵌 script 雜湊（Worker 的 Content-Security-Policy-Report-Only 用）
+  const scriptHashes = await cspScriptHashes(next);
+  await writeFile(info, `// 由 tools/build-cloudflare.mjs 產生，勿手改\nexport const APP_VERSION = ${JSON.stringify(APP_VERSION)};\nexport const APP_BUILT = ${JSON.stringify(built)};\nexport const CSP_SCRIPT_HASHES = ${JSON.stringify(scriptHashes)};\n`);
   await cp(join(root, 'vendor'), join(out, 'vendor'), { recursive: true, force: true });
   // 離線版單檔：只經 Worker 的 /download/offline（需登入）提供下載。
   // 副檔名用 .bin：Workers 靜態資產會把 .html 路徑轉址成無副檔名網址，ASSETS.fetch 拿不到 200
@@ -36,7 +39,14 @@ export async function build({ out = join(root, 'dist'), info = join(root, '.buil
   try {
     await cp(join(root, '_headers'), join(out, '_headers'), { force: true });
   } catch {}
-  return { built, bytes: Buffer.byteLength(next) };
+  return { built, bytes: Buffer.byteLength(next), scriptHashes };
+}
+
+/** 部署頁面的內嵌 script 雜湊：首頁（含本次注入的更新時間）＋登入頁＋登出確認頁 */
+export async function cspScriptHashes(homeHtml) {
+  const { loginPage, logoutPage } = await import('../lib/auth-handler.mjs');
+  const pages = [homeHtml, await loginPage('/').text(), await loginPage('/', 600000, true).text(), await logoutPage().text()];
+  return [...new Set(pages.flatMap(inlineScriptHashes))];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

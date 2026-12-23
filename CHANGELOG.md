@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.121.0 — 2026-12-23（健檢：CSP 只回報版）
+
+- 正式站的 CSP 為了內嵌 script 允許 `'unsafe-inline'`。這版先加一組「只回報、不擋」的 `Content-Security-Policy-Report-Only`：`script-src` 只允許本站檔案與 build 時算出的內嵌 script 雜湊（首頁、登入頁、登出確認頁），不含 `'unsafe-inline'`。違規只會出現在瀏覽器主控台，不影響使用。
+- 正式擋的 CSP 這一版不變；確認正式站沒有違規後，再把這組 `script-src` 換進正式 CSP。`style-src` 仍需 `'unsafe-inline'`（React 以 style 屬性設定樣式，雜湊無法涵蓋屬性）。
+- 雜湊由 `tools/build-cloudflare.mjs` 寫進 `.build/build-info.mjs` 的 `CSP_SCRIPT_HASHES`；Worker 讀不到雜湊（Node 測試）時不送只回報標頭。
+- 測試：新增 `tests/csp-report-only.test.mjs`（每段內嵌 script 都有對應雜湊、Worker 送出只回報標頭且正式 CSP 不變）。
+
 ## v10.120.0 — 2026-12-22（健檢 M9：共用狀態不再被畫面重算換掉）
 
 - 新版介面的計算都借用統計核心的共用狀態 `S`。之前每次畫面重算（總覽、單項、細節、關聯、比較、統計清單、DFM、AOI、DOE、GR&R、AI 預覽等 20 個同步計算）都會改寫 `S` 並留著；匯出 PDF 等非同步工作在等待載入的空檔，畫面一重算就把匯出用的回合、範圍、量測項目換掉，報告內容可能混到另一個回合。現在同步計算借用 `S` 算完就還原（`isolated()`），只有非同步匯出與 3D 檢視會刻意保留 `S`。
