@@ -7,6 +7,7 @@ import { applyScope, setTab, syncScopeUI } from "./comp-scope.mjs";
 import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "./data-import.mjs";
 import { $, $$, OFFLINE, css } from "./dom.mjs";
 import { addZone, apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
+import { parseNumInput } from "../domain/num-parse.mjs";
 import { RecDB, recFind } from "./records-db.mjs";
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
@@ -107,7 +108,7 @@ function renderAperture(){const groups=[...new Set(S.rows.map(r=>r.group))],b0=S
   const LA=curRun()&&curRun().info&&curRun().info.layout,nFile=S.aperture.file?Object.keys(S.aperture.file).length:0,nMixed=LA&&LA.apMixed?LA.apMixed.length:0;
   $("#apNote").textContent=(hasCsv?"資料內含逐焊墊開孔尺寸，已優先採用。":"")+(nFile?`鋼板檔開孔已套用 ${nFile} 顆零件${nMixed?`；${nMixed} 顆開孔尺寸不一，無法逐焊墊對應`:""}。`:"")+(S.rows.some(r=>geomAssumed(r,S))?"資料未提供焊墊尺寸，面積比無法判定，請直接填寫「指定 L × W」。":"")+" 寬厚比 = 開孔最短邊 ÷ 鋼板厚度（IPC-7525 建議 ≥ 1.5）。";
   $$("#apTbl [data-g]").forEach(el=>el.onchange=()=>{const g=el.dataset.g,c=S.aperture.groups[g]=S.aperture.groups[g]||{},k=el.dataset.f;
-    if(k==="shape")c.shape=el.value;else{const v=parseFloat(el.value);if(el.value===""||!isFinite(v))delete c[k];else c[k]=v}persist();recompute()});
+    if(k==="shape")c.shape=el.value;else{const v=parseNumInput(el.value);if(v===null)delete c[k];else c[k]=v}persist();recompute()});
   renderGeomPadStatus()}
 function renderGeomPadStatus(){
   const st=$("#geomPadStatus"),box=$("#geomUncoveredBox"),tbl=$("#geomUncoveredTbl"),clr=$("#geomPadClear");

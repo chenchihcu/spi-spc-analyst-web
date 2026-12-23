@@ -1,6 +1,7 @@
 /* domain/import.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { NUMF, autoMap, normH, safeId } from "../../lib/import-schema.mjs";
 import { ALL_GRP, S } from "./state.mjs";
+import { parseNumInput } from "./num-parse.mjs";
 /* ============ CSV ============ */
 /* ============ 匯入：欄位對應與機台格式設定 ============ */
 /* import-schema：改由 lib/import-schema.mjs 匯入 */
@@ -164,16 +165,12 @@ function buildRows(tab,map,opts={},sub=5){
   const cDate=col("date"),cTime=col("time");
   const numGetters=activeNumFields.map(k=>{
     const cIdx=col(k),isComma=numColModes[k],colName=tab.head[cIdx];
-    return isComma?(c,i)=>{
-      const v=c[cIdx];if(v==null)return null;let s=String(v).trim();if(s==="")return null;
-      if(s.endsWith("%"))s=s.slice(0,-1).trim();s=s.replace(/,/g,".");
-      const n=+s;if(isFinite(n))return n;
-      unparsed.push({col:k,colName,rowIdx:i+1,val:v});return null;
-    }:(c,i)=>{
-      const v=c[cIdx];if(v==null)return null;let s=String(v).trim();if(s==="")return null;
-      if(s.endsWith("%"))s=s.slice(0,-1).trim();
-      if(!isSemi&&/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s))s=s.replace(/,/g,"");
-      const n=+s;if(isFinite(n))return n;
+    /* 數值解析統一走 parseNumInput（健檢 1-3）：整欄逗號模式照舊（commaDecimal），
+       千分位照舊；差異是十六進位（0x10）與部分解析不再被當數字，改列未解析。 */
+    return (c,i)=>{
+      const v=c[cIdx];if(v==null||String(v).trim()==="")return null;
+      const n=parseNumInput(String(v),{commaDecimal:isComma});
+      if(n!==null)return n;
       unparsed.push({col:k,colName,rowIdx:i+1,val:v});return null;
     };
   });

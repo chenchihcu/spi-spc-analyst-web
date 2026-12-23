@@ -3,6 +3,7 @@
    g 群組；noGeo 缺焊墊尺寸（0.7 mm 估算幾何不判定面積比）；r 代表焊墊；c 群組開孔設定；a 實際開孔；ars 各焊墊面積比；
    asp 最小寬厚比；arMin 最小面積比；tmax 面積比 ≥ 0.66 的最大鋼板厚度；thk 鋼板厚度（階梯時以 / 分隔）；st 判讀 na/ok/warn/ng；tip 說明 */
 import { aperture, areaRatio, aspectRatio, f, geomAssumed, maxThkForAR, minMax, padReps, padThk, safeId, zoneOf } from "../core/core.mjs";
+import { parseNumInput } from "./num-parse.mjs";
 
 export function apertureRows(st) {
   const groups = [...new Set(st.rows.map((r) => r.group))];
@@ -45,5 +46,5 @@ export function editZone(st, i, k, value) {
   if (k === "name") z.name = safeId(value) || "區域";
   else if (k === "mode") { z.mode = value; if (z.mode === "rect") { const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); } }
   else if (k === "group") z.group = value;
-  else { const v = parseFloat(value); if (isFinite(v)) z[k] = v; }
+  else { const v = parseNumInput(value); if (v !== null) z[k] = v; }
 }

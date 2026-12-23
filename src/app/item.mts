@@ -89,7 +89,8 @@ export interface ItemView {
   unitMismatch: boolean;
 }
 
-const num = (v: unknown) => (typeof v === "number" ? v : NaN);
+/* 健檢 #731：Infinity 與 NaN 一律當無值（NaN），畫面 fmt 顯示「—」，不讓 ∞ 進圖表座標 */
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
 
 function capView(cap: Capability | null): CapView | null {
   if (!cap) return null;
