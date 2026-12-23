@@ -3,9 +3,8 @@ import { useState } from "react";
 import type { DeepExt, StatsList } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { Bars, Boxes, Legend, Lines, Parallel, Radar, Scatter, Vectors } from "./charts.tsx";
+import { fmt, fmtP } from "../app/format.mts";
 
-const fmt = (v: number | null | undefined, d = 2) => (v != null && Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
-const fmtP = (p: number | null | undefined) => (p == null || !Number.isFinite(p) ? "—" : p < 0.001 ? "< 0.001" : fmt(p, 3));
 const short = (k: string) => (METRICS[k] ? METRICS[k].short : k);
 const PILL: Record<string, string> = { ok: "正常", warn: "注意", ng: "風險", na: "待確認" };
 

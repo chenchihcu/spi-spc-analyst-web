@@ -4,8 +4,8 @@ import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import type { Run } from "./engine.mjs";
 import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil, withStepOn, withZoneAdded, withZoneEdit, withZoneRemoved } from "./engine.mjs";
+import { fmt, errText } from "../app/format.mts";
 
-const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : "—");
 const LV: Record<string, [string, string]> = { na: ["待確認", "mute"], ok: ["正常", "ok"], warn: ["注意", "warn"], ng: ["風險", "ng"] };
 
 export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onClose: () => void }) {
@@ -28,7 +28,7 @@ export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onCl
     try {
       apply(withStencil(props.run, n), `鋼板厚度改為 ${n} µm${v.hPct ? "；高度 % 匯入的量測值已依新厚度換算 µm" : ""}`);
     } catch (x) {
-      setErr(x instanceof Error ? x.message : String(x));
+      setErr(errText(x));
     }
   }
 
@@ -41,7 +41,7 @@ export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onCl
       const next = withGeometry(props.run, text);
       apply(next, `已匯入 ${((next.cfg.geometryPads as unknown[]) || []).length} 個幾何焊墊`);
     } catch (x) {
-      setErr(x instanceof Error ? x.message : String(x));
+      setErr(errText(x));
     }
   }
 

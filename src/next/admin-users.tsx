@@ -4,8 +4,8 @@
 import { useEffect, useState } from "react";
 import type { AdminUser } from "./engine.mjs";
 import { adminUsersList, recordsDb, setAdminRole } from "./engine.mjs";
+import { errText } from "../app/format.mts";
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const statusOf = (e: unknown) => (e && typeof e === "object" && "status" in e ? Number((e as { status: unknown }).status) : 0);
 
 /** 設定裡的「帳號權限」區：雲端登入且為管理者才顯示；其他人（含未登入、本機）完全不顯示 */

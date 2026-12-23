@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { boardVsAll, dispose3d, rebuild3d, redrawProfile, show3d } from "./engine.mjs";
 import type { Run, Scope, Sim3dOpts, Sim3dState } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
+import { fmt, errText } from "../app/format.mts";
 
-const fmt = (v: number | null | undefined, d = 1) => (v != null && Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
+/** 3D 逐板播放每片停留時間（毫秒） */
+const PLAY_STEP_MS = 900;
+
 
 function Seg<K extends string>(props: { label: string; value: K; opts: readonly (readonly [K, string])[]; set: (v: K) => void; disabled?: boolean }) {
   return (
@@ -55,7 +58,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
         .catch((e: unknown) => {
           if (!alive) return;
           setLoading(false);
-          setErr(e instanceof Error ? e.message : String(e));
+          setErr(errText(e));
         });
       return () => {
         alive = false;
@@ -67,19 +70,19 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
       setErr("");
       if (r.board !== board) setBoard(r.board);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errText(e));
     }
   }, [on, props.run, props.scope, props.metric, board, look, retry]);
 
   useEffect(() => () => dispose3d(), []);
 
-  // 逐板播放：每 0.9 秒換下一片（與現行版相同）
+  // 逐板播放：每 PLAY_STEP_MS 換下一片（與現行版相同）
   useEffect(() => {
     if (!play || !st || !st.boards.length) return;
     const t = setInterval(() => {
       const B = st.boards, i = (B.indexOf(board || "") + 1) % B.length;
       setBoard(B[i]);
-    }, 900);
+    }, PLAY_STEP_MS);
     return () => clearInterval(t);
   }, [play, st, board]);
 
@@ -191,9 +194,9 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
                     return (
                       <tr key={g}>
                         <th>{g}</th>
-                        <td className="num">{fmt(a)}</td>
-                        <td className="num">{fmt(b)}</td>
-                        <td className="num">{a != null && b != null ? (b - a > 0 ? "+" : "") + fmt(b - a) : "—"}</td>
+                        <td className="num">{fmt(a, 1)}</td>
+                        <td className="num">{fmt(b, 1)}</td>
+                        <td className="num">{a != null && b != null ? (b - a > 0 ? "+" : "") + fmt(b - a, 1) : "—"}</td>
                       </tr>
                     );
                   })}

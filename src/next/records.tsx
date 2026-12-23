@@ -5,6 +5,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import type { AuditEntry, DbRecord, PageRecord, PlaceRef } from "./engine.mjs";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement } from "./engine.mjs";
+import { errText } from "../app/format.mts";
 
 type Tab = "spi" | "place" | "layout" | "audit";
 const TABS: [Tab, string][] = [
@@ -22,7 +23,6 @@ const LIFE: Record<string, [string, string]> = {
 };
 const sideTxt = (s: string) => (s === "BOTH" ? "TOP＋BOT" : s || "—");
 const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12: false }) : "—");
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存" };
 
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {

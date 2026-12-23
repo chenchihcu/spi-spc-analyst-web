@@ -2,6 +2,7 @@
    通訊格式與現行版 RecDB 相同（/api/records）；解析與換算交給 engine.mjs，和現行版走同一套函式。 */
 import { placeFromRecord, runFromRecord, specFromRecord } from "./engine.mjs";
 import type { Run } from "./engine.mjs";
+import { errText } from "../app/format.mts";
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -202,7 +203,7 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
       spec = await defaultSpec(fetchFn, rec.part);
       notes.push(spec ? `規格：料號 ${rec.part} 預設規格 v${spec.rec.ver}` : `規格：料號 ${rec.part} 沒有預設規格，判定與能力指標要等規格定義`);
     } catch (e) {
-      notes.push(`規格：無法取回料號規格（${e instanceof Error ? e.message : String(e)}），判定與能力指標要等規格定義`);
+      notes.push(`規格：無法取回料號規格（${errText(e)}），判定與能力指標要等規格定義`);
     }
   }
   const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil, decimalSep });
