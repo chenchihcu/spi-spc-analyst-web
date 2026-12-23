@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { loadCore, baseState } = require('../tests/_load.js');
+const { loadCore } = require('../tests/_load.js');
 
 export function mulberry32(a) {
   return function() {

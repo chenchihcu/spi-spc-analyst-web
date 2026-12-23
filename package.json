@@ -1,6 +1,6 @@
 {
   "name": "spi-spc-analyst",
-  "version": "10.110.0",
+  "version": "10.111.0",
   "private": true,
   "description": "SPI·SPC 分析台：錫膏印刷檢測數據的問題偵測與試產分析",
   "imports": {
@@ -25,15 +25,21 @@
     "verify:ui:baseline": "node tools/ui-gate-run.mjs --init-baseline",
     "verify:ui:ci": "node tools/ui-gate-ci.mjs",
     "pr:merge-check": "node tools/pr-merge-sync.mjs --check-json",
-    "pr:merge-sync": "node tools/pr-merge-sync.mjs --sync"
+    "pr:merge-sync": "node tools/pr-merge-sync.mjs --sync",
+    "lint": "eslint ."
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@playwright/test": "1.56.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "fake-indexeddb": "6.2.4",
+    "globals": "17.15.1",
     "jsdom": "24.1.3",
     "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
     "vite": "6.3.5",
     "wrangler": "4.151.0"
   },

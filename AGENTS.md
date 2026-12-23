@@ -5,7 +5,7 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 
 ## 發布與部署
 
-- **GitHub main 觸發正式發布**：已核實連接的 repository 為 `chenchihcu/spi-spc-analyst-web`、production branch 為 `main`。經授權 commit／push 或 PR 合併到 main 後，由 Cloudflare Git integration build 並部署正式 Worker；建置耗時不固定，不能以推送成功或等待固定秒數判定部署完成。測試關卡由 GitHub Actions `Test & Build`（`release-check`、`test:slow`、build、Worker dry-run）在 PR 與 main 上執行；Cloudflare 的 build command 只做 `npm ci && npm run build:cloudflare`，不重跑整套測試。推送／合併授權仍依本次使用者指示與 `website-ship.md`，本條不新增授權。PR 若新增 `cloudflare/migrations/*`，合併前先執行 `npx wrangler d1 migrations list spi-spc --remote`；未套用時先備份（放在 repo 外，release-check 的機密掃描會擋下 repo 內的備份）、在本機副本演練、經使用者核准套用，再合併。
+- **GitHub main 觸發正式發布**：已核實連接的 repository 為 `chenchihcu/spi-spc-analyst-web`、production branch 為 `main`。經授權 commit／push 或 PR 合併到 main 後，由 Cloudflare Git integration build 並部署正式 Worker；建置耗時不固定，不能以推送成功或等待固定秒數判定部署完成。測試關卡由 GitHub Actions `Test & Build`（`npm run lint`（ESLint，設定見 `eslint.config.mjs`，舊版 `src/ui`、`src/core` 不列入）、`release-check`、`test:slow`、build、Worker dry-run）在 PR 與 main 上執行；Cloudflare 的 build command 只做 `npm ci && npm run build:cloudflare`，不重跑整套測試。推送／合併授權仍依本次使用者指示與 `website-ship.md`，本條不新增授權。PR 若新增 `cloudflare/migrations/*`，合併前先執行 `npx wrangler d1 migrations list spi-spc --remote`；未套用時先備份（放在 repo 外，release-check 的機密掃描會擋下 repo 內的備份）、在本機副本演練、經使用者核准套用，再合併。
   - 檢查：合併前遠端 migration 清單回報 `No migrations to apply`。
   - 發布讀回：記錄 Git commit、Cloudflare build 狀態、部署 version／流量、正式 URL／HTTP status；資料庫路徑依下一條驗證。多個提交並行建置時，逐一對應來源，不以較新的手動部署替另一個 Git build 作證。
   - 工具受阻：CLI 在啟動前被政策拒絕代表命令未執行，不是 build 失敗；檢查既有核准入口，或以 Chrome 讀取 Cloudflare 狀態。Chrome 安全檢查中止時停止該路徑，列明 not verified、風險及下一項讀回；不以空提交、改連線設定或手動部署繞過。Actions 因付款／額度未執行時記為無測試結果；依 `website-ship.md` 與實際 required checks 繼續處理。
