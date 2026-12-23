@@ -6,6 +6,7 @@ import type { PartSpecWin } from "./engine.mjs";
 import { fetchBytes, listPlaces, listSpecsInfo, setDefaultSpec, uploadRecord } from "./cloud.mts";
 import type { CloudRecord } from "./cloud.mts";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
+import { parseNumInput } from "../domain/num-parse.mjs";
 import { taipeiToday } from "../app/taipei-date.mts";
 import { errText } from "../app/format.mts";
 
@@ -177,7 +178,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
 interface SpecRow { lsl: string; tgt: string; usl: string }
 const cellTxt = (v: number | null | undefined) => (v == null ? "" : String(v));
 const rowOf = (w: PartSpecWin | null | undefined): SpecRow => ({ lsl: cellTxt(w && w.lsl), tgt: cellTxt(w && w.tgt), usl: cellTxt(w && w.usl) });
-const numOrNull = (s: string) => (s.trim() === "" ? null : Number(s));
+const numOrNull = (s: string) => (s.trim() === "" ? null : parseNumInput(s) ?? NaN);
 const winOf = (r: SpecRow) => ({ lsl: numOrNull(r.lsl), tgt: numOrNull(r.tgt), usl: numOrNull(r.usl) });
 type GroupRows = Record<string, Record<string, SpecRow>>;
 const initRows = (): Record<string, SpecRow> => {

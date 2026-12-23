@@ -1,5 +1,6 @@
 /* ui/boot.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { addZone } from "../domain/stencil-view.mjs";
+import { parseNumInput } from "../domain/num-parse.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { AIAG_CONSTANTS, EVIDENCE_KINDS, HIGH_DENSITY_3D_THRESHOLD, PENDING_VERIFY_LABEL, S, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES, aggregateParetoByVendor, analyze, aoiCorr, buildDiagnosticModel, buildFocusedProblems, buildRows, buildStatsData, compXY, computeLocalOosDensity, computePadCoverage, computeSidedPpmBlock, computeXbarR, createZipStored, crossEvidenceKind, csvTable, densityColor, diagnosticMatch, diagnosticSource, fastMcd2D, fmtNowUtc8, focusDomainOf, focusedProblemsMd, formatSidedPpmBlock, formatUtc8Date, hasSpatialXY, hasValidSpatialXY, headerPlaceUnit, hotellingT2, issueFactsEvidenceKind, issuesCsv, issuesMd, issuesXlsx, minMax, normPadKey, overallVerdict, paretoGroupKey, parseAOI, parseGRR, parseGeometryPadListCsv, passFailMatrix, realXY, relChartDuplicateReason, safeId, sampleAOI, sampleData, sampleGRR, samplePhmeCSV, scatterDisplayDisclosure, scopeLabel, scopePart, scopeParts, shapiroWilk, spatialChartUnavailableText, specWin, statsDataCsv, updatePadCoverageState, validateKbRulesPayload } from "../core/core.mjs";
 import { drawVec, getT2BoardsData, renderAdv, renderBoardProfileXYUI, renderHotellingT2UI, renderLISAUI, renderOrientationUI, renderRelChartUI, setWipe } from "../render/advanced.mjs";
@@ -37,7 +38,7 @@ $("#railSpecBtn").onclick=$("#btnGoStencilThk").onclick=()=>{setTab("data");setS
   cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end)})();
 $("#chkStep").onchange=e=>setStep(e.target.checked);
 $("#btnAddZone").onclick=()=>{S.selZone=addZone(S);zonesChanged()};
-$("#inStencil2").onchange=e=>applyStencil(parseFloat(e.target.value));
+$("#inStencil2").onchange=e=>applyStencil(parseNumInput(e.target.value) ?? NaN);
 (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>{if(typeof Worker!=="undefined")detWorker()});
 $("#ctxBack").onclick=()=>{const id=S.ctx&&S.ctx.id;S.ctx=null;setTab("issues/list");if(id)setTimeout(()=>flashIssue(id),60)};
 $("#ctxClose").onclick=()=>{S.ctx=null;showCtx()};

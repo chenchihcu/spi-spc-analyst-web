@@ -25,6 +25,7 @@ import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
 import { specTgtFallback } from "../domain/scope.mjs";
+import { parseNumInput } from "../domain/num-parse.mjs";
 import { loadSpiKbRules } from "../infra/kb-rules.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
 loadSpiKbRules();
@@ -220,8 +221,8 @@ export function withAperture(run, g, field, value) {
   const c = (cfg.aperture.groups[g] = cfg.aperture.groups[g] || {});
   if (field === "shape") c.shape = value === "rect" || value === "round" ? value : "pad";
   else {
-    const v = parseFloat(String(value));
-    if (String(value) === "" || !isFinite(v)) delete c[field];
+    const v = parseNumInput(value);
+    if (v === null) delete c[field];
     else c[field] = v;
   }
   return { ...run, cfg };

@@ -1,5 +1,6 @@
 /* ui/data-import.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { DEF_ZONES } from "../domain/stencil-view.mjs";
+import { parseNumInput } from "../domain/num-parse.mjs";
 import { ALL_GRP, AN_STORE, DEF_SPECS, FACT, FIELDS, METRICS, PART_SPEC_METRICS, PLACE_COLS, S, WIDE_KEY_COLS, autoMap, buildRows, csvTable, findCol, guessOpts, headerPlaceUnit, hpctToH, isWide, normH, partSpecBodyCheck, partSpecEncode, partSpecToState, placementSide, safeId, sampleData, specWin, stateToPartSpec, wideCols, wideRole } from "../core/core.mjs";
 import { __set_pmapCache, renderPmap, renderTab } from "../render/issues.mjs";
 import { specDownloadInfo } from "../render/print.mjs";
@@ -54,8 +55,8 @@ function renderSpecTbl(){const sm=S.specSrc==="sample",part=runPart(),v=specView
   $("#specTblErr").textContent="";
   const dis=!sm&&!part?" disabled":"";
   $("#specTbl").innerHTML=`<thead><tr><th>項目</th>${SPEC_Q.map(q=>`<th>${q[1]}</th>`).join("")}</tr></thead><tbody>`+SPEC_ROWS.map(([k,l,u])=>`<tr><th scope="row">${l} <span class="note">${k==="height"&&S.heightUnit==="unknown"?"單位未知":u}</span></th>${SPEC_Q.map(([q,ql])=>`<td><input type="number" step="any" id="sp-${k}-${q}" value="${v.specs[k]&&v.specs[k][q]!=null?v.specs[k][q]:""}" data-k="${k}" data-q="${q}" aria-label="${l} ${ql}"${dis}></td>`).join("")}</tr>`).join("")+"</tbody>";
-  $$("#specTbl input").forEach(i=>i.onchange=()=>{const k=i.dataset.k,q=i.dataset.q,raw=i.value.trim(),val=raw===""?null:parseFloat(raw);i.removeAttribute("aria-invalid");
-    if(raw!==""&&!Number.isFinite(val))return specFieldErr(i,"請輸入數字");
+  $$("#specTbl input").forEach(i=>i.onchange=()=>{const k=i.dataset.k,q=i.dataset.q,raw=i.value.trim(),val=raw===""?null:parseNumInput(raw);i.removeAttribute("aria-invalid");
+    if(raw!==""&&val===null)return specFieldErr(i,"請輸入數字");
     if(sm){
       if(k==="hpct"&&q!=="tgt"){const cand={...S.specs.hpct,[q]:val},err=specWinErr(cand);if(err)return specFieldErr(i,`高度 % 鋼板厚：${err}`);applyStencil(NaN,q==="lsl"?val:undefined,q==="usl"?val:undefined);return}
       const cand={...S.specs[k],[q]:val},err=specWinErr(cand);if(err)return specFieldErr(i,`${SPEC_ROWS.find(x=>x[0]===k)[1]}：${err}`);
@@ -67,8 +68,8 @@ function renderSpecTbl(){const sm=S.specSrc==="sample",part=runPart(),v=specView
   const rowsG=[];for(const g of Object.keys(v.groups).sort())for(const k of PART_SPEC_METRICS)if(v.groups[g][k])rowsG.push([g,k,v.groups[g][k]]);
   $("#specGrpTbl").innerHTML=`<thead><tr><th>元件群組</th><th>量測項目</th>${SPEC_Q.map(q=>`<th>${q[1]}</th>`).join("")}<th></th></tr></thead><tbody>`+(rowsG.length?rowsG.map(([g,k,w],i)=>`<tr><td><span title="${esc(g)}" style="display:inline-block;max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${esc(g)}</span></td><td>${SPEC_GL[k]}</td>${SPEC_Q.map(([q,ql])=>`<td><input type="number" step="any" id="spg-${i}-${q}" value="${w[q]!=null?w[q]:""}" data-i="${i}" data-q="${q}" aria-label="${esc(g)} ${SPEC_GL[k]} ${ql}"></td>`).join("")}<td><button type="button" data-delg="${i}" aria-label="移除 ${esc(g)} ${SPEC_GL[k]} 覆寫">移除</button></td></tr>`).join("")
     :'<tr><td colspan="6" class="note">尚無群組覆寫，所有元件群組都用上表全板規格。</td></tr>')+"</tbody>";
-  $$("#specGrpTbl input").forEach(i=>i.onchange=()=>{const[g,k]=rowsG[+i.dataset.i],raw=i.value.trim(),val=raw===""?null:parseFloat(raw);i.removeAttribute("aria-invalid");
-    if(raw!==""&&!Number.isFinite(val))return specFieldErr(i,"請輸入數字");const err=specEdit(k,i.dataset.q,val,g);if(err)return specFieldErr(i,`${g} ${SPEC_GL[k]}：${err}`);renderSpecTbl()});
+  $$("#specGrpTbl input").forEach(i=>i.onchange=()=>{const[g,k]=rowsG[+i.dataset.i],raw=i.value.trim(),val=raw===""?null:parseNumInput(raw);i.removeAttribute("aria-invalid");
+    if(raw!==""&&val===null)return specFieldErr(i,"請輸入數字");const err=specEdit(k,i.dataset.q,val,g);if(err)return specFieldErr(i,`${g} ${SPEC_GL[k]}：${err}`);renderSpecTbl()});
   $$("#specGrpTbl [data-delg]").forEach(b=>b.onclick=()=>{const[g,k]=rowsG[+b.dataset.delg],d=specDraft();if(d.groups[g]){delete d.groups[g][k];if(!Object.keys(d.groups[g]).length)delete d.groups[g]}d.dirty=true;saveRunsSoon();renderSpecTbl()});
   fillSelect($("#selSpecGrp"),[...new Set(S.rows.map(r=>r.group))].sort().map(g=>[g,g]),$("#selSpecGrp").value)}
 
@@ -646,7 +647,7 @@ const impFlowHost=$("#boxPickImport")||$("#impFlowSteps")?.closest(".card");
 
 
 /* 匯入：鋼板厚度必填（不再預設）；高度 % 依「套用當下」填寫的厚度換算 */
-const impThk=()=>{const v=parseFloat(($("#inImpStencil")||{}).value);return isFinite(v)?v:NaN};
+const impThk=()=>parseNumInput(($("#inImpStencil")||{}).value)??NaN;
 const thkOk=t=>isFinite(t)&&t>=30&&t<=300;
 /* 新回合的設定：料號有預設版就套用；沒有就鎖定到使用者定義並儲存為止 */
 function newRunCfg(thk,ps){const c=snapCfg();c.stencil=thk;c.specDraft=null;
