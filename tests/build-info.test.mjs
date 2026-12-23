@@ -35,7 +35,9 @@ test('build 產物的主頁與 build-info 都寫入本次 build 時間', async (
   assert.ok(!fs.existsSync(path.join(dir, 'dist', 'classic')), '舊版主畫面已移除，不再部署');
   assert.equal(builtOf(fs.readFileSync(path.join(dir, 'dist', 'offline', 'spi-spc-offline.bin'), 'utf8')), built, '離線版寫入本次 build 時間');
   const info = await import(pathToFileURL(path.join(dir, 'build-info.mjs')).href);
-  assert.deepEqual({ ...info }, { APP_VERSION, APP_BUILT: built });
+  const { CSP_SCRIPT_HASHES, ...rest } = info;
+  assert.deepEqual(rest, { APP_VERSION, APP_BUILT: built });
+  assert.ok(CSP_SCRIPT_HASHES.length >= 2, 'build-info 帶首頁與登入頁的內嵌 script 雜湊');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
