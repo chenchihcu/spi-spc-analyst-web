@@ -2,6 +2,14 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.119.0 — 2026-12-22（健檢 M12：統計核心不做網路讀取、不讀畫面）
+
+- 製程知識庫規則的下載從統計核心 `stats-base.mjs` 移到新的基礎設施層 `src/infra/kb-rules.mjs`；統計核心只留 `applySpiKbRules`（驗證格式與指紋後套用）。`core.mjs` 不再在匯入時自動發出網路請求，改由新版介面與舊版頁面啟動時各自載入；舊版頁面在載入完成後重畫交叉分析頁的邏輯也移到頁面這一層。
+- 問題清單 Markdown（`issuesMd`）不再自己讀畫面上的 `#appVer`、`#appBuilt`，改由畫面層傳入；沒傳時用 `lib/version.mjs` 的版本。
+- ESLint 一併檢查 `src/infra`。
+- 統計基準比對完全相同。
+- 測試：新增 `tests/core-no-io.test.mjs`（src/core、src/domain 不呼叫 fetch、不讀 document；基礎設施層載入成功與失敗）。
+
 ## v10.118.0 — 2026-12-22（健檢 M11：統計核心循環匯入，stats-base 可單獨匯入）
 
 - 統計核心（src/core、src/domain）原本 11 個模組互相匯入成一個大循環，直接匯入 `stats-base.mjs` 會拋「Cannot access 'Phi' before initialization」。把量測列座標判斷抽成 `src/core/xy.mjs`、數字格式 `f` 抽成 `src/core/num-fmt.mjs`（兩者都不匯入任何模組），`stats-base`、`domain/state`、`domain/import` 因此脫離循環；長度 6 以內的循環從 89 條降到 36 條，所有核心模組都能單獨匯入。原本的匯出名稱不變（`spatial.mjs`、`analyze.mjs` 照樣轉出）。

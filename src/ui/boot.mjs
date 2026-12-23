@@ -21,6 +21,9 @@ import { __set_PICKER_HIGHLIGHT, openRecPickerModal, partHint, renderRecPicker, 
 import { LOAD_ERROR, LocalRec, RecDB, attachLayoutToRun, auditFp, computeQualitySnapshot, fmtTime, initLayoutForm, layoutIdsFor, loadStateModel, openLayoutRegister, recFind, recordView, refreshLayoutRow, renderAudit, renderRecords, runSrc, sha256js, srcInfo, updateLoadStates } from "./records-db.mjs";
 import { NO_DATA_MSG, closeAppSettings, needData, openAppSettings, reportMd, setupSubtabs } from "./report-export.mjs";
 import { APP, __set_zDrag, applyStencil, baseOpts, boardBounds, busy, chartCaptionFontPx, detWorker, drawZoneMap, holdRender, limitLabels, mapXf, normalizeRelChart, persist, recompute, renderGeomPadStatus, renderZones, runBusy, setStep, syncControls, vlines, zDrag, zonesChanged } from "./shell.mjs";
+import { loadSpiKbRules } from "../infra/kb-rules.mjs";
+// 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
+loadSpiKbRules({ onLoaded: () => { if (S.tab === "cross") renderTab(); } });
 if(OFFLINE&&$("#offlineBanner"))$("#offlineBanner").hidden=false;
 if($("#moreAppVer"))$("#moreAppVer").textContent=APP.ver;
 if($("#moreAppBuilt"))$("#moreAppBuilt").textContent=APP.built;

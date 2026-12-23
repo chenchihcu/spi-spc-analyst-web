@@ -3,6 +3,7 @@
 import "./_entry-options.mjs";
 import "../src/ui/app.mjs";
 import * as core from "../src/core/core.mjs";
+import { loadSpiKbRules } from "../src/infra/kb-rules.mjs";
 import * as dom from "../src/ui/dom.mjs";
 import * as shell from "../src/ui/shell.mjs";
 import * as compScope from "../src/ui/comp-scope.mjs";
@@ -34,6 +35,7 @@ for (const ns of [core, dom, shell, compScope, dataImport, reportExport, ai, boo
 }
 // 原 SPI_MODULES 中不是單純名稱的項目
 Object.assign(hook, {
+  loadSpiKbRules: (o) => loadSpiKbRules({ fetchFn: (...a) => window.fetch(...a), ...(o || {}) }),
   getSpiKbRules: () => core.SPI_PROCESS_KB_RULES,
   getSpiKbRulesLoadError: () => core.SPI_KB_RULES_LOAD_ERROR,
   getPlace: () => dataImport.PLACE,

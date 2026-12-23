@@ -25,6 +25,9 @@ import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
 import { specTgtFallback } from "../domain/scope.mjs";
+import { loadSpiKbRules } from "../infra/kb-rules.mjs";
+// 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
+loadSpiKbRules();
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];

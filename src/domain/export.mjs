@@ -5,6 +5,7 @@ import { SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES } f
 import { currentGroupBasis } from "./import.mjs";
 import { scopeLabel } from "./scope.mjs";
 import { S } from "./state.mjs";
+import { APP_BUILT, APP_VERSION } from "../../lib/version.mjs";
 /* 匯出 CSV：文字以 = + - @ 或定位／換行字元開頭時前面加 '，避免在 Excel 開啟時被當成公式執行；純數值（含 -1.5、+3%）維持數值 */
 function toCSV(rows){return rows.map(r=>r.map(v=>{let s=v==null?"":String(v);if(typeof v==="string"&&/^[=+\-@\t\r]/.test(s)&&!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?%?$/i.test(s))s="'"+s;return/[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(",")).join("\n")}
 
@@ -241,11 +242,12 @@ function fmKbDetailsHtml(ruleIds){
   return `<div style="margin-top:6px;padding:6px 10px;background:var(--surface2);border-radius:4px;font-size:var(--fs-caption)"><b style="color:var(--ink)">SPI 製程對應知識庫規則：</b>${body}</div>`;
 }
 
-function issuesMd(F, st){
+/** 問題清單 Markdown。版本與建置時間由呼叫端傳入（domain 層不讀畫面，健檢 M12）；沒傳時用 APP_VERSION／APP_BUILT */
+function issuesMd(F, st, meta = {}){
   if(!F)F=(st&&st.F)||S.F||[];
   if(!st)st=S;
-  const ver=typeof document!=="undefined"?((document.querySelector("#appVer")||{}).textContent||""):(typeof APP!=="undefined"?APP.ver:"");
-  const built=typeof document!=="undefined"?((document.querySelector("#appBuilt")||{}).textContent||""):(typeof APP!=="undefined"?APP.built:"");
+  const ver=meta.ver!=null?meta.ver:APP_VERSION;
+  const built=meta.built!=null?meta.built:APP_BUILT;
   const src=st.source||"";
   const sten=st.stencil||"";
   const stepOn=st.step&&st.step.on;
