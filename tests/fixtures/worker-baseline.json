@@ -1,0 +1,34 @@
+{
+  "schema": "spi-worker-baseline/1",
+  "generatedBy": "node tools/worker-baseline.mjs --snapshot",
+  "samples": {
+    "builtin-sample": {
+      "rows": 2900,
+      "analyze": "7e6570e569b8ee318534216f1993e372551b415529640f0292f30fca1a4e5723",
+      "detectIssues": "533d7f5cd4b8c13da9b86483f48fb9702b3405e83f2428700d6ccdf348c7345a",
+      "buildStatsData": "928e9c6abfb1af573aefc040740b0b85290ca673826435a0373a6226568aed42",
+      "combined": "06eca0e4b696f10ad9ea12da90696629fe8ce8b3643ddf77731e58a0c26a931e"
+    },
+    "24x1986": {
+      "rows": 47664,
+      "analyze": "9a4a40d77ff364afca2726488d37a1bacd8ebd746d2f69dba084e09ec9942bfd",
+      "detectIssues": "cd5fcc734d08bae1a17439ef139c7070560de529e663502c0755d61780093041",
+      "buildStatsData": "d7f060d4dd96bb6ef7fac64fcfd38b49585c2d7b94d9f4b4af2e3e2e630d4729",
+      "combined": "9f7382aa61e493b9c4ea5b1d955e912ebcd2f1ecb0367dafa3e2cfbd475acc85"
+    },
+    "100x477": {
+      "rows": 47700,
+      "analyze": "8fb6043194082dbda3edd079413b1b9771481e0d17567b6302945240c94f4e2a",
+      "detectIssues": "1223259e28cd17f071b09edc603b6e98b74904dba0fc6e5a6747765e0d1f398a",
+      "buildStatsData": "a0b64a8b7247ca2aee96d8b760721ce8d0b8a9f11063c8cd1ae8a3c39580278a",
+      "combined": "528e77007b1c1c5915034bcd36eed44ccc0c2d9ac3aed80f456f6e33f94e6c11"
+    },
+    "410x116": {
+      "rows": 47560,
+      "analyze": "c3622aac7d2cdd654ba222ddba9e4be873d38473b0803dfd594abdbf1c4560a3",
+      "detectIssues": "f14a0138bcc9e24dbb8e088dbf6db43f0004f9845b9616722e0c03ba58c19202",
+      "buildStatsData": "a069eb1473f5eafd983a7142b0a0223fae40eb8fbf75a3f3519bcc87d00d853c",
+      "combined": "721144d3543d7d22d724aaeb7d96a41048d681864227624521e50f95a7e3e6d5"
+    }
+  }
+}
