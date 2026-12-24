@@ -5,8 +5,8 @@ import { caCpScopeSpec } from "../render/capability.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { curRun, esc, toast } from "./data-import.mjs";
-import { $, $$ } from "./dom.mjs";
-import { save } from "./report-export.mjs";
+import { $, $$ } from "../next/dom.mjs";
+import { save } from "../next/report-export.mjs";
 import { getExtStats } from "./shell.mjs";
 /* ---------- AI ---------- */
 let aiAbort=null;

@@ -11,12 +11,12 @@ import { issuesCsvFile, issuesMdFile, issuesXlsxFile, statsCsvFile } from "./exp
 import { T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, selectPadForProfile, statusCol, stopPlay } from "./view3d.mjs";
 import { effectiveModelOf, exportAiMd, loadAiCfg, mdLite } from "../ui/ai.mjs";
 import { updateSettingsUi } from "../ui/boot-share.mjs";
-import { setTab } from "../ui/comp-scope.mjs";
+import { setTab } from "../next/comp-scope.mjs";
 import { IMP, PLACE, __set_IMP_NEXT, __set_PLACE, clearImportFieldErrors, clearImportValidationError, curRun, decodeBytes, esc, openModal, parsePlacement, placeSave, placeShow, recFields, renderImportSourceSummary, startImport, syncIdentityHints, toast, updateImportWorkflow, vendorUI, xlsxTable } from "../ui/data-import.mjs";
-import { $, $$ } from "../ui/dom.mjs";
+import { $, $$ } from "../next/dom.mjs";
 import { openRecPickerModal } from "../ui/place-proof.mjs";
 import { LOAD_ERROR, REF_UPLOAD_SUBMIT, RecDB, __set_UP_LAY_BYTES, __set_UP_LAY_FILE, __set_UP_LAY_PARSED, __set_UP_LAY_QUEUE, recFind, renderLayoutList, renderLayoutQueue, runSrc, srcLine, updateLoadStates } from "../ui/records-db.mjs";
-import { NO_DATA_MSG, exportBoardStatsCsv, exportDefectPadsCsv, exportReportMd, needData, needSpec, save } from "../ui/report-export.mjs";
+import { NO_DATA_MSG, exportBoardStatsCsv, exportDefectPadsCsv, exportReportMd, needData, needSpec, save } from "../next/report-export.mjs";
 import { APP, busy, chartCaptionFontPx, getExtStats, recompute, zoneCounts } from "../ui/shell.mjs";
 /* ---------- 問題地圖：板面焊墊圖（canvas，可縮放、拖曳） ---------- */
 function pmapLayout(){const L=curRun()&&curRun().info&&curRun().info.layout;return L&&L.geom&&L.geom.box&&L.level!=="none"&&!L.error?L:null}

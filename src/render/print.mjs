@@ -2,9 +2,9 @@
 import { S, formatUtc8Date } from "../core/core.mjs";
 import { __set_closeExportCenterModal, __set_openExportCenterModal, downloadDeliverablesQueue, safeFn, triggerExportByType } from "./problem-map.mjs";
 import { closeModal, curRun, esc, openModal, toast } from "../ui/data-import.mjs";
-import { $ } from "../ui/dom.mjs";
+import { $ } from "../next/dom.mjs";
 import { runSrc } from "../ui/records-db.mjs";
-import { needData } from "../ui/report-export.mjs";
+import { needData } from "../next/report-export.mjs";
 /* ---------- 列印／匯出 PDF：列印目前頁籤，固定用淺色，頁首附回合與設定資訊 ---------- */
 const EXPORT_GROUPS = [
   { title: "報告", items: [

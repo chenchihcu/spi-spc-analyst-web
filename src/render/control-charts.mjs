@@ -2,7 +2,7 @@
 import { METRICS, S, calcAcfPacf, f, scopeLabel, xbarSigTxt } from "../core/core.mjs";
 import { clickOpts, hasData } from "./overview.mjs";
 import { esc } from "../ui/data-import.mjs";
-import { $, css } from "../ui/dom.mjs";
+import { $, css } from "../next/dom.mjs";
 import { baseOpts, getExtStats, mk, withLimits } from "../ui/shell.mjs";
 /* ---------- 管制圖 ---------- */
 function drawCtrl(id,mini,context=null){const A=context?.A||S.A,c=context?.chart||S.chart,ng=css("--ng"),acc=css("--accent"),ink=css("--muted"),s2=css("--series2"),okc=css("--ok");

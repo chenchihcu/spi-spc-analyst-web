@@ -2,12 +2,17 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
-## v10.131.0 — 2026-12-24（新版版面修正：限寬主區、明確雙／三欄網格、整併第 3 層雙不良矩陣）
+## v10.133.0 — 2026-12-24（新版版面修正：限寬主區、明確雙／三欄網格、整併第 3 層雙不良矩陣）
 
 - 主區限寬 1680px，避免超寬螢幕將表格與圖表無限拉寬；雙欄／三欄改明確網格軌道，窄寬自動退欄。
 - 表格不限高全展開並脫離雙欄改滿寬（各元件群組能力、MorphCard／PauseCard、Sim3dCard 拆表）；整併第 3 層雙不良矩陣為單一滿寬矩陣，閱讀動線重排。
-- 本版基於 v10.130.0（含 Worker 背景偵測進度卡與健檢階段 3-1），版面改動與 detectPending 進度卡共存；統計邏輯未動。
-- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR #324。
+- 本版基於 v10.132.0（含 Worker 背景偵測進度卡與健檢階段 3-1、3-2），版面改動與 detectPending 進度卡共存；統計邏輯未動。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR #329。
+## v10.132.0 — 2026-12-24（健檢階段 3-2：舊模組分批搬遷，第一批）
+
+- `src/ui/dom.mjs`、`comp-scope.mjs`、`report-export.mjs` 三個最小模組（合計約 25 KB）搬到 `src/next/`，所有引用（新版 engine、render、其餘 ui、測試入口）改指新路徑。純搬移，邏輯不變；僅修搬入新版 lint 範圍後的三處：移除 report-export 未用 import（toCSV、withScopeCsv）、comp-scope 空區塊加註解。
+- 搬遷順序（其餘 5 檔後續批次）：boot-share（18.7 KB）→ shell（35.5 KB）→ records-db（54.9 KB，3-3 與 HTTP 用戶端合併一併）→ ai（58.2 KB）→ data-import（67.2 KB）→ place-proof（108.7 KB）。app.mjs／boot.mjs 留 3-4 與離線版一併。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
 
 ## v10.130.0 — 2026-12-24（健檢階段 3-1：舊版退場，刪無呼叫者）
 

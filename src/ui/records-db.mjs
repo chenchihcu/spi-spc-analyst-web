@@ -5,7 +5,7 @@ import { PICKER_TAB, RETURN_TAB_AFTER_UPLOAD, __set_RETURN_TAB_AFTER_UPLOAD, ope
 import { T, build3D } from "../render/view3d.mjs";
 import { deepClean } from "./boot-share.mjs";
 import { PLACE, closeConfirmModal, closeModal, curRun, esc, openConfirmModal, readBuf, toast } from "./data-import.mjs";
-import { $ } from "./dom.mjs";
+import { $ } from "../next/dom.mjs";
 import { REC_SPECS, measurementLink, openRecDeleteModal, openRecPickerModal, refreshPartList, renderRecPicker } from "./place-proof.mjs";
 import { recompute } from "./shell.mjs";
 /* ---------- 量測紀錄與座標檔資料庫：網站版存在雲端（/api/records，登入者共用）；claude.ai 與本機檔案存在這台電腦的瀏覽器 ---------- */
