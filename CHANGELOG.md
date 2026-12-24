@@ -2,6 +2,14 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.129.0 — 2026-12-24（健檢階段 2-2：問題偵測移背景執行緒）
+
+- 範圍內超過 2 萬筆時，問題偵測（detectIssues，佔冷算阻塞約八成）改在 Web Worker 背景計算，畫面顯示「正在偵測問題（背景計算）」與 11 階段進度，不再凍結；2 萬筆以下維持同步計算。量測列只在第一次傳入 Worker，之後改設定只傳設定；快速切換設定時舊結果丟棄，不會蓋掉新結果。
+- Worker 以 Vite inline 打包成 blob，符合現行 CSP 的 worker-src，不需改 CSP，report-only 觀察不受影響。Worker 不可用或計算失敗時自動改回同步計算，功能不壞。
+- 正確性：Worker 路徑與同步路徑共用同一個 detectIssues；背景算出的 hpct 套回主執行緒的列，畫面讀到的值與同步路徑一致。`tools/worker-baseline.mjs --check` 快照逐位元一致，新增 `tests/worker-detect.test.mjs` 比對兩條路徑輸出與 hpct、門檻、降級、過期丟棄與 rows 只傳一次。
+- 量測（本機 Node 模擬，瀏覽器實機未驗證）：4.7 萬筆同步偵測阻塞主執行緒約 1.8 秒；移 Worker 後主執行緒只付首次傳資料約 70 毫秒，計算約 1.4 秒在背景完成。
+- 測試：`npm test`、`npm run lint`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR。
+
 ## v10.128.0 — 2026-12-24（健檢階段 2-1：M10 分析移 Worker 前置盤點與基準）
 
 - 只做盤點與量測，不搬程式、正式站行為不變。盤點結論與基準數字見 `docs/spec-worker-analysis-baseline.md`：新版分析在主執行緒同步計算（App useMemo → engine compute* → analyze／detectIssues），4.7 萬筆冷算阻塞約 1.2–1.3 秒（本機 Node 量測，瀏覽器未驗證），detectIssues 佔約八成；舊版 detWorker 的精簡 payload、anWork 打包與進度回呼可供 2-2 借用，但組 Worker 的方式需改建置打包。

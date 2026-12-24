@@ -27,6 +27,8 @@ import { buildCompare } from "../app/compare.mts";
 import { specTgtFallback } from "../domain/scope.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
 import { loadSpiKbRules } from "../infra/kb-rules.mjs";
+import DetectWorker from "./detect-worker.mjs?worker&inline";
+import { applyHpct } from "./detect-core.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
 loadSpiKbRules();
 
@@ -475,6 +477,122 @@ function computeDetailRaw(run, scope, pick) {
 function computeRelationsRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildRelations(analyze(S), S);
+}
+
+/* ---------- 問題偵測移背景執行緒（健檢階段 2-2，M10） ----------
+ * detectIssues 佔冷算阻塞約八成（docs/spec-worker-analysis-baseline.md）。範圍內超過 2 萬筆時，
+ * 先由 prepareIssues 把問題清單在 Worker 算好放進上面的 DETECT 快取，computeView 等同步路徑
+ * 直接命中快取，不再凍結畫面；2 萬筆以下維持同步。rows 只在 load 時傳一次留在 Worker，
+ * 之後只傳設定；世代編號（rows 參照）＋序號丟棄過期結果；Worker 不可用或失敗降級同步計算，
+ * 功能不壞。Worker 回傳的 hpct 套回主執行緒的列，與同步路徑就地改寫的值一致。 */
+export const WORKER_MIN_ROWS = 20000;
+let detWorker = null; // Worker 實例；false＝不可用，之後都走同步
+let detSeq = 0;
+let detLoadedGen = 0;
+const detGenOf = new WeakMap();
+let detGenN = 0;
+const detPending = new Map(); // seq → { resolve, rows, sig, onStage }
+let detWorkerFactory = null; // 測試注入假 Worker
+
+function genOfRows(rows) {
+  let g = detGenOf.get(rows);
+  if (!g) { g = ++detGenN; detGenOf.set(rows, g); }
+  return g;
+}
+
+function getDetWorker() {
+  if (detWorker !== null) return detWorker;
+  try {
+    detWorker = detWorkerFactory ? detWorkerFactory() : new DetectWorker();
+    detWorker.onmessage = (e) => {
+      const d = e.data || {};
+      const job = detPending.get(d.seq);
+      if (!job) return; // 過期或已取消的結果直接丟棄
+      if (d.op === "stage") { if (job.onStage) job.onStage(d.i, d.n, d.t); return; }
+      detPending.delete(d.seq);
+      if (d.op === "err" || d.gen !== job.gen) { job.resolve("fallback"); return; }
+      const F = d.F;
+      F.meta = d.meta;
+      F.rowsRef = job.rows;
+      applyHpct(job.rows, d.hpct);
+      let bySig = DETECT.get(job.rows);
+      if (!bySig) { bySig = new Map(); DETECT.set(job.rows, bySig); }
+      if (bySig.size >= 8 && !bySig.has(job.sig)) bySig.delete(bySig.keys().next().value);
+      bySig.set(job.sig, F);
+      job.resolve("worker");
+    };
+    detWorker.onerror = () => {
+      detWorker = false;
+      detLoadedGen = 0;
+      for (const job of detPending.values()) job.resolve("fallback");
+      detPending.clear();
+    };
+  } catch {
+    detWorker = false;
+  }
+  return detWorker;
+}
+
+/** 傳給 Worker 的狀態快照：設定深複製＋rows 參照（postMessage 時結構化複製）；與 setScope 寫入 S 的內容一致 */
+function detectState(run, scope) {
+  const saved = { ...S };
+  try {
+    const { rows } = setScope(run, scope, {});
+    const st = {};
+    for (const k of Object.keys(S)) {
+      if (k === "A" || k === "F") continue;
+      const v = S[k];
+      if (typeof v !== "function") st[k] = v;
+    }
+    st.rows = rows;
+    return { rows, st, sig: CUR_SIG };
+  } finally {
+    for (const k of Object.keys(S)) if (!(k in saved)) delete S[k];
+    Object.assign(S, saved);
+  }
+}
+
+/**
+ * 大量資料時先在背景執行緒算好問題清單（結果進 DETECT 快取，computeView 直接取用）。
+ * 回傳 "cache"（已有結果）／"sync"（2 萬筆以下，同步路徑）／"worker"（背景算好）／
+ * "fallback"（Worker 不可用或失敗，改同步計算）／"stale"（已被更新的請求取代）。
+ * onStage(i, n, 名稱) 收到 11 階段進度。
+ */
+export function prepareIssues(run, scope, onStage) {
+  const { rows, st, sig } = detectState(run, scope);
+  const bySig = DETECT.get(rows);
+  if (bySig && bySig.has(sig)) return Promise.resolve("cache");
+  if (rows.length <= WORKER_MIN_ROWS) return Promise.resolve("sync");
+  const w = getDetWorker();
+  if (!w) return Promise.resolve("fallback");
+  const gen = genOfRows(rows);
+  const seq = ++detSeq;
+  // 同一時間只留最新請求：舊請求標記 stale，結果回來也會被丟棄
+  for (const [oldSeq, job] of detPending) { detPending.delete(oldSeq); job.resolve("stale"); }
+  return new Promise((resolve) => {
+    detPending.set(seq, { resolve, rows, sig, gen, onStage });
+    try {
+      if (detLoadedGen !== gen) {
+        w.postMessage({ op: "load", gen, st }); // rows 只傳這一次，留在 Worker
+        detLoadedGen = gen;
+      }
+      const { rows: _rows, ...set } = st;
+      w.postMessage({ op: "detect", seq, gen, set }); // 之後只傳設定
+    } catch {
+      detPending.delete(seq);
+      detWorker = false;
+      detLoadedGen = 0;
+      resolve("fallback");
+    }
+  });
+}
+
+/** 測試注入假 Worker 工廠（傳 null 還原）；正式路徑不呼叫 */
+export function __setDetectWorkerFactoryForTest(factory) {
+  detWorkerFactory = factory;
+  detWorker = null;
+  detLoadedGen = 0;
+  detPending.clear();
 }
 
 /** 回合全板的問題清單（同一份量測列只算一次） */
