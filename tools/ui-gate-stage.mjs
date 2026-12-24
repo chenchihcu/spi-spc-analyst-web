@@ -22,6 +22,28 @@ const stage = join(runRoot, 'stage');
 const distSrc = join(root, process.env.UI_GATE_DIST || 'dist');
 const wranglerBin = join(root, 'node_modules/wrangler/bin/wrangler.js');
 
+const GATE_USER = 'ui-gate@example.invalid';
+
+function gateWorker(productEntry) {
+  return `import product from ${JSON.stringify(productEntry)};
+import { COOKIE, issueToken } from './lib/auth-handler.mjs';
+
+export default {
+  ...product,
+  async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname === '/__ui-gate/home') {
+      const token = await issueToken(env, ${JSON.stringify(GATE_USER)});
+      return new Response(null, {
+        status: 303,
+        headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': COOKIE + '=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax' },
+      });
+    }
+    return product.fetch(req, env, ctx);
+  },
+};
+`;
+}
+
 async function main() {
   await mkdir(stage, { recursive: true });
   for (const folder of ['cloudflare', 'lib']) {
@@ -40,8 +62,11 @@ async function main() {
 
   const source = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'));
   const iter = Number(source.vars?.AUTH_KDF_ITER || 600000);
+  // 只存在於隔離測試環境的入口：關卡的頁面檢查不會登入，/__ui-gate/home 以測試帳號發一張正常的登入憑證再轉到首頁。
+  // 產品的 Worker 不含這個路徑；帳號、密碼與金鑰每次執行都重新亂數產生，只在 127.0.0.1 使用。
+  await writeFile(join(stage, 'gate-worker.mjs'), gateWorker(source.main));
   const config = {
-    main: source.main,
+    main: './gate-worker.mjs',
     compatibility_date: source.compatibility_date,
     assets: {
       directory: './dist',
@@ -64,7 +89,7 @@ async function main() {
   if (source.compatibility_flags) config.compatibility_flags = source.compatibility_flags;
   await writeFile(join(stage, 'wrangler.json'), JSON.stringify(config, null, 2) + '\n');
 
-  const user = 'ui-gate@example.invalid';
+  const user = GATE_USER;
   const password = randomBytes(24).toString('hex');
   const pepper = randomBytes(32).toString('hex');
   const secret = randomBytes(32).toString('hex');

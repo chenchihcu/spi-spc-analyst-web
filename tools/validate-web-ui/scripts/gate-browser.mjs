@@ -252,3 +252,31 @@ export async function runLayout(page, rt, isMobile) {
     return [{ rule: 'L0', target: 'page', detail: `layout check could not run: ${String(err.message || err).slice(0, 200)}` }];
   }
 }
+
+/**
+ * Identity of a control across pages, flows and runs: "<pathname>|<role>|<name>". Digits in the name
+ * become # so counts and ids ("Case 1234") do not split one control into many. Runs in the page.
+ */
+export function controlKey(target) {
+  const IA = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=checkbox],[role=switch],[role=menuitem],[role=radio],[role=option],summary';
+  const el = target && target.closest ? target.closest(IA) : null;
+  if (!el) return null;
+  const tag = el.tagName.toLowerCase();
+  const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'input' ? 'input:' + (el.type || 'text') : tag);
+  const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
+  // Accessible-name order: aria-label, label, then content for buttons/links; placeholder/title for fields.
+  const field = tag === 'input' || tag === 'select' || tag === 'textarea';
+  const name = (el.getAttribute('aria-label') || label
+    || (field ? el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || ''
+      : el.innerText || el.value || el.getAttribute('title') || '')).replace(/[✓✔☑]/g, '').trim().replace(/\s+/g, ' ').replace(/\d+/g, '#').slice(0, 40); // a selection mark is state, not identity
+  // Controls of the app chrome (outside <main>) are the same control on every page.
+  const inMain = !!el.closest('main,[role=main]') || !document.querySelector('main,[role=main]');
+  return `${inMain ? location.pathname : '*'}|${role}|${name}`;
+}
+
+/** Init script that reports every control a flow operates to the binding __uiGateHit. */
+export function hitScript() {
+  return `(() => { const keyOf = ${controlKey.toString()};
+  const send = (e) => { try { const k = keyOf(e.target); if (k && window.__uiGateHit) window.__uiGateHit(k); } catch (_) {} };
+  for (const t of ['click', 'input', 'change', 'keydown']) document.addEventListener(t, send, true); })();`;
+}

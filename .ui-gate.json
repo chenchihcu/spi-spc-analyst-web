@@ -30,6 +30,12 @@
       "path": "/__login",
       "ready": "#loginForm",
       "routes": []
+    },
+    {
+      "name": "home",
+      "path": "/__ui-gate/home",
+      "ready": "[data-testid=cloud-panel]:has-text('雲端還沒有量測紀錄')",
+      "routes": []
     }
   ],
   "mask": [".ver", "#appBuilt", "#appVer"],
@@ -40,25 +46,21 @@
     }
   ],
   "allowRequests": [],
-  "layoutIgnore": [
-    {
-      "selector": "span.field:has(#pass)",
-      "rules": ["L4"],
-      "reason": "登入密碼欄內嵌顯示切換鈕為刻意堆疊，與 verify 登入表單一致"
-    }
-  ],
-  "timeouts": { "testMs": 180000 },
+  "layoutIgnore": [],
+  "timeouts": { "testMs": 180000, "runS": 2400 },
   "workers": 1,
   "visual": { "maxDiffPixelRatio": 0.001, "threshold": 0.2 },
   "baselineDir": "tests/ui-baseline/{platform}",
   "features": [
     {
       "name": "app-shell",
-      "paths": ["spi-spc.html", "src/next/**", "src/app/**", "vendor/**"],
+      "paths": ["spi-spc.html", "src/next/**", "src/app/**", "vendor/**", "tests/ui-baseline/**", ".ui-gate.json"],
+      "pages": ["home"],
       "flows": [
         "tests/flows/app-tabs.flow.spec.mjs",
         "tests/flows/duo-landscape.flow.spec.mjs",
         "tests/flows/header-version.flow.spec.mjs",
+        "tests/flows/home.flow.spec.mjs",
         "tests/flows/next-app.flow.spec.mjs"
       ],
       "persists": false
@@ -66,6 +68,7 @@
     {
       "name": "login-page",
       "paths": ["lib/auth-handler.mjs", "tests/ui-baseline/**", ".ui-gate.json"],
+      "pages": ["login"],
       "flows": ["tests/flows/login.flow.spec.mjs"],
       "persists": false
     }

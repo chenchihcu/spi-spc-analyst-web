@@ -13,3 +13,4 @@
 
 - `baselineDir` 的 `{platform}`：基準圖分放 `tests/ui-baseline/win32/`（GitHub Actions）與 `tests/ui-baseline/darwin/`（本機 macOS）。Windows 圖取自 CI 的 `ui-gate-report`，Mac 圖在本機產生，兩者更換都要使用者看過並同意。
 - 一般執行缺基準圖時只回報失敗，不自動寫入。
+- 2026-12-25 補上 `controlKey`、`hitScript`（取自正本）：`tests/ui-gate/gate-fixture.mjs` 更新後會匯入 `hitScript`，缺少時 CI 的流程會全部失敗。CI 仍不檢查 G5 控制項涵蓋率，該項只在正本執行時檢查。

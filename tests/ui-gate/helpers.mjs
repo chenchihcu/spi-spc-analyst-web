@@ -11,7 +11,7 @@ export function loadCredentials() {
   return JSON.parse(fs.readFileSync(credPath, 'utf8'));
 }
 
-async function submitLogin(page, cred) {
+export async function submitLogin(page, cred) {
   await page.locator('#user').fill(cred.user);
   await page.locator('#pass').fill(cred.password);
   await page.locator('#go').scrollIntoViewIfNeeded();
