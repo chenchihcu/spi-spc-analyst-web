@@ -2,12 +2,19 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
-## v10.130.0 — 2026-12-24（新版版面修正：限寬主區、明確雙／三欄網格、整併第 3 層雙不良矩陣）
+## v10.131.0 — 2026-12-24（新版版面修正：限寬主區、明確雙／三欄網格、整併第 3 層雙不良矩陣）
 
 - 主區限寬 1680px，避免超寬螢幕將表格與圖表無限拉寬；雙欄／三欄改明確網格軌道，窄寬自動退欄。
 - 表格不限高全展開並脫離雙欄改滿寬（各元件群組能力、MorphCard／PauseCard、Sim3dCard 拆表）；整併第 3 層雙不良矩陣為單一滿寬矩陣，閱讀動線重排。
-- 本版基於 v10.129.0（含 Worker 背景偵測進度卡），版面改動與 detectPending 進度卡共存；統計邏輯未動。註：健檢階段 3-1 也可能使用 v10.130.0，先合併者為準，後者再調整版號。
+- 本版基於 v10.130.0（含 Worker 背景偵測進度卡與健檢階段 3-1），版面改動與 detectPending 進度卡共存；統計邏輯未動。
 - 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR #324。
+
+## v10.130.0 — 2026-12-24（健檢階段 3-1：舊版退場，刪無呼叫者）
+
+- 刪除 `cloudflare/storage.mjs`（111 行）：檔案自述「目前沒有呼叫者」，全 repo 零引用（新版／舊版／Worker／測試／工具 import 圖皆不可達，`createStore` 無任何呼叫）。D1＋R2 實際存取走 Worker 既有路徑，不受影響。
+- 刪除 `cloudflare/ai.mjs` 兩支無人使用的價格常數 `INPUT_PRICE_PER_M`／`OUTPUT_PRICE_PER_M`（含其專用 `defaultOpenAiRates`）；實際計價走 `lookupModelPricing` 即時查表，不受影響。
+- 盤點其餘舊模組：`src/ui/` 其餘 10 檔新版呼叫鏈仍在用（屬階段 3-2 分批搬遷，不刪）；`src/ui/app.mjs`／`boot.mjs` 只剩舊版入口與測試在用（屬 3-4，與 `spi-spc.html` 離線版去留一併處理，本版不碰）；vendor 函式庫以 `loadScript` 動態載入，保留。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
 
 ## v10.129.0 — 2026-12-24（健檢階段 2-2：問題偵測移背景執行緒）
 
