@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -22,8 +22,8 @@ import type { DeepSel } from "./deep.tsx";
 import { Bars, Boxes, ChartTip, Legend, LineLimit, LinkCtx, Scatter, inRange, niceTicks, useFitWidth, xLabels, yTickN } from "./charts.tsx";
 import type { BoardLink } from "./charts.tsx";
 import { textWidth } from "../app/ticks.mts";
-import { fetchBytes, listPlaces, openRecord, openShare, pageMeasurements } from "./cloud.mts";
-import type { CloudRecord, Opened } from "./cloud.mts";
+import { defaultSpec, fetchBytes, listPlaces, openRecord, openShare, pageMeasurements, specNoteOf } from "./cloud.mts";
+import type { CloudRecord, Opened, SavedSpec } from "./cloud.mts";
 import { ExportPanel } from "./exports.tsx";
 import { Sim3dCard } from "./sim3d.tsx";
 import { AiPanel } from "./ai.tsx";
@@ -53,6 +53,8 @@ interface RunMeta {
   /** 雲端紀錄開啟的回合：來源紀錄（匯出前核對狀態、逐板統計的工單）與實際套用的座標檔 */
   src?: RunSource | null;
   place?: { part: string; rev: string } | null;
+  /** 紀錄存檔時保存的料號規格；有保存才能在「存檔時」與「目前預設」之間切換 */
+  saved?: SavedSpec | null;
 }
 const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
 /** 本機量測檔要套用的受控座標檔（與現行版匯入時「受控座標檔」相同：只能選雲端已驗證的座標檔） */
@@ -195,7 +197,23 @@ export function App() {
   function onOpened(o: Opened) {
     const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
     const pre = traceFromRecord(o.rec, stencil);
-    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo, lot: o.rec.lot, part: o.rec.part, side: o.rec.side, sha256: o.rec.sha256 }, place: o.place });
+    loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo, lot: o.rec.lot, part: o.rec.part, side: o.rec.side, sha256: o.rec.sha256 }, place: o.place, saved: o.saved });
+  }
+
+  /** 只換這次分析套用的規格，雲端紀錄不改寫。回傳要給使用者看的說明（有切換時為空字串） */
+  async function switchSpec(r: Run, saved: SavedSpec, toSaved: boolean): Promise<string> {
+    const pick = toSaved ? saved.pick : await defaultSpec(fetch.bind(globalThis), saved.part);
+    if (!pick) return `料號 ${saved.part} 目前沒有預設規格，規格維持不變`;
+    if (!toSaved && saved.pick && pick.rec.sha256 === saved.pick.rec.sha256) return `目前預設規格就是存檔時的 v${saved.ver}，判定不變`;
+    setRuns((old) => old.map((x) => (x.id === r.id ? withPartSpec(x, pick) : x)));
+    // 舊規格算出的 AI 結論不留給新規格
+    setAiMap(({ [r.id]: _old, ...rest }) => rest);
+    const note = specNoteOf(pick, toSaved ? "" : `；存檔時是 v${saved.ver}`);
+    setMeta((m) => {
+      const cur = m[r.id] || NO_META;
+      return { ...m, [r.id]: { ...cur, notes: cur.notes.map((n) => (n.startsWith("規格：") ? note : n)) } };
+    });
+    return "";
   }
 
   function readyRun(r: Run) {
@@ -446,6 +464,8 @@ export function App() {
               onFileCancel={() => setFileAsk(null)}
               locked={locked}
               notes={notes}
+              saved={run ? (meta[run.id] || NO_META).saved || null : null}
+              onSwitchSpec={switchSpec}
               runs={runs}
               onPick={switchRun}
               onRemove={removeRun}
@@ -769,6 +789,8 @@ function LoadPage(props: {
   onFileCancel: () => void;
   locked: (keyof TraceInfo)[];
   notes: string[];
+  saved: SavedSpec | null;
+  onSwitchSpec: SwitchSpec;
   runs: Run[];
   onPick: (id: number) => void;
   onRemove: (id: number) => void;
@@ -839,6 +861,7 @@ function LoadPage(props: {
               )}
             </ul>
           )}
+          {run && props.saved && <SpecSwitch key={run.id} run={run} saved={props.saved} onSwitch={props.onSwitchSpec} />}
           {run && props.onOpenStencil && (
             <div className="charts">
               <button type="button" className="btn" onClick={props.onOpenStencil} data-testid="open-stencil">
@@ -992,7 +1015,35 @@ function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPla
   );
 }
 
-/** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與料號預設規格。 */
+type SwitchSpec = (r: Run, saved: SavedSpec, toSaved: boolean) => Promise<string>;
+/** 有保存存檔時規格的紀錄：這次分析改看目前預設規格，或改回存檔時的規格 */
+function SpecSwitch(props: { run: Run; saved: SavedSpec; onSwitch: SwitchSpec }) {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const onToday = (props.run.cfg.partSpec as { basis?: string } | null | undefined)?.basis === "today";
+  if (onToday && !props.saved.pick) return null;
+  async function go() {
+    setBusy(true);
+    setMsg("");
+    try {
+      setMsg(await props.onSwitch(props.run, props.saved, onToday));
+    } catch (e) {
+      setMsg("無法取回目前預設規格：" + errText(e) + "；規格維持不變");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="charts">
+      <button type="button" className="btn" onClick={go} disabled={busy} data-testid="spec-switch">
+        {onToday ? `改回存檔時的規格 v${props.saved.ver}` : "改用目前預設規格"}
+      </button>
+      {msg && <span className="mute small" role="status">{msg}</span>}
+    </div>
+  );
+}
+
+/** 雲端量測紀錄：清單、搜尋、開啟。開啟時核對原始檔指紋，套用當時的座標檔與存檔時保存的料號規格。 */
 function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () => void; onOpenSpec?: () => void; cloudGen?: number }) {
   const [recs, setRecs] = useState<CloudRecord[] | null>(null);
   const [next, setNext] = useState("");
@@ -1699,8 +1750,8 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
 }
 
 function specSource(run: Run) {
-  const ps = run.cfg.partSpec as { part?: string; ver?: number } | null | undefined;
-  if (run.cfg.specSrc === "part" && ps) return `料號 ${ps.part} 預設規格 v${ps.ver}`;
+  const ps = run.cfg.partSpec as { part?: string; ver?: number; basis?: string } | null | undefined;
+  if (run.cfg.specSrc === "part" && ps) return `料號 ${ps.part} 預設規格 v${ps.ver}${ps.basis === "saved" ? "（存檔時保存）" : ps.basis === "today" ? "（目前版本）" : ""}`;
   return run.sample ? "內建示範規格" : "示範規格（本機檔案）";
 }
 

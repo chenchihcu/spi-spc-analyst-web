@@ -1,7 +1,7 @@
 /* 新版面的雲端紀錄接口（基礎層）：列出量測紀錄、取回原始檔並核對指紋、取回當時的座標檔與料號預設規格。
    通訊格式與現行版 RecDB 相同（/api/records）；解析與換算交給 engine.mjs，和現行版走同一套函式。 */
-import { placeFromRecord, runFromRecord, specFromRecord } from "./engine.mjs";
-import type { Run } from "./engine.mjs";
+import { partSpecCanon, placeFromRecord, runFromRecord, specFromRecord } from "./engine.mjs";
+import type { Run, SpecPick } from "./engine.mjs";
 import { errText } from "../app/format.mts";
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
@@ -41,7 +41,10 @@ export interface Opened {
   notes: string[];
   /** 實際套用的座標檔（報告寫「已套用座標檔：料號 版次」）；沒有套用時為 null */
   place: { part: string; rev: string } | null;
+  /** 紀錄存檔時保存的料號規格；沒有保存（舊紀錄或當時沒有預設規格）時為 null，保存內容無法驗證時 pick 為 null */
+  saved: SavedSpec | null;
 }
+export interface SavedSpec { part: string; ver: number; pick: SpecPick | null }
 
 const MAX_RAW = 100 * 1048576;
 const str = (v: unknown) => (v == null ? "" : String(v));
@@ -162,23 +165,41 @@ export async function fetchBytes(fetchFn: FetchFn, rec: CloudRecord, what = "原
   return u8;
 }
 
-async function findRecord(fetchFn: FetchFn, id: string): Promise<CloudRecord | null> {
+async function rawRecord(fetchFn: FetchFn, id: string): Promise<Record<string, unknown> | null> {
   const j = await json(fetchFn, "/api/records?id=" + encodeURIComponent(id) + "&meta=1");
-  return j.record && typeof j.record === "object" ? recordOf(j.record as Record<string, unknown>) : null;
+  return j.record && typeof j.record === "object" ? (j.record as Record<string, unknown>) : null;
+}
+
+async function findRecord(fetchFn: FetchFn, id: string): Promise<CloudRecord | null> {
+  const r = await rawRecord(fetchFn, id);
+  return r && recordOf(r);
 }
 
 /** 料號預設規格；沒有預設版時回傳 null */
-async function defaultSpec(fetchFn: FetchFn, part: string) {
+export async function defaultSpec(fetchFn: FetchFn, part: string): Promise<SpecPick | null> {
   const j = await json(fetchFn, "/api/records?specs_for=" + encodeURIComponent(part));
   const list = Array.isArray(j.specs) ? (j.specs as Record<string, unknown>[]).map(recordOf) : [];
   const def = list.find((r) => r.isDefault);
   if (!def) return null;
-  return { rec: def, spec: specFromRecord(def, await fetchBytes(fetchFn, def, `規格 v${def.ver} `)) };
+  return { basis: "today", rec: def, spec: specFromRecord(def, await fetchBytes(fetchFn, def, `規格 v${def.ver} `)) };
+}
+
+/** 紀錄裡存檔時保存的規格：內容與料號檢查和規格檔相同，並重算指紋；不符就拋出，不改用別的規格 */
+async function savedSpecOf(part: string, proof: Record<string, unknown>): Promise<SpecPick> {
+  const bytes = new TextEncoder().encode(partSpecCanon(proof.snapshot ?? null));
+  const spec = specFromRecord({ part }, bytes);
+  if ((await sha256Hex(bytes)) !== str(proof.sha256)) throw new Error("指紋與存檔時不同");
+  return { basis: "saved", rec: { id: str(proof.id), part, ver: Number(proof.ver) || 0, sha256: str(proof.sha256), isDefault: false, user: str(proof.user), created: Number(proof.created) || 0 }, spec };
+}
+
+/** 規格說明（讀取結果與報告共用）：寫明版本，以及是存檔時保存的還是目前的預設 */
+export function specNoteOf(pick: SpecPick, tail = ""): string {
+  return `規格：料號 ${pick.rec.part} 預設規格 v${pick.rec.ver}${pick.basis === "saved" ? "（存檔時保存）" : "（目前版本）"}${tail}`;
 }
 
 /**
  * 開啟一筆量測紀錄成為分析回合，步驟與現行版相同：
- * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 料號預設規格（沒有就規格未定）→ 換算與建立量測列。
+ * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 存檔時保存的料號規格（紀錄沒有保存時用目前預設，都沒有就規格未定）→ 換算與建立量測列。
  */
 export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number, decimalSep?: "comma" | "dot"): Promise<Opened> {
   if (rec.lifecycle === "pending_review") throw new Error("待判定紀錄不能套用到正式分析");
@@ -197,11 +218,26 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
       notes.push("座標檔：當時的座標檔無法取回或缺少已驗證設定，這次不套用座標檔");
     }
   } else notes.push("座標檔：當時沒有使用座標檔，這次也不套用");
-  let spec = null;
+  let spec: SpecPick | null = null;
+  let saved: SavedSpec | null = null;
   if (rec.part) {
     try {
-      spec = await defaultSpec(fetchFn, rec.part);
-      notes.push(spec ? `規格：料號 ${rec.part} 預設規格 v${spec.rec.ver}` : `規格：料號 ${rec.part} 沒有預設規格，判定與能力指標要等規格定義`);
+      const full = await rawRecord(fetchFn, rec.id);
+      if (!full) throw new Error("找不到這筆紀錄");
+      const proof = (metaOf(full).specProof || {}) as Record<string, unknown>;
+      if (proof.state === "captured") {
+        saved = { part: rec.part, ver: Number(proof.ver) || 0, pick: null };
+        try {
+          spec = saved.pick = await savedSpecOf(rec.part, proof);
+          notes.push(specNoteOf(spec));
+        } catch (e) {
+          notes.push(`規格：存檔時保存的規格 v${saved.ver} 無法驗證（${errText(e)}），沒有套用；判定與能力指標要等規格定義`);
+        }
+      } else {
+        spec = await defaultSpec(fetchFn, rec.part);
+        const why = proof.state === "none" ? "；存檔時這個料號沒有預設規格" : "；這筆紀錄沒有保存存檔時的規格，無法確認當時的界限";
+        notes.push(spec ? specNoteOf(spec, why) : `規格：料號 ${rec.part} 沒有預設規格，判定與能力指標要等規格定義`);
+      }
     } catch (e) {
       notes.push(`規格：無法取回料號規格（${errText(e)}），判定與能力指標要等規格定義`);
     }
@@ -210,7 +246,7 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
   if (decimalSep) notes.push(`數值逗號：依您選的${decimalSep === "comma" ? "小數點" : "千分位"}`);
   if (stencil && run.cfg.stencil === stencil) notes.push(`鋼板厚度：依您填的 ${stencil} µm`);
-  return { run, rec, notes, place: placed };
+  return { run, rec, notes, place: placed, saved };
 }
 
 /** 匯出前核對來源紀錄目前的狀態（與現行版 save() 相同：每次匯出都重新讀一次，讀不到就停止匯出） */

@@ -84,6 +84,19 @@ export function specFromRecord(rec, bytes) {
   return sc.spec;
 }
 
+/** 料號規格 → 回合設定。basis：saved＝紀錄存檔時保存的規格，today＝目前預設規格 */
+function partSpecCfg(ps, stencil) {
+  const st = partSpecToState(ps.spec, stencil);
+  return { specSrc: "part", specs: st.specs, htol: st.htol, specsG: st.specsG, partSpec: { id: ps.rec.id, part: ps.rec.part, ver: ps.rec.ver || 0, sha: ps.rec.sha256, isDefault: !!ps.rec.isDefault, user: ps.rec.user || "", created: ps.rec.created || 0, note: ps.spec.note || "", stencilRef: ps.spec.stencilRef, groups: st.groups, basis: ps.basis || "today" } };
+}
+
+/** 回合改套另一份料號規格；量測列、鋼板厚度與其他設定不變 */
+export function withPartSpec(run, ps) {
+  const next = { ...run, cfg: { ...clone(run.cfg), ...clone(partSpecCfg(ps, run.cfg.stencil)) } };
+  delete next._slices;
+  return next;
+}
+
 /**
  * 量測表格 → 量測列。換算順序與現行版「從資料庫開啟並套用」相同：
  * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
@@ -128,11 +141,7 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   const raw = await tableOf(rec.name, bytes);
   const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep });
   const stencil = thkOk(thk) ? thk : 120;
-  let cfg;
-  if (ps) {
-    const st = partSpecToState(ps.spec, stencil);
-    cfg = { specSrc: "part", specs: st.specs, htol: st.htol, specsG: st.specsG, partSpec: { id: ps.rec.id, part: ps.rec.part, ver: ps.rec.ver || 0, sha: ps.rec.sha256, isDefault: !!ps.rec.isDefault, user: ps.rec.user || "", created: ps.rec.created || 0, note: ps.spec.note || "", stencilRef: ps.spec.stencilRef, groups: st.groups } };
-  } else cfg = { specSrc: "none", partSpec: null, specsG: null };
+  const cfg = ps ? partSpecCfg(ps, stencil) : { specSrc: "none", partSpec: null, specsG: null };
   const name = [rec.part, rec.rev, rec.side, rec.lot || rec.workOrder].filter(Boolean).join(" ") || String(rec.name || "量測紀錄").replace(/\.(csv|txt|tsv|xlsx)$/i, "");
   const run = makeRun(name, t.rows, t.metrics, { ...cfg, stencil }, false);
   run.heightUnit = t.heightUnit;
