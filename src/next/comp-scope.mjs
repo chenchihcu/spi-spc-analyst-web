@@ -4,10 +4,10 @@ import { SCROLL, renderTab, showCtx, showPanels } from "../render/issues.mjs";
 import { initMailPage, suspendDuoSim3D, updateRailSummary } from "../render/problem-map.mjs";
 import { T, stopPlay } from "../render/view3d.mjs";
 import { initAiPage } from "../ui/ai.mjs";
-import { initSharePage, loadMyShares } from "../ui/boot-share.mjs";
+import { initSharePage, loadMyShares } from "../next/boot-share.mjs";
 import { esc } from "../ui/data-import.mjs";
 import { $, $$ } from "./dom.mjs";
-import { recompute } from "../ui/shell.mjs";
+import { recompute } from "../next/shell.mjs";
 /* ---------- 元件範圍選單：輸入位號即時篩選，鍵盤上下選擇、Enter 套用、Esc 取消 ---------- */
 const COMP_MAX=200;let COMP_OPTS=[],COMP_ACT=-1;
 function compCandidates(){const P=scopeParts(S.rows),g=S.group,all=isAllGrp(g);return all?P.list:P.list.filter(p=>p.groups.includes(g))}

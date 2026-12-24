@@ -7,7 +7,7 @@ import { chartName } from "../render/overview.mjs";
 import { curRun, esc, toast } from "./data-import.mjs";
 import { $, $$ } from "../next/dom.mjs";
 import { save } from "../next/report-export.mjs";
-import { getExtStats } from "./shell.mjs";
+import { getExtStats } from "../next/shell.mjs";
 /* ---------- AI ---------- */
 let aiAbort=null;
 function mdLite(t){const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));let html="",inList=false;

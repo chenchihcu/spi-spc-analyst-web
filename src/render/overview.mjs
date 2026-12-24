@@ -6,7 +6,7 @@ import { drawPareto } from "./pareto-cross.mjs";
 import { setTab } from "../next/comp-scope.mjs";
 import { esc } from "../ui/data-import.mjs";
 import { $, $$ } from "../next/dom.mjs";
-import { recompute } from "../ui/shell.mjs";
+import { recompute } from "../next/shell.mjs";
 /* ---------- 總覽 ---------- */
 function hasData(){return Boolean(S.A && S.rows && S.rows.length);}
 function kpi(k,v,s,cls=""){return`<div class="kpi ${cls}"><span class="k">${k}</span><span class="v">${v}</span><span class="s">${s}</span></div>`}
