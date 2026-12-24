@@ -1,5 +1,5 @@
 /* core/issues.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
-import { _extStrokeNorm, calcAcfPacf, calcApertureOrientation, calcGChart, calcOffsetEllipse } from "../../lib/spi-stats-ext.mjs";
+import { _extStrokeNorm, calcAcfPacf, calcApertureOrientation, calcGChart, calcOffsetEllipse, orientationWithinGroups, padAxisDims } from "../../lib/spi-stats-ext.mjs";
 import { PENDING_VERIFY_LABEL } from "../../lib/windows-parity.mjs";
 import { alignFit, areaRatio, aspectRatio, geomAssumed, maxThkForAR, msaCheck, specFor, tP, welch, wipeScan } from "./advanced.mjs";
 import { anStore, clsOf, clsSig, f, hpctOf } from "./analyze.mjs";
@@ -1923,10 +1923,13 @@ function detectIssues(st,onStage){
     let hasDim=false;
     for(let i=0;i<R.length;i++){
       const r=R[i];
-      if((r.apl>0&&r.apw>0)||(r.padl>0&&r.padw>0)){hasDim=true;break;}
+      if(padAxisDims(r)){hasDim=true;break;}
     }
     if(hasDim){
-      const oriRes=calcApertureOrientation(R,"volume",st.sqDir==="X"?"X":"Y",{stencilUm:st.stencil||120});
+      // 不同元件群組的開孔尺寸與轉移率本來就不同，直接合併比較會把群組差異誤判成方向效應：
+      // 只比較同一群組內兩種方向都有的焊墊，並先扣掉群組水準（兩方向平均的中點）
+      const oriRows=orientationWithinGroups(R,"volume");
+      const oriRes=calcApertureOrientation(oriRows.rows,"volume",st.sqDir==="X"?"X":"Y",{stencilUm:st.stencil||120});
       extCore.orientation=oriRes;
       if(oriRes&&!oriRes.insufficient&&!oriRes.singleAxisOnly&&oriRes.parallel.n>=20&&oriRes.perpendicular.n>=20&&oriRes.p!=null&&oriRes.p<0.005&&Math.abs(oriRes.diff)>=3&&Math.abs(oriRes.cohenD)>=0.4){
         const dirWord=oriRes.diff>0?"平行（0°）高於垂直（90°）":"垂直（90°）高於平行（0°）";
@@ -1935,10 +1938,10 @@ function detectIssues(st,onStage){
           ents:[],score:2.3,
           rule_id:"M-25 開孔方向效應",rule_name:"0° 平行 vs 90° 垂直刮刀 Welch t 檢定",metric:lab("volume"),
           boards:"全部板",subboard:subOf(R),group:"ALL",refdes:"全部元件",
-          pads:`0° 平行 ${oriRes.parallel.n} 筆、90° 垂直 ${oriRes.perpendicular.n} 筆（來源：${oriRes.dimSource}）`,
+          pads:`0° 平行 ${oriRes.parallel.n} 個焊墊、90° 垂直 ${oriRes.perpendicular.n} 個焊墊（來源：${oriRes.dimSource}）`,
           observed:`0° 平均 ${f(oriRes.parallel.mean,1)}%、90° 平均 ${f(oriRes.perpendicular.mean,1)}%（差值 ${oriRes.diff>=0?"+":""}${f(oriRes.diff,2)}%，Cohen's d = ${f(oriRes.cohenD,2)}，p = ${oriRes.p<0.001?"<0.001":f(oriRes.p,4)}）`,
           limit:"方向差值 < 3% 或 |d| < 0.4 或 p ≥ 0.005",z:"不適用",p:oriRes.p<0.001?"<0.001":f(oriRes.p,4),
-          facts:[`刮刀沿 ${oriRes.sqDir} 軸印刷時，長軸平行與垂直開孔的體積轉移率出現顯著差異`],
+          facts:[`刮刀沿 ${oriRes.sqDir} 軸印刷時，長軸平行與垂直開孔的體積轉移率出現顯著差異`,`只比較同一群組內兩種方向都有的焊墊（${topList(oriRows.groups,10)}），已扣除群組間差異；每個焊墊取各板平均`],
           cause:"刮刀刃口挖錫效應（scooping）、刮刀壓力或角度偏高、開孔長邊方向受印刷壓力不均",conf:"中",
           action:"至「製程跡象 → 變異與開孔」檢視開孔方向效應圖與面積比分層，調整刮刀角度／壓力或評估開孔寬度補償",
           ev:null,go:{tab:"deep/var"}});

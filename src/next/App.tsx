@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -234,6 +234,10 @@ export function App() {
         const list = runsFromShare(d);
         if (!list.length) throw new Error("分享資料沒有量測值");
         loadRuns(list, false);
+        // 還原分享當時選的項目與元件範圍；資料裡已沒有的群組或元件不套用
+        const v = viewFromShare(d, list[0]);
+        if (v.metric) setMetric(v.metric);
+        setScope({ group: v.group, comp: v.comp, from: 1, to: 0 });
         setStarted(true);
         setLayer("l1");
       })
@@ -524,7 +528,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, srcOf: (id) => (meta[id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
             </>
           )}
@@ -1165,7 +1169,7 @@ function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void;
   const [from, to] = view.boardRange;
   const parts = [
     scope.group === "ALL" ? "全部元件群組" : scope.group,
-    scope.comp ? `元件 ${scope.comp}` : null,
+    scope.comp ? `元件 ${compLabel(run, scope.comp)}` : null,
     from === 1 && to === view.boardsTotal ? null : `第 ${from}–${to} 片`,
   ].filter(Boolean);
   const boardOpts = facts.boards.map((b, i) => (
@@ -1189,7 +1193,7 @@ function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void;
         <select value={scope.comp ?? ""} onChange={(e) => setScope({ ...scope, comp: e.target.value || null })}>
           <option value="">全部</option>
           {comps.map((c) => (
-            <option key={c}>{c}</option>
+            <option key={c.key} value={c.key}>{c.label}</option>
           ))}
         </select>
       </label>
@@ -1424,7 +1428,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; aiSel: AiSel; onOpenSettings?: () => void }
+interface OutProps { src: RunSource | null; srcOf: (id: number) => RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; aiSel: AiSel; onOpenSettings?: () => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -1469,7 +1473,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
       ) : tab === "ai" ? (
         <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
-        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
+        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric, srcs: [props.out.srcOf(pc.a.id), props.out.srcOf(pc.b.id)] } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (
         <ReportDoc {...props} />
       )}
@@ -1706,7 +1710,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
   const rel = useMemo<RelationsView>(() => computeRelations(run, scope, { metric: props.metric }), [run, scope, props.metric]);
   const ver = typeof document !== "undefined" ? document.querySelector("#appVer")?.textContent || "" : "";
   const now = new Date().toLocaleString("zh-TW", { hour12: false });
-  const range = [scope.group === "ALL" ? "全部元件" : `元件群組 ${scope.group}`, scope.comp ? `元件 ${scope.comp}` : "", `第 ${view.boardRange[0]}–${view.boardRange[1]} 片（共 ${view.boardsTotal} 片）`].filter(Boolean).join("，");
+  const range = [scope.group === "ALL" ? "全部元件" : `元件群組 ${scope.group}`, scope.comp ? `元件 ${compLabel(run, scope.comp)}` : "", `第 ${view.boardRange[0]}–${view.boardRange[1]} 片（共 ${view.boardsTotal} 片）`].filter(Boolean).join("，");
   const v = result.verdict;
   return (
     <>
@@ -2097,6 +2101,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
               <p className="small" data-testid="cacp-summary">
                 {x.cacp.pts.length} 個{x.cacpUnit}：健康 {x.cacp.counts.healthy}、偏心可調回 {x.cacp.counts.offCenter}、變異過大 {x.cacp.counts.highVar}、雙重失控 {x.cacp.counts.both}
                 {x.cacp.counts.zeroVar ? `；另有 ${x.cacp.counts.zeroVar} 個${x.cacpUnit}變異為零，沒有畫` : ""}
+                {x.cacp.noSpec ? `；另有 ${x.cacp.noSpec} 個${x.cacpUnit}沒有單一的雙邊規格，沒有畫` : ""}
               </p>
               <Scatter
                 xs={valid.map((p) => Math.max(-xLim, Math.min(xLim, p.ca)))}

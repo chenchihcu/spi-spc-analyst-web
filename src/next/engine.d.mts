@@ -129,7 +129,9 @@ export function computeBinRows(run: Run, scope: Scope, pick: ItemPick, i: number
 export interface DetailPick { metric: string; board: string | null; pad: string | null }
 export function computeDetail(run: Run, scope: Scope, pick: DetailPick): DetailView;
 export function computeRelations(run: Run, scope: Scope, pick: { metric: string }): RelationsView;
-export function compsOf(run: Run, group: string): string[];
+/** 單一元件清單：key 是範圍用的元件鍵（compKeyOf），label 是畫面顯示的位號 */
+export function compsOf(run: Run, group: string): { key: string; label: string }[];
+export function compLabel(run: Run, key: string | null): string;
 export function computeCompare(runA: Run, runB: Run, metric: string): CompareView;
 export interface AcfResult { insufficient: boolean; reason?: string; n: number; maxLag?: number; ci95?: number; acf: number[]; pacf: number[]; lbQ?: number; lbP?: number; sigLags: number[] }
 export interface T2Point { board: string; T2: number; ucl: number; isNew: boolean; ooc: boolean }
@@ -146,7 +148,7 @@ export interface CapExt {
   box: BoxStat[];
   padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
-  cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number };
+  cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
   roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; pts: { lab: string; cp: number | null; cpk: number | null; n: number }[] };
 }
@@ -243,6 +245,8 @@ export function aiPromptOf(run: Run, scope: Scope, metric: string): string;
 export function aiServerInfo(provider?: string): Promise<{ ok?: boolean; error?: string; logPayload?: boolean; hasServerKey?: boolean; usage?: unknown; model?: string; [k: string]: unknown }>;
 export function mdLite(t: string): string;
 export function aiPreview(run: Run, scope: Scope, metric: string, anon: boolean): string;
+/** 分享內容記錄的檢視（項目、群組、元件），只含該回合資料裡確實有的值 */
+export function viewFromShare(d: { view?: Record<string, unknown> }, run: Run | undefined): { metric: string | null; group: string; comp: string | null };
 export function runsFromShare(d: { runs: Record<string, unknown>[] }): Run[];
 export function checkMeta(m: Record<string, unknown>, opts?: { controlled?: boolean }): { meta?: Record<string, unknown>; error?: string };
 export function partSpecCheck(o: unknown): { spec?: Record<string, unknown>; error?: string };

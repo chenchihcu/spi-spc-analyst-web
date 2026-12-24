@@ -26,6 +26,8 @@ export interface CmpPick {
   a: Run;
   b: Run;
   metric: string;
+  /** A、B 各自的來源雲端紀錄（本機或範例回合為 null） */
+  srcs?: (RunSource | null)[];
 }
 
 interface Item {
@@ -110,10 +112,16 @@ export function ExportPanel(props: {
         return;
       }
       let filename = file.filename;
-      if (props.src) {
+      // 比較報告的資料來自 A、B 兩回合，兩邊都要確認；其他檔案只看目前回合
+      const who = it.kind === "cmp-md" ? "比較的回合" : "此回合";
+      const srcs = (it.kind === "cmp-md" ? props.cmp?.srcs || [] : [props.src]).filter((s): s is RunSource => Boolean(s));
+      const seen = new Set<string>();
+      for (const src of srcs) {
+        if (seen.has(src.id)) continue;
+        seen.add(src.id);
         let lc: string;
         try {
-          lc = await recordLifecycle((u, i) => fetch(u, i), props.src.id);
+          lc = await recordLifecycle((u, i) => fetch(u, i), src.id);
         } catch (e) {
           setMsg("無法確認來源紀錄目前狀態，已停止匯出：" + errText(e));
           return;
@@ -121,11 +129,11 @@ export function ExportPanel(props: {
         // 非有效紀錄不納入預設匯出：須逐次確認，檔名加註紀錄狀態以免與有效紀錄混用
         if (lc !== "active") {
           const t = LIFECYCLE_TEXT[lc] || "非有效紀錄";
-          if (!window.confirm(`此回合是「${t}」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「${t}」。`)) {
-            setMsg(`此回合是「${t}」紀錄，已取消匯出`);
+          if (!window.confirm(`${who}是「${t}」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「${t}」。`)) {
+            setMsg(`${who}是「${t}」紀錄，已取消匯出`);
             return;
           }
-          filename = filename.replace(/(\.[^.]+)$/, `-${t}$1`);
+          if (!filename.includes(`-${t}`)) filename = filename.replace(/(\.[^.]+)$/, `-${t}$1`);
         }
       }
       setMsg(await deliver(filename, file.data));
@@ -182,7 +190,7 @@ export function ExportPanel(props: {
           </p>
         </>
       )}
-      <SharePanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} ready={props.ready} canShare={props.canShare} />
+      <SharePanel key={props.run.id} run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} ready={props.ready} canShare={props.canShare} />
     </>
   );
 }

@@ -849,7 +849,7 @@ async function generateReportPdfBlob(opts={}){
     const printPal={ok:"#1F7A4C",warn:"#B5652B",acc:"#2B5A7A",ng:"#B8332A",s2:"#2B5A7A",grid:"#D8DCE2",muted:"#4A5568"};
     try{
       const{keyFn,unitLbl}=caCpScopeSpec();
-      const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn),unitLbl);
+      const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn,r=>specOfGroup(S,r.group,A.m)),unitLbl);
       if(cacp&&!cacp.insufficient){
         const cfg=buildCaCpChartCfg(cacp,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
@@ -981,7 +981,7 @@ async function generateReportPdfBlob(opts={}){
       }
     }catch(e){}
     try{
-      const doeD=getExtStats("doeInter",()=>doeAnalyze(S,S.doeResp||"vol"),S.doeResp||"vol");
+      const doeD=getExtStats("doeInter",()=>doeAnalyze({...S,rows:S.A.rows},S.doeResp||"vol"),S.doeResp||"vol");
       if(doeD&&doeD.interaction&&!doeD.interaction.insufficient&&doeD.interaction.pairs.length){
         const pick=doeD.interaction.pairs.find(p=>p.significant)||doeD.interaction.pairs[0];
         const respK=S.doeResp||"vol";

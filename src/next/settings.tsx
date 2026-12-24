@@ -29,8 +29,8 @@ import type { Bar, Usage } from "../app/ai-settings.mts";
 /** 上限範圍與現行版 snapshotAiInputsToCfg 相同 */
 const LIMITS = {
   dailyReqLimit: { label: "每日請求上限（次）", min: 1, max: 500, def: 20, step: 1 },
-  monthlyTokenLimit: { label: "每月 token 上限", min: 1000, max: 10000000, def: 500000, step: 1000 },
-  monthlyUsdLimit: { label: "每月費用上限（USD）", min: 0.5, max: 500, def: 5, step: 0.5 },
+  monthlyTokenLimit: { label: "每月 token 上限", min: 1000, max: 10000000, def: 500000, step: 1 },
+  monthlyUsdLimit: { label: "每月費用上限（USD）", min: 0.5, max: 500, def: 5, step: 0.01 },
 } as const;
 type LimitKey = keyof typeof LIMITS;
 

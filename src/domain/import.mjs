@@ -300,7 +300,7 @@ function buildRows(tab,map,opts={},sub=5){
       r.y=4+Math.floor(pi/side)*(32/Math.max(side-1,1));
       r.gridPos=true;
     }
-    if(r.padl!=null&&r.padw!=null){r.w=r.padl;r.d=r.padw;}
+    if(r.padl!=null&&r.padw!=null){r.w=r.padl;r.d=r.padw;r.dimAssumed=false;}
     else{r.w=r.apl??0.7;r.d=r.apw??0.7;r.dimAssumed=r.apl==null;}
     r.apL=r.apl;r.apW=r.apw;r.shape="rect";
 

@@ -184,7 +184,7 @@ function renderCaCpQuadrant(){
   if(!$("#cCaCp")||!hasData()||!S.A)return;
   const A=S.A,sub=$("#cacpSub"),msg=$("#cacpMsg");
   const{keyFn,unitLbl}=caCpScopeSpec();
-  const res=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn),unitLbl);
+  const res=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn,r=>specOfGroup(S,r.group,A.m)),unitLbl);
   if(!res||res.insufficient){
     if(sub)sub.textContent=`${METRICS[A.m].short} · ${scopeLabel(S)}`;
     if(msg){msg.hidden=false;msg.textContent=res&&res.reason||"無法繪製四象限圖";}
