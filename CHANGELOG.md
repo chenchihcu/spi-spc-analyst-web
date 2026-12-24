@@ -2,6 +2,15 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.138.0 — 2026-12-24（健檢階段 3-2：舊模組分批搬遷，第二批）
+
+- `src/ui/boot-share.mjs`（18.7 KB）、`shell.mjs`（35.5 KB）搬到 `src/next/`，所有引用（新版 engine／comp-scope／report-export、render、其餘 ui、測試入口與 release-check）改指新路徑。純搬移，邏輯不變。
+- shell 內的舊 detWorker 盤點：仍在 `recompute` 呼叫鏈上（舊版路徑背景偵測與量測項目預算），與新版 `prepareIssues` Worker 並存、非死碼，本批整檔搬移不刪。
+- 僅修搬入新版 lint 範圍後的三類：移除 shell 未用 import（aperture、areaRatio、aspectRatio、maxThkForAR、minMax、safeId、addZone）、未用變數改 `_` 前綴、`new Chart` 改 `window.Chart`。
+- 本版取代 PR #336（原 v10.137.0）：#337 AI 配額包已先合併 v10.137.0，同一搬遷內容套用到最新 main 重新開 PR，版號順延 v10.138.0。
+- 搬遷順序（其餘 4 檔後續批次）：records-db（54.9 KB，3-3 與 HTTP 用戶端合併一併）→ ai（58.2 KB）→ data-import（67.2 KB）→ place-proof（108.7 KB）。app.mjs／boot.mjs 留 3-4 與離線版一併。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
+
 ## v10.137.0 — 2026-12-24（清單外高嚴重度：AI 配額與成本閘門）
 
 - 模型可用性驗證（probe）改計入每日次數與月用量預留，不再無限呼叫站方金鑰。

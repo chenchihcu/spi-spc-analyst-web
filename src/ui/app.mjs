@@ -1,6 +1,6 @@
 /* 介面入口：依序載入各模組，最後執行啟動（boot）。原為單一閉包，已拆為 ui/（互動、資料、AI、報告）與 render/（各分頁繪圖）。 */
 import "../next/dom.mjs";
-import "./shell.mjs";
+import "../next/shell.mjs";
 import "../render/issues.mjs";
 import "../next/comp-scope.mjs";
 import "../render/overview.mjs";
@@ -13,7 +13,7 @@ import "../render/view3d.mjs";
 import "./data-import.mjs";
 import "../next/report-export.mjs";
 import "./ai.mjs";
-import "./boot-share.mjs";
+import "../next/boot-share.mjs";
 import "./records-db.mjs";
 import "../render/problem-map.mjs";
 import "./place-proof.mjs";
