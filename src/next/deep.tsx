@@ -56,10 +56,17 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
         <LisaCard x={x} />
         <RelCard x={x} kind={sel.rel} setKind={(k) => setSel({ ...sel, rel: k })} />
       </div>
-      <div className="two">
-        <MorphCard x={x} />
-        <PauseCard x={x} />
-      </div>
+      {x.morph.has && x.morph.bad.length > 0 || (x.pause.applicable && x.pause.has) ? (
+        <>
+          <MorphCard x={x} />
+          <PauseCard x={x} />
+        </>
+      ) : (
+        <div className="two">
+          <MorphCard x={x} />
+          <PauseCard x={x} />
+        </div>
+      )}
     </>
   );
 }
@@ -245,12 +252,12 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
             座標：{p.coordLevel === "pad" ? "實體焊墊" : "元件中心"} · X 斜率 {sl(p.xAxis)} · Y 斜率 {sl(p.yAxis)}
           </p>
           <div className="two">
-            <div>
-              <b className="small">X 座標 (mm)</b>
+            <div className="subpanel">
+              <h3>X 座標 (mm)</h3>
               {lines(p.xAxis, "X")}
             </div>
-            <div>
-              <b className="small">Y 座標 (mm)</b>
+            <div className="subpanel">
+              <h3>Y 座標 (mm)</h3>
               {lines(p.yAxis, "Y")}
             </div>
           </div>
@@ -319,60 +326,64 @@ function AlignCard(props: { x: DeepExt; setBoard: (b: string) => void }) {
       </div>
     );
   const cur = a.rows.find((r) => r.board === a.board) || null;
+  const pickBoard = (b: string) => {
+    props.setBoard(b);
+    const el = typeof document !== "undefined" ? document.querySelector("[data-testid=align]") : null;
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
   return (
     <div className="card" data-testid="align">
       <div className="card-head">
         <h2>對位分解</h2>
         <div className="charts">
+          <Sel label="檢視板" value={a.board || ""} opts={a.rows.map((r) => [r.board, r.board] as const)} set={(v) => props.setBoard(v)} />
           <Sel label="向量放大" value={String(k)} opts={[["20", "× 20"], ["40", "× 40"], ["80", "× 80"], ["150", "× 150"]]} set={(v) => setK(Number(v))} />
         </div>
       </div>
-      <div className="two">
-        <div className="scroll">
-          <table aria-label="各板對位分解" data-testid="align-tbl">
-            <thead>
-              <tr>
-                <th>板</th>
-                <th className="num">平移 X</th>
-                <th className="num">平移 Y</th>
-                <th className="num">旋轉 °</th>
-                <th className="num">伸縮 X/Y ppm</th>
-                <th>判讀</th>
+      <div className="subpanel">
+        {cur && !cur.noCoords && a.vec.length ? (
+          <>
+            <p className="small" data-testid="align-summary">
+              {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
+            </p>
+            <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
+            <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
+          </>
+        ) : (
+          <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
+        )}
+      </div>
+      <div className="scroll" style={{ marginTop: 12 }}>
+        <table aria-label="各板對位分解" data-testid="align-tbl">
+          <thead>
+            <tr>
+              <th>板</th>
+              <th className="num">平移 X</th>
+              <th className="num">平移 Y</th>
+              <th className="num">旋轉 °</th>
+              <th className="num">伸縮 X/Y ppm</th>
+              <th>判讀</th>
+            </tr>
+          </thead>
+          <tbody>
+            {a.rows.map((r) => (
+              <tr key={r.board} className={r.board === a.board ? "sel" : ""} data-tags={r.tags.length}>
+                <th scope="row">
+                  <button type="button" className="link" aria-pressed={r.board === a.board} onClick={() => pickBoard(r.board)}>
+                    {r.board}
+                  </button>
+                </th>
+                <td className="num">{fmt(r.tx, 1)}</td>
+                <td className="num">{fmt(r.ty, 1)}</td>
+                <td className="num">{fmt(r.thDeg, 3)}</td>
+                <td className="num">
+                  {fmt(r.ex * 1000, 0)} / {fmt(r.ey * 1000, 0)}
+                </td>
+                <td>{r.tags.length ? r.tags.map((t) => <span key={t} className="pill warn">{t}</span>) : <span className="pill ok">正常</span>}</td>
               </tr>
-            </thead>
-            <tbody>
-              {a.rows.map((r) => (
-                <tr key={r.board} className={r.board === a.board ? "sel" : ""} data-tags={r.tags.length}>
-                  <th scope="row">
-                    <button type="button" className="link" aria-pressed={r.board === a.board} onClick={() => props.setBoard(r.board)}>
-                      {r.board}
-                    </button>
-                  </th>
-                  <td className="num">{fmt(r.tx, 1)}</td>
-                  <td className="num">{fmt(r.ty, 1)}</td>
-                  <td className="num">{fmt(r.thDeg, 3)}</td>
-                  <td className="num">
-                    {fmt(r.ex * 1000, 0)} / {fmt(r.ey * 1000, 0)}
-                  </td>
-                  <td>{r.tags.length ? r.tags.map((t) => <span key={t} className="pill warn">{t}</span>) : <span className="pill ok">正常</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div>
-          {cur && !cur.noCoords && a.vec.length ? (
-            <>
-              <p className="small" data-testid="align-summary">
-                {cur.board} 平移 ({fmt(cur.tx, 1)}, {fmt(cur.ty, 1)}) µm · 旋轉 {fmt(cur.thDeg, 3)}° · 伸縮 {fmt(cur.ex * 1000, 0)}/{fmt(cur.ey * 1000, 0)} ppm · 殘差 {fmt(cur.resid, 1)} µm
-              </p>
-              <Vectors pts={a.vec} k={k / 1000} main={{ x: cur.xc, y: cur.yc, dx: cur.tx, dy: cur.ty }} label={`${cur.board} 偏移向量圖`} testid="align-vec" />
-              <Legend>箭頭為偏移 × {k}，粗箭頭為整板平移，紅色為超出偏移規格</Legend>
-            </>
-          ) : (
-            <Na testid="align-vec-na">缺實際 X/Y 座標，只計算整板平移；無法繪製偏移向量圖</Na>
-          )}
-        </div>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -485,7 +496,7 @@ function MorphCard(props: { x: DeepExt }) {
                 <tbody>
                   {m.bad.map((r, i) => (
                     <tr key={i}>
-                      <td>{r.board}</td>
+                      <th scope="row">{r.board}</th>
                       <td>{r.pad}</td>
                       <td>{r.group}</td>
                       <td className="num">{fmt(r.bm, 1)}</td>
@@ -540,7 +551,7 @@ function PauseCard(props: { x: DeepExt }) {
               <tbody>
                 {p.events.map((e, i) => (
                   <tr key={i}>
-                    <td>#{i + 1}</td>
+                    <th scope="row">#{i + 1}</th>
                     <td>{e.prev}</td>
                     <td className="num">{e.min}</td>
                     <td>{e.post}</td>
@@ -588,11 +599,11 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
               <tbody>
                 {s.list.map((d, i) => (
                   <tr key={i}>
-                    <td>
+                    <th scope="row">
                       <button type="button" className="link" onClick={() => props.onBoard(d.board)}>
                         {d.board}
                       </button>
-                    </td>
+                    </th>
                     <td>{d.refdes}</td>
                     <td>{d.pad}</td>
                     <td>{d.group}</td>
@@ -611,60 +622,6 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
             {s.total > s.list.length && <p className="mute small">只列前 {s.list.length} 筆</p>}
           </div>
         )}
-      </div>
-      <div className="card" data-testid="pfm">
-        <div className="card-head">
-          <h2>板號 × 元件群組不良矩陣</h2>
-          <span className="mute small">
-            全體不良率 {(s.pfm.rate * 100).toFixed(2)}%（{s.pfm.totalD} / {s.pfm.totalN}）
-          </span>
-        </div>
-        <p className="mute small">全板分析，不隨元件範圍變動</p>
-        <div className="scroll">
-          <table aria-label="板號與元件群組不良矩陣" data-testid="pfm-tbl">
-            <thead>
-              <tr>
-                <th>板號</th>
-                <th className="num">總數</th>
-                <th className="num">不良數</th>
-                <th className="num">不良率</th>
-                {s.pfm.groups.map((g) => (
-                  <th key={g} className="num">
-                    {g}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {s.pfm.boards.map((b) => (
-                <tr key={b.board}>
-                  <th scope="row">{b.board}</th>
-                  <td className="num">{b.total}</td>
-                  <td className="num">{b.defects > 0 ? <span className="pill warn">{b.defects}</span> : b.defects}</td>
-                  <td className="num">{(b.rate * 100).toFixed(1)}%</td>
-                  {b.cells.map((c, i) => (
-                    <td key={i} className="num">
-                      {c.d > 0 ? <span className="pill warn">{`${c.d}/${c.n}`}</span> : `${c.d}/${c.n}`}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">總計</th>
-                <td className="num">{s.pfm.totalN}</td>
-                <td className="num">{s.pfm.totalD}</td>
-                <td className="num">{(s.pfm.rate * 100).toFixed(1)}%</td>
-                {s.pfm.groupTotals.map((g, i) => (
-                  <td key={i} className="num">
-                    {g.d}/{g.n}（{(g.rate * 100).toFixed(1)}%）
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
       </div>
     </>
   );

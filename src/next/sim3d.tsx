@@ -123,26 +123,26 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
               拖曳旋轉 · 滾輪或雙指縮放 · 點選錫膏看量測值
             </div>
           </div>
-          <div className="two">
-            <div>
-              <div className="card-head">
-                <h3>
-                  焊墊剖面 <small id="csPadTitle">點選 3D 焊墊查看</small>
-                </h3>
-                <Seg label="剖面" value={look.csAxis as "X" | "Y"} opts={[["X", "X 軸"], ["Y", "Y 軸"]] as const} set={(v) => { setLook((o) => ({ ...o, csAxis: v })); redrawProfile(v); }} disabled={dis} />
-              </div>
-              <div className="cs-box">
-                <canvas id="cProfile" width={460} height={190} role="img" aria-label="焊墊 2D 剖面切片曲線圖" className="cs-profile" />
-              </div>
-              <div id="csLegend" className="mute small cs-legend" />
+          <div className="subpanel">
+            <div className="card-head">
+              <h3>
+                焊墊剖面 <small id="csPadTitle">點選 3D 焊墊查看</small>
+              </h3>
+              <Seg label="剖面" value={look.csAxis as "X" | "Y"} opts={[["X", "X 軸"], ["Y", "Y 軸"]] as const} set={(v) => { setLook((o) => ({ ...o, csAxis: v })); redrawProfile(v); }} disabled={dis} />
             </div>
-            <div>
+            <div className="cs-box">
+              <canvas id="cProfile" width={460} height={190} role="img" aria-label="焊墊 2D 剖面切片曲線圖" className="cs-profile" />
+            </div>
+            <div id="csLegend" className="mute small cs-legend" />
+          </div>
+          <div className="subpanel" style={{ marginTop: 12 }}>
+            <div className="card-head">
               <h3>
                 本板不良焊墊 <small id="boardDefSub" />
               </h3>
-              <div className="scroll tbl3">
-                <table id="boardDefTbl" />
-              </div>
+            </div>
+            <div className="scroll tbl3">
+              <table id="boardDefTbl" />
             </div>
           </div>
           {cmp && (
