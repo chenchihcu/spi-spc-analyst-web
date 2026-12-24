@@ -107,13 +107,47 @@ test("rows 只 load 一次，改設定只傳設定；舊請求標記 stale", asy
     const second = E.prepareIssues(E.withSqDir(run, run.cfg.sqDir === "X" ? "Y" : "X"), FULL);
     assert.equal(await first, "stale", "被更新請求取代的舊請求回 stale");
     assert.equal(await second, "worker");
-    assert.equal(stats.loads, 1, "同一份 rows 只傳一次");
+    assert.equal(stats.loads, 2, "取代舊 job 時 terminate 重建，rows 重傳一次（清單外高 #8）");
     // 再改一次設定：仍不重傳 rows
     const run2 = E.withSqDir(run, run.cfg.sqDir === "X" ? "Y" : "X");
     assert.equal(await E.prepareIssues(run2, FULL), "cache");
     const run3 = E.withStencil(run, 80);
     assert.equal(await E.prepareIssues(run3, FULL), "worker");
-    assert.equal(stats.loads, 1, "改設定後仍不重傳 rows");
+    assert.equal(stats.loads, 2, "改設定後仍不重傳 rows");
+  } finally {
+    E.__setDetectWorkerFactoryForTest(null);
+  }
+});
+
+test("Worker 卡死逾時降級同步，不永久等待（清單外高 #7）", async () => {
+  const E = await loadEngine();
+  let terminated = 0;
+  E.__setDetectWorkerFactoryForTest(() => ({
+    onmessage: null, onerror: null, onmessageerror: null,
+    postMessage() { /* 永不回應 */ },
+    terminate() { terminated++; },
+  }), 50);
+  try {
+    const run = bigRun(E);
+    assert.equal(await E.prepareIssues(run, FULL), "fallback");
+    assert.equal(terminated, 1, "逾時後 terminate 卡死的 Worker");
+  } finally {
+    E.__setDetectWorkerFactoryForTest(null);
+  }
+});
+
+test("Worker messageerror 降級同步（清單外高 #7）", async () => {
+  const E = await loadEngine();
+  E.__setDetectWorkerFactoryForTest(() => {
+    const w = {
+      onmessage: null, onerror: null, onmessageerror: null,
+      postMessage(msg) { if (msg.op === "detect") setTimeout(() => w.onmessageerror && w.onmessageerror({}), 0); },
+      terminate() {},
+    };
+    return w;
+  });
+  try {
+    assert.equal(await E.prepareIssues(bigRun(E), FULL), "fallback");
   } finally {
     E.__setDetectWorkerFactoryForTest(null);
   }

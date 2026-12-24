@@ -256,7 +256,7 @@ export const PART_SPEC_SCHEMA: string;
 export const PART_SPEC_METRICS: readonly string[];
 export const DEF_SPECS: Record<string, Spec>;
 export function loadAiCfg(): { activeProvider: string; providers: Record<string, Record<string, unknown>> };
-export function saveAiCfg(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): void;
+export function saveAiCfg(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): boolean;
 /** 模型以 [id, 顯示名稱] 排列；最後一項是 ["custom", "自訂模型名稱…"] */
 export const AI_PROVIDERS_META: Record<string, { label: string; models: [string, string][]; defaultModel: string; free?: boolean; liveModels?: boolean; [k: string]: unknown }>;
 /** 模型選單：liveModels 服務商有即時清單時用即時清單（推薦模型在前），否則用內建型錄；與現行版同一份 */
@@ -266,7 +266,7 @@ export function checkAiModels(onStep?: (note: string, phase: string) => void): P
 /** 使用量摘要一行（與現行版快速列同一份） */
 export function aiUsageSummary(usage: unknown, lim: { dailyReqLimit?: number; monthlyUsdLimit?: number }, provider: string): string;
 /** 把使用量上限存到伺服器（與現行版同一份）；無法連線時回 null */
-export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): Promise<{ usage?: unknown; providers?: Record<string, { usage?: unknown }> } | null>;
+export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): Promise<{ usage?: unknown; error?: string; providers?: Record<string, { usage?: unknown }> } | null>;
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;
 export function aiEffortApplies(provider: string, model: string): boolean;
 export const AI_EFFORT_OPTION_TEXT: Record<string, string>;

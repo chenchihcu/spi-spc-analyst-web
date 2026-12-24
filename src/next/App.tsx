@@ -1022,6 +1022,15 @@ function SpecSwitch(props: { run: Run; saved: SavedSpec; onSwitch: SwitchSpec })
   const [busy, setBusy] = useState(false);
   const onToday = (props.run.cfg.partSpec as { basis?: string } | null | undefined)?.basis === "today";
   if (onToday && !props.saved.pick) return null;
+  // 清單外高 #13：存檔規格驗證失敗（pick=null）時不提供一鍵改用目前預設——切過去就回不來，
+  // 容易誤以為判定界限沒變。只明示狀態，要用目前預設請重新開啟紀錄並確認。
+  if (!onToday && !props.saved.pick) {
+    return (
+      <div className="charts">
+        <span className="mute small" role="status">存檔時保存的規格 v{props.saved.ver} 無法驗證，未套用任何規格；判定與能力指標要等規格定義。</span>
+      </div>
+    );
+  }
   async function go() {
     setBusy(true);
     setMsg("");
