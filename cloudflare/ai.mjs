@@ -64,7 +64,8 @@ function getServerEnvKey(env, providerId) {
   return String(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY || '').trim();
 }
 
-// 用量與上限讀寫失敗時不擋分析（與原本相同），但要留下紀錄，才知道用量是否漏記（健檢 AI 冗餘碼：空 catch）
+// 用量與上限讀寫失敗時 fail-closed 擋下分析（清單外高嚴重度 #3）：成本閘門讀不到用量就放行等於沒有上限。
+// 讀取端以 dbError 標記，寫入端（預留）直接拋錯，由呼叫端回 503。
 function logDbError(what, e) {
   console.error(`AI ${what}失敗：${e && e.message ? e.message : e}`);
 }
@@ -122,7 +123,7 @@ async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai'
   };
 
   if (!db || typeof db.prepare !== 'function') {
-    return { limits, usage, keys };
+    return { limits, usage, keys, dbError: true };
   }
 
   try {
@@ -139,16 +140,16 @@ async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai'
       usage.monthlyInputTokens * provCfg.inputPricePerM + usage.monthlyOutputTokens * provCfg.outputPricePerM
     );
     usage.monthlyUsd = Math.round((ucost / 1e6) * 10000) / 10000;
-  } catch (e) { logDbError('讀 AI 用量', e); }
+  } catch (e) { logDbError('讀 AI 用量', e); return { limits, usage, keys, dbError: true }; }
 
   try {
     const row = await db.prepare(`SELECT value FROM system_settings WHERE key = ? LIMIT 1`).bind(keys.kLimits).first();
     if (row && row.value) {
       limits = sanitizeLimits(JSON.parse(row.value));
     }
-  } catch (e) { logDbError('讀 AI 上限', e); }
+  } catch (e) { logDbError('讀 AI 上限', e); return { limits, usage, keys, dbError: true }; }
 
-  return { limits, usage, keys };
+  return { limits, usage, keys, dbError: false };
 }
 
 async function readAllProvidersQuota(db, env, user, now = new Date()) {
@@ -201,15 +202,53 @@ const STATS_UPSERT = `INSERT INTO stats(key, value, updated) VALUES (?, ?, ?) ON
  * 同時送出的多個請求不會都通過「先查再記」的檢查。資料庫不可用時與讀取用量相同，不擋（fail-open）。
  */
 async function reserveRequest(db, keys, dailyLimit, nowMs = Date.now()) {
-  if (!db || typeof db.prepare !== 'function') return true;
-  try {
-    const row = await db.prepare(
-      `INSERT INTO stats(key, value, updated) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + 1, updated = excluded.updated WHERE stats.value < ? RETURNING value`
-    ).bind(keys.kDayReq, nowMs, dailyLimit).first();
-    if (!row) return false;
-    await db.prepare(STATS_UPSERT).bind(keys.kMonReq, 1, nowMs).run();
-  } catch (e) { logDbError('預留分析次數', e); }
+  if (!db || typeof db.prepare !== 'function') throw new Error('AI 用量資料庫未設定');
+  const row = await db.prepare(
+    `INSERT INTO stats(key, value, updated) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + 1, updated = excluded.updated WHERE stats.value < ? RETURNING value`
+  ).bind(keys.kDayReq, nowMs, dailyLimit).first();
+  if (!row) return false;
+  await db.prepare(STATS_UPSERT).bind(keys.kMonReq, 1, nowMs).run();
   return true;
+}
+
+/**
+ * 月配額預留（清單外高嚴重度 #4）：呼叫上游前以估算上限（輸入估算＋輸出上限、模型費率）
+ * 原子扣進月費用與月 token，超過上限整筆不預留；完成後以實際用量沖正差額。
+ * 並發請求各自先預留，總額不會被同時通過事前檢查的請求超支。
+ * token 預留暫記在輸入欄，沖正時拆回實際輸入/輸出，結算後數字正確。
+ */
+const RESERVE_UPSERT = `INSERT INTO stats(key, value, updated) SELECT ?, ?, ? WHERE ? <= ? ON CONFLICT(key) DO UPDATE SET value = stats.value + excluded.value, updated = excluded.updated WHERE stats.value + excluded.value <= ? RETURNING value`;
+
+async function reserveMonthly(db, keys, estUcost, estTokens, limits, nowMs = Date.now()) {
+  if (!db || typeof db.prepare !== 'function') throw new Error('AI 用量資料庫未設定');
+  const ucostLimit = Math.round(limits.monthlyUsdLimit * 1e6);
+  const costRow = await db.prepare(RESERVE_UPSERT)
+    .bind(keys.kMonCost, estUcost, nowMs, estUcost, ucostLimit, ucostLimit).first();
+  if (!costRow) return false;
+  try {
+    const tokRow = await db.prepare(RESERVE_UPSERT)
+      .bind(keys.kMonIn, estTokens, nowMs, estTokens, limits.monthlyTokenLimit, limits.monthlyTokenLimit).first();
+    if (!tokRow) {
+      await adjustUsage(db, keys, 0, 0, -estUcost, nowMs);
+      return false;
+    }
+  } catch (e) {
+    await adjustUsage(db, keys, 0, 0, -estUcost, nowMs).catch(() => {});
+    throw e;
+  }
+  return true;
+}
+
+/** 沖正預留：以差額（可為負）調整月輸入/輸出 token 與月費用。失敗只記 log，預留金額留著（寧可多算不可漏算）。 */
+async function adjustUsage(db, keys, deltaIn, deltaOut, deltaUcost, nowMs = Date.now()) {
+  if (!db || typeof db.prepare !== 'function') return;
+  const stmts = [
+    db.prepare(STATS_UPSERT).bind(keys.kMonIn, Math.round(deltaIn), nowMs),
+    db.prepare(STATS_UPSERT).bind(keys.kMonOut, Math.round(deltaOut), nowMs),
+    db.prepare(STATS_UPSERT).bind(keys.kMonCost, Math.round(deltaUcost), nowMs),
+  ];
+  if (typeof db.batch === 'function') await db.batch(stmts);
+  else for (const st of stmts) await st.run();
 }
 
 /** 上游完全沒有回應（連線失敗、全部模型不可用）時退回預留的次數，不佔使用者的額度 */
@@ -220,25 +259,6 @@ async function releaseRequest(db, keys, nowMs = Date.now()) {
       await db.prepare(`UPDATE stats SET value = MAX(value - 1, 0), updated = ? WHERE key = ?`).bind(nowMs, k).run();
     }
   } catch (e) { logDbError('退回分析次數', e); }
-}
-
-async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), provCfg = PROVIDERS.openai, modelId = provCfg.defaultModel, { countRequest = true } = {}) {
-  if (!db || typeof db.prepare !== 'function') return;
-  const inT = Math.max(0, Math.round(Number(inTokens) || 0));
-  const outT = Math.max(0, Math.round(Number(outTokens) || 0));
-  const rates = lookupModelPricing(provCfg.id, modelId, new Date(nowMs));
-  const ucost = Math.round(inT * rates.inputPricePerM + outT * rates.outputPricePerM);
-  const upsert = STATS_UPSERT;
-  try {
-    const stmts = [
-      ...(countRequest ? [db.prepare(upsert).bind(keys.kDayReq, 1, nowMs), db.prepare(upsert).bind(keys.kMonReq, 1, nowMs)] : []),
-      db.prepare(upsert).bind(keys.kMonIn, inT, nowMs),
-      db.prepare(upsert).bind(keys.kMonOut, outT, nowMs),
-      db.prepare(upsert).bind(keys.kMonCost, ucost, nowMs),
-    ];
-    if (typeof db.batch === 'function') await db.batch(stmts);
-    else for (const s of stmts) await s.run();
-  } catch (e) { logDbError('記錄 AI 用量', e); }
 }
 
 function detectProviderFromHeaders(req) {
@@ -295,8 +315,11 @@ function validateEndpointUrl(rawUrl, fallbackUrl) {
 function resolveTargetEndpoint(req, keyInfo, provCfg) {
   const ep = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
   if (ep.error) return ep;
-  if (keyInfo.source === 'server' && new URL(ep.url).origin !== new URL(provCfg.chatUrl).origin) {
-    return { error: `站方 ${provCfg.label} 金鑰不能改用自訂 API 端點（只准送往 ${provCfg.label} 官方網域）` };
+  const epUrl = new URL(ep.url);
+  const defUrl = new URL(provCfg.chatUrl);
+  // 只驗 origin 不夠（清單外高嚴重度 #2）：同網域任意 path/query 也能帶走站方金鑰，path 必須與官方對話端點完全相同且無 query
+  if (keyInfo.source === 'server' && (epUrl.origin !== defUrl.origin || epUrl.pathname !== defUrl.pathname || epUrl.search || epUrl.hash)) {
+    return { error: `站方 ${provCfg.label} 金鑰不能改用自訂 API 端點（只准送往 ${provCfg.label} 官方對話端點）` };
   }
   return ep;
 }
@@ -307,6 +330,11 @@ function resolveModelAndEffort(req, env, provCfg) {
   if (hdrModel) {
     if (!/^[A-Za-z0-9._:/-]{2,120}$/.test(hdrModel)) {
       return { error: '指定的模型名稱格式不正確' };
+    }
+    // 付費服務商只准型錄模型（清單外高嚴重度 #6）：任意自訂模型費率未知，會以低費率計價繞過月上限。
+    // 免費即時清單服務商（NVIDIA）模型常變動且不計費，維持開放。
+    if (!provCfg.free && !provCfg.models.includes(hdrModel)) {
+      return { error: `指定的模型不在 ${provCfg.label} 允許清單內，請改選型錄模型` };
     }
     model = hdrModel;
   }
@@ -836,7 +864,7 @@ export async function probeModels(targetUrl, apiKey, models, provCfg) {
   return { available: available.map((x) => x.model), results };
 }
 
-async function handleProbeModels(req, env, providerId) {
+async function handleProbeModels(req, env, providerId, user = 'default') {
   const provCfg = PROVIDERS[providerId];
   if (!provCfg.liveModels) return json({ ok: false, provider: providerId, error: `${provCfg.label} 不支援模型可用性驗證` }, 400);
   const keyInfo = resolveApiKey(env, providerId);
@@ -844,8 +872,36 @@ async function handleProbeModels(req, env, providerId) {
   if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `伺服器尚未設定 ${provCfg.label} API Key，無法驗證模型；請管理員設定後再試` }, 400);
   const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
-  const models = parseFallbackModels(req.headers.get('x-ai-probe-models'), '').slice(0, PROBE_LIMITS.maxModels);
+  const models = [...new Set(parseFallbackModels(req.headers.get('x-ai-probe-models'), ''))]
+    .filter((m) => /^[A-Za-z0-9._:/-]{2,120}$/.test(m)).slice(0, PROBE_LIMITS.maxModels);
   if (!models.length) return json({ ok: false, provider: providerId, error: '沒有要驗證的模型' }, 400);
+  // probe 也是站方金鑰的上游呼叫（清單外高嚴重度 #1）：一批驗證計 1 次每日額度，
+  // 並以每模型輸出上限預留月費用/token（保守記帳，不沖正），DB 異常 fail-closed。
+  const { limits: dbLimits, keys, dbError } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
+  if (dbError) return json({ ok: false, provider: providerId, error: 'AI 用量資料庫暫時無法讀取，為避免費用失控已暫停驗證，請稍後再試' }, 503);
+  let activeLimits = dbLimits;
+  if (!(await isAdminUser(env?.DB, user))) {
+    activeLimits = {
+      dailyReqLimit: Math.min(dbLimits.dailyReqLimit, SERVER_KEY_LIMITS.dailyReqLimit),
+      monthlyTokenLimit: Math.min(dbLimits.monthlyTokenLimit, SERVER_KEY_LIMITS.monthlyTokenLimit),
+      monthlyUsdLimit: Math.min(dbLimits.monthlyUsdLimit, SERVER_KEY_LIMITS.monthlyUsdLimit),
+    };
+  }
+  const estTokens = models.length * (PROBE_LIMITS.maxTokens + 64);
+  const rates = lookupModelPricing(providerId, '__probe_unknown__', new Date());
+  const estUcost = Math.round(models.length * (64 * rates.inputPricePerM + PROBE_LIMITS.maxTokens * rates.outputPricePerM));
+  try {
+    if (!(await reserveMonthly(env?.DB, keys, estUcost, estTokens, activeLimits))) {
+      return json({ ok: false, provider: providerId, error: '已達本月 AI 用量上限，無法再驗證模型' }, 429);
+    }
+    if (!(await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit))) {
+      await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
+      return json({ ok: false, provider: providerId, error: '已達今日 AI 次數上限，無法再驗證模型' }, 429);
+    }
+  } catch (e) {
+    logDbError('預留模型驗證額度', e);
+    return json({ ok: false, provider: providerId, error: 'AI 用量資料庫暫時無法寫入，為避免費用失控已暫停驗證，請稍後再試' }, 503);
+  }
   const { available, results } = await probeModels(epCheck.url, keyInfo.apiKey, models, provCfg);
   return json({ ok: true, provider: providerId, available, results, probedAt: Date.now() });
 }
@@ -910,7 +966,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
     if (reqUrl.searchParams.get('probe') === '1') {
       const removedMsg = removedProviderError(rawProv);
       if (removedMsg) return json({ ok: false, error: removedMsg, code: 'provider_removed' }, 400);
-      return handleProbeModels(req, env, normProvider(rawProv));
+      return handleProbeModels(req, env, normProvider(rawProv), user);
     }
     if (reqUrl.searchParams.get('models') === '1') {
       const removedMsg = removedProviderError(rawProv);
@@ -997,7 +1053,10 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   try { payload = validatePayload(rawBody); }
   catch (e) { if (e instanceof InputError) return json({ error: e.message }, 400); throw e; }
 
-  const { limits: dbLimits, usage, keys } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
+  const { limits: dbLimits, usage, keys, dbError } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
+  if (dbError) {
+    return json({ error: 'AI 用量資料庫暫時無法讀取，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
+  }
   const hdrLimits = parseHeaderLimits(req);
   let activeLimits = hdrLimits ? {
     dailyReqLimit: Math.min(dbLimits.dailyReqLimit, hdrLimits.dailyReqLimit),
@@ -1045,7 +1104,45 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
     }, 429);
   }
 
-  if (!(await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit))) {
+  const userMessages = buildMessages(payload);
+  const estInputTokens = Math.max(100, Math.ceil((SYSTEM_PROMPT.length + JSON.stringify(userMessages).length) / 3.5));
+  const candidates = provCfg.liveModels
+    ? [model, ...parseFallbackModels(req.headers.get('x-ai-fallback-models'), model).filter((m) => !SMALL_MODEL_RE.test(m))]
+    : [model];
+  // 月配額先預留估算上限再呼叫上游（#4）；費率取候選模型最高者，未知模型 lookup 已回最高費率（#6）
+  const estRates = candidates.reduce((acc, m) => {
+    const r = lookupModelPricing(providerId, m, new Date());
+    return { inputPricePerM: Math.max(acc.inputPricePerM, r.inputPricePerM), outputPricePerM: Math.max(acc.outputPricePerM, r.outputPricePerM) };
+  }, { inputPricePerM: 0, outputPricePerM: 0 });
+  const estTokens = estInputTokens + reqProfile.maxTokens;
+  const estUcost = Math.round(estInputTokens * estRates.inputPricePerM + reqProfile.maxTokens * estRates.outputPricePerM);
+  let monthlyReserved;
+  try {
+    monthlyReserved = await reserveMonthly(env?.DB, keys, estUcost, estTokens, activeLimits);
+  } catch (e) {
+    logDbError('預留月配額', e);
+    return json({ error: 'AI 用量資料庫暫時無法寫入，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
+  }
+  if (!monthlyReserved) {
+    return json({
+      error: `［${provCfg.label}］本月剩餘 AI 額度不足以完成這次分析（預估上限 $${(estUcost / 1e6).toFixed(2)} USD）。${raiseHint}`,
+      code: 'monthly_usd_limit_exceeded',
+      provider: providerId,
+      usage,
+      limits: activeLimits,
+    }, 429);
+  }
+
+  let dailyReserved;
+  try {
+    dailyReserved = await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit);
+  } catch (e) {
+    logDbError('預留分析次數', e);
+    await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
+    return json({ error: 'AI 用量資料庫暫時無法寫入，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
+  }
+  if (!dailyReserved) {
+    await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
     return json({
       error: `［${provCfg.label}］已達今日 AI 分析次數上限（${activeLimits.dailyReqLimit} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
@@ -1054,13 +1151,6 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
       limits: activeLimits,
     }, 429);
   }
-
-  const userMessages = buildMessages(payload);
-  const estInputTokens = Math.max(100, Math.ceil((SYSTEM_PROMPT.length + JSON.stringify(userMessages).length) / 3.5));
-
-  const candidates = provCfg.liveModels
-    ? [model, ...parseFallbackModels(req.headers.get('x-ai-fallback-models'), model).filter((m) => !SMALL_MODEL_RE.test(m))]
-    : [model];
 
   const upstreamCtrl = new AbortController();
   const enc = new TextEncoder();
@@ -1184,9 +1274,15 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
         if (gotUpstream) {
           const inTok = usageReported?.prompt_tokens ?? usageReported?.input_tokens ?? estInputTokens;
           const outTok = usageReported?.completion_tokens ?? usageReported?.output_tokens ?? Math.max(50, Math.ceil((outChars + reasoningChars) / 2));
-          await recordUsage(env?.DB, keys, inTok, outTok, Date.now(), provCfg, usedModel, { countRequest: false });
+          // 沖正月配額預留：實際用量扣掉已預留的估算上限（預留 token 暫記輸入欄）
+          const rates = lookupModelPricing(providerId, usedModel, new Date());
+          const actualUcost = Math.round(inTok * rates.inputPricePerM + outTok * rates.outputPricePerM);
+          try {
+            await adjustUsage(env?.DB, keys, inTok - estTokens, outTok, actualUcost - estUcost);
+          } catch (e) { logDbError('沖正 AI 用量預留', e); }
         } else {
           await releaseRequest(env?.DB, keys); // 上游沒有回應（連線失敗、全部模型不可用）：退回預留的次數
+          try { await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost); } catch (e) { logDbError('退回月配額預留', e); }
         }
         try { controller.close(); } catch (e) {
           if (!upstreamCtrl.signal.aborted) console.error(`AI 回應串流無法正常結束：${e?.message || e}`);

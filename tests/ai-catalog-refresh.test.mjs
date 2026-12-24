@@ -28,14 +28,14 @@ test('OpenAI 型錄不含 o4-mini，Antigravity 不含 gemini-3.0-flash 與 gpt-
   assert.deepEqual(REMOVED_CATALOG_MODELS.openai, ['o4-mini', 'gpt-6.1-terra-mini']);
 });
 
-test('lookupModelPricing：gpt-6-astra 使用 $10/$50，自訂模型 fallback 預設費率', () => {
+test('lookupModelPricing：gpt-6-astra 使用 $10/$50，未知模型以型錄最高費率估價', () => {
   const astra = lookupModelPricing('openai', 'gpt-6-astra');
   assert.equal(astra.inputPricePerM, 10);
   assert.equal(astra.outputPricePerM, 50);
   const custom = lookupModelPricing('openai', 'my-custom-model');
-  assert.equal(custom.inputPricePerM, 1);
-  assert.equal(custom.outputPricePerM, 5);
-  assert.equal(custom.pricingSource, 'provider_default');
+  assert.equal(custom.inputPricePerM, 10);
+  assert.equal(custom.outputPricePerM, 50);
+  assert.equal(custom.pricingSource, 'provider_max');
 });
 
 test('Gemini 3.8 Flash 介紹價在 2026-12-31 前後切換', () => {

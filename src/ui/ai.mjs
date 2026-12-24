@@ -194,7 +194,9 @@ let AI_CFG_MIGRATION_NOTICE="";
 function aiEffectivePricingRates(provId,modelId){
   const meta=AI_PROVIDERS_META[provId]||AI_PROVIDERS_META.openai;
   const id=(modelId||"").trim()||meta.defaultModel;
-  const row=(meta.modelPricing&&meta.modelPricing[id])||(meta.modelPricing&&meta.modelPricing[meta.defaultModel])||{inputPricePerM:1,outputPricePerM:5};
+  const known=meta.modelPricing&&meta.modelPricing[id];
+  const rows=Object.values(meta.modelPricing||{});
+  const row=known||(rows.length?{inputPricePerM:Math.max(...rows.map(r=>r.inputPricePerM)),outputPricePerM:Math.max(...rows.map(r=>r.outputPricePerM))}:{inputPricePerM:1,outputPricePerM:5});
   if(row.pricingEffectiveUntil&&row.pricingNext){
     const end=Date.parse(row.pricingEffectiveUntil+"T23:59:59.999Z");
     if(Date.now()>end)return row.pricingNext;
@@ -207,7 +209,7 @@ function aiPricingLabel(provId,modelId){
   if(meta.free)return meta.priceText;
   const r=aiEffectivePricingRates(provId,id);
   if(meta.modelPricing&&!meta.modelPricing[id]&&id!==meta.defaultModel&&(modelId||"").trim()){
-    return `自訂模型 · 估算依 ${meta.defaultModel} 費率（輸入 $${r.inputPricePerM} / 1M · 輸出 $${r.outputPricePerM} / 1M tokens）`;
+    return `自訂模型 · 估算依型錄最高費率（輸入 $${r.inputPricePerM} / 1M · 輸出 $${r.outputPricePerM} / 1M tokens）`;
   }
   return `輸入 $${r.inputPricePerM} / 1M · 輸出 $${r.outputPricePerM} / 1M tokens`;
 }
