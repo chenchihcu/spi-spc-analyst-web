@@ -110,11 +110,12 @@ export function withZoneEdit(run: Run, i: number, k: string, value: string): Run
 export function withZoneRemoved(run: Run, i: number): Run;
 /** parsePlacement 的結果（只在新版面內轉交，不讀內容） */
 export type PlaceRes = { items: unknown[]; [k: string]: unknown };
-export interface SpecPick { rec: { id: string; part: string; ver: number; sha256: string; isDefault: boolean; user: string; created: number }; spec: { stencilRef?: number; note?: string; [k: string]: unknown } }
+export interface SpecPick { basis?: "saved" | "today"; rec: { id: string; part: string; ver: number; sha256: string; isDefault: boolean; user: string; created: number }; spec: { stencilRef?: number; note?: string; [k: string]: unknown } }
 export interface RecordInput { name: string; part: string; rev: string; side: string; lot: string; workOrder: string; vendor: string; stencil: number | null }
 export function tableOf(name: string, bytes: Uint8Array): Promise<{ head: string[]; data: string[][] }>;
 export function placeFromRecord(rec: { name: string; unit: string; side: string }, bytes: Uint8Array): Promise<PlaceRes>;
 export function specFromRecord(rec: { part: string }, bytes: Uint8Array): SpecPick["spec"];
+export function withPartSpec(run: Run, ps: SpecPick): Run;
 export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null; heightUnit?: "um" | "mm"; stencil?: number; decimalSep?: DecimalSep }): Promise<Run>;
 /** 本機 CSV／TXT／TSV／XLSX；橫排缺鋼板厚度拋 code="stencil"，高度欄沒標單位拋 code="height_unit" */
 export function runFromFile(name: string, bytes: Uint8Array, opt?: { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;

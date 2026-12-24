@@ -73,6 +73,16 @@ async function verifiedPlacement(repo, place) {
   return { sha256: file.sha256, shaOk: true, unit, parsed };
 }
 
+/* 量測存檔當下的料號預設規格：規格檔重算指紋與內容後整份存進紀錄，之後改預設不影響重開時的界限（docs/spec-part-spec-rfc.md §2.4） */
+async function captureDefaultSpec(repo, part) {
+  const def = (await repo.getSpecsForPart(part)).find(s => s.isDefault);
+  if (!def) return { proof: { state: 'none' } };
+  const file = await readRaw(repo, def);
+  const sc = file.raw && file.sha256 === def.sha256 ? checkSpecBody(file.raw, { part }) : { error: '指紋不符或無法讀取' };
+  if (sc.error) return { error: `料號 ${part} 的預設規格 v${def.ver} 無法驗證，已停止存檔；請管理者改設其他版本為預設規格`, code: 'default_spec_unverifiable' };
+  return { proof: { state: 'captured', id: def.id, ver: def.ver, sha256: def.sha256, user: def.user, created: def.created, snapshot: sc.spec } };
+}
+
 const sideCovered = (placeSide, side) => placeSide === 'BOTH' ? side === 'TOP' || side === 'BOT' : !!side && side === placeSide;
 
 /* 對應證明：重算兩份原檔指紋、身分與位號對應，並與上傳時的快照比對（RFC-SPI-PROOF-20261028 §5.2） */
@@ -294,7 +304,7 @@ async function handleRecordsApi(req, repo, user, env) {
     }
 
     let bytes, sha256, specNote = null;   // 每種紀錄都由伺服器以解壓後的內容重算長度與指紋
-    let verified = null, related = [], proof = null, layoutProof = null, layoutMeta = null;
+    let verified = null, related = [], proof = null, layoutProof = null, specProof = null, layoutMeta = null;
     // 料號規格：伺服器解壓並驗證本體（格式、數值、標準化、料號一致），指紋由伺服器計算
     if (chk.meta.kind === 'spec') {
       let raw;
@@ -367,6 +377,9 @@ async function handleRecordsApi(req, repo, user, env) {
         }
         const duplicate = await repo.measurementFingerprint(chk.meta.part, chk.meta.rev, chk.meta.side, sha256);
         if (duplicate) return json({ error: '這個量測檔已匯入', code: 'duplicate_file', existing: duplicate.id }, 409);
+        const captured = await captureDefaultSpec(repo, chk.meta.part);
+        if (captured.error) return json(captured, 409);
+        specProof = captured.proof;
         related = await repo.relatedMeasurements(chk.meta.part, chk.meta.rev, chk.meta.side, chk.meta.workOrder, chk.meta.measuredDate);
       }
     }
@@ -382,7 +395,7 @@ async function handleRecordsApi(req, repo, user, env) {
       sha256,
       user,
       created: now,
-      ...(proof ? { meta: { placeProof: { ...proof, at: now }, ...(layoutProof ? { layoutProof } : {}), ...(chk.meta.sourceLegacyId ? { sourceLegacyId: chk.meta.sourceLegacyId } : {}) } } : {}),
+      ...(proof ? { meta: { placeProof: { ...proof, at: now }, specProof: { ...specProof, at: now }, ...(layoutProof ? { layoutProof } : {}), ...(chk.meta.sourceLegacyId ? { sourceLegacyId: chk.meta.sourceLegacyId } : {}) } } : {}),
       ...(layoutMeta ? { meta: layoutMeta } : {}),
       ...(chk.meta.kind === 'spec' ? {} : {
         validationSource: 'server_verified', lifecycle: related.length ? 'pending_review' : 'active',
