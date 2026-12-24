@@ -58,10 +58,17 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
         <LisaCard x={x} onPad={props.onPad} />
         <RelCard x={x} kind={sel.rel} setKind={(k) => setSel({ ...sel, rel: k })} onPad={props.onPad} />
       </div>
-      <div className="two">
-        <MorphCard x={x} />
-        <PauseCard x={x} />
-      </div>
+      {(x.morph.has && x.morph.bad.length > 0) || (x.pause.applicable && x.pause.has) ? (
+        <>
+          <MorphCard x={x} />
+          <PauseCard x={x} />
+        </>
+      ) : (
+        <div className="two">
+          <MorphCard x={x} />
+          <PauseCard x={x} />
+        </div>
+      )}
     </>
   );
 }
@@ -633,60 +640,6 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
             {s.total > s.list.length && <p className="mute small">只列前 {s.list.length} 筆</p>}
           </div>
         )}
-      </div>
-      <div className="card" data-testid="pfm">
-        <div className="card-head">
-          <h2>板號 × 元件群組不良矩陣</h2>
-          <span className="mute small">
-            全體不良率 {(s.pfm.rate * 100).toFixed(2)}%（{s.pfm.totalD} / {s.pfm.totalN}）
-          </span>
-        </div>
-        <p className="mute small">全板分析，不隨元件範圍變動</p>
-        <div className="scroll">
-          <table aria-label="板號與元件群組不良矩陣" data-testid="pfm-tbl">
-            <thead>
-              <tr>
-                <th>板號</th>
-                <th className="num">總數</th>
-                <th className="num">不良數</th>
-                <th className="num">不良率</th>
-                {s.pfm.groups.map((g) => (
-                  <th key={g} className="num">
-                    {g}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {s.pfm.boards.map((b) => (
-                <tr key={b.board}>
-                  <th scope="row">{b.board}</th>
-                  <td className="num">{b.total}</td>
-                  <td className="num">{b.defects > 0 ? <span className="pill warn">{b.defects}</span> : b.defects}</td>
-                  <td className="num">{(b.rate * 100).toFixed(1)}%</td>
-                  {b.cells.map((c, i) => (
-                    <td key={i} className="num">
-                      {c.d > 0 ? <span className="pill warn">{`${c.d}/${c.n}`}</span> : `${c.d}/${c.n}`}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">總計</th>
-                <td className="num">{s.pfm.totalN}</td>
-                <td className="num">{s.pfm.totalD}</td>
-                <td className="num">{(s.pfm.rate * 100).toFixed(1)}%</td>
-                {s.pfm.groupTotals.map((g, i) => (
-                  <td key={i} className="num">
-                    {g.d}/{g.n}（{(g.rate * 100).toFixed(1)}%）
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
       </div>
     </>
   );

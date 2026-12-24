@@ -347,10 +347,10 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
               <span className="mute">綜合排序：接近體積目標、變異小、不良少；建議以確認實驗驗證。各因子單獨檢定，未調整其他因子與交互作用。</span>
             </p>
           )}
-          <div className="two">
+          <div className="three">
             {D.eff.map((e) => (
-              <div key={e.k}>
-                <b className="small">{e.label} 主效應</b>
+              <div key={e.k} className="subpanel">
+                <h3>{e.label} 主效應</h3>
                 <LineLimit labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
               </div>
             ))}
@@ -385,13 +385,13 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
           {!D.inter || D.inter.insufficient ? (
             <p className="mute small" data-testid="doe-inter-na">{D.inter && D.inter.insufficient ? D.inter.reason : ""}</p>
           ) : (
-            <div className="two" data-testid="doe-inter">
+            <div className="three" data-testid="doe-inter">
               {D.inter.pairs.map((p, i) => (
-                <div key={i}>
-                  <b className="small">
+                <div key={i} className="subpanel">
+                  <h3>
                     {p.a} × {p.b}{" "}
                     <span className={p.significant ? "note" : "mute"}>（{p.noTestReason ? p.noTestReason : `F = ${fmt(p.F, 2)}, p = ${fmtP(p.p)}${p.significant ? " · 顯著交互" : ""}`}）</span>
-                  </b>
+                  </h3>
                   <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, cls: ["s1", "s2", "s3"][k % 3] }))} yTitle={respLabel} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
                   <Legend>{p.series.map((s, k) => `${["藍", "橘", "青"][k % 3]}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}</Legend>
                 </div>

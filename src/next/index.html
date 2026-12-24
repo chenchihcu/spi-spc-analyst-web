@@ -44,7 +44,7 @@ h1{font-size:var(--fs-title);margin:0 0 6px}h2{font-size:var(--fs-heading);margi
 .node.on{border-color:var(--acc);background:var(--acct);font-weight:var(--fw-bold)}
 .node.leaf{color:var(--mute)}.node.leaf.on{color:var(--ink)}
 .node:disabled{cursor:default}
-.main{padding:16px 20px 40px;display:grid;gap:14px;align-content:start}
+.main{padding:16px 24px 48px;max-width:1680px;width:100%;display:grid;gap:16px;align-content:start}
 .page{display:grid;gap:14px}
 .flow{color:var(--mute);margin:0}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
@@ -88,7 +88,9 @@ details.drop{display:block}details.drop>summary{cursor:pointer}details.drop[open
 .tile.warn{border-color:var(--warn)}.tile.warn .tval{color:var(--warn)}
 .card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
 .card-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}.vstack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}.subpanel{display:grid;gap:6px;align-content:start;min-width:0}.vstack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(max-width:1519px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1023px){.two,.three{grid-template-columns:minmax(0,1fr)}}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:var(--fs-body)}th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable::after{content:"↕";opacity:.35;margin-left:4px;font-size:var(--fs-caption)}th[aria-sort=ascending]::after{content:"↑";opacity:1;color:var(--acc)}th[aria-sort=descending]::after{content:"↓";opacity:1;color:var(--acc)}@media(pointer:coarse){th.sortable{height:44px;min-width:44px;box-sizing:border-box}}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -140,7 +142,8 @@ thead th{font-size:var(--fs-ui);color:var(--mute);font-weight:var(--fw-bold)}
 .rules li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:2px 10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .rules li>:not(.dot){grid-column:2}
 .rules .hint{font-size:var(--fs-ui)}
-.kv th{color:var(--mute);font-weight:var(--fw-normal);width:45%}
+.kv:not(.kv-multi) th{color:var(--mute);font-weight:var(--fw-normal);width:45%}
+.kv.kv-multi th{color:var(--mute);font-weight:var(--fw-normal);width:auto}
 .kv td{white-space:normal}
 .hist rect{fill:var(--acc);opacity:.75}.hist .axis{stroke:var(--mute)}.hist .grid{stroke:var(--line)}
 .hist .curve{fill:none;stroke:var(--ink);stroke-width:2}
@@ -254,7 +257,7 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 .hud{position:absolute;left:10px;bottom:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:var(--fs-caption);max-width:min(320px,calc(100% - 20px))}
 .legend3{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-caption);color:var(--mute)}.legend3 span{display:inline-flex;align-items:center;gap:5px}.legend3 .sq{display:inline-block;width:10px;height:10px;border-radius:2px}
 .warnbox{border:1px solid var(--warn);background:var(--warnt);color:var(--warn);border-radius:6px;padding:6px 10px;font-size:var(--fs-ui);margin:6px 0}
-.cs-box{background:var(--c-3d-bg);border-radius:6px;padding:8px}.cs-profile{width:100%;height:190px;display:block}.cs-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.tbl3{max-height:280px;overflow:auto}
+.cs-box{background:var(--c-3d-bg);border-radius:6px;padding:8px}.cs-profile{width:100%;height:190px;display:block}.cs-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px}.tbl3{overflow-x:auto}
 .ai-pre{max-height:240px;overflow:auto;background:var(--panel);border-radius:6px;padding:8px;font-family:var(--f-mono);font-size:var(--fs-caption);white-space:pre-wrap}
 .ai-out h3,.ai-out h4{font-size:var(--fs-body);margin:12px 0 6px}.ai-out ul{margin:4px 0 8px 18px;padding:0}.ai-out p{margin:6px 0}
 /* 彈出視窗：標題列固定在上、內容區自己捲動（關閉鈕不會捲走）；高度用 dvh 避開手機瀏覽器工具列；開著時背景頁面不跟著捲 */
