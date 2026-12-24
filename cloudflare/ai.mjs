@@ -208,7 +208,7 @@ async function reserveRequest(db, keys, dailyLimit, nowMs = Date.now()) {
     ).bind(keys.kDayReq, nowMs, dailyLimit).first();
     if (!row) return false;
     await db.prepare(STATS_UPSERT).bind(keys.kMonReq, 1, nowMs).run();
-  } catch {}
+  } catch (e) { logDbError('預留分析次數', e); }
   return true;
 }
 
@@ -219,7 +219,7 @@ async function releaseRequest(db, keys, nowMs = Date.now()) {
     for (const k of [keys.kDayReq, keys.kMonReq]) {
       await db.prepare(`UPDATE stats SET value = MAX(value - 1, 0), updated = ? WHERE key = ?`).bind(nowMs, k).run();
     }
-  } catch {}
+  } catch (e) { logDbError('退回分析次數', e); }
 }
 
 async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), provCfg = PROVIDERS.openai, modelId = provCfg.defaultModel, { countRequest = true } = {}) {
@@ -885,7 +885,10 @@ async function handleListModels(req, env, providerId) {
     return json({ ok: false, provider: providerId, error }, 502);
   }
   let parsed = null;
-  try { parsed = JSON.parse(bodyText); } catch {}
+  try { parsed = JSON.parse(bodyText); } catch {
+    // 只記狀態與長度：上游原文與 JSON.parse 的訊息都可能夾帶內容
+    console.error(`${provCfg.label} 模型清單不是有效的 JSON（HTTP ${res.status}，${bodyText.length} 字）`);
+  }
   const list = Array.isArray(parsed?.data) ? parsed.data : Array.isArray(parsed?.models) ? parsed.models : null;
   if (!list) return json({ ok: false, provider: providerId, error: `${provCfg.label} 模型清單格式無法辨識` }, 502);
   const models = [...new Set(
@@ -1073,6 +1076,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
       let effortNote = '';
       // 上游有回應後一律記帳（含使用者中途取消）：以前讀完才記，取消串流時 AbortError 被略過、不記帳（健檢 M3）
       let gotUpstream = false;
+      let failure = ''; // 上游失敗的原因；送不到畫面時改記在 Worker 日誌
       try {
         const upstreamHeaders = {
           'Content-Type': 'application/json',
@@ -1105,6 +1109,7 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
         );
         if (upstream.aborted) { gotUpstream = true; return; }
         if (!upstream.res) {
+          failure = upstream.error || '';
           controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${upstream.error}］`));
           return;
         }
@@ -1170,7 +1175,10 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
       } catch (e) {
         if (e?.name !== 'AbortError') {
-          try { controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${e?.status ? e.status + ' ' : ''}${e?.message || e}］`)); } catch {}
+          try { controller.enqueue(enc.encode(`\n\n［AI 分析失敗：${e?.status ? e.status + ' ' : ''}${e?.message || e}］`)); } catch {
+            // 使用者自己取消後串流已關閉，屬正常情況，不記錄
+            if (!upstreamCtrl.signal.aborted) console.error(`AI 分析失敗且無法回傳畫面：${String(failure || e?.message || e).slice(0, 300)}`);
+          }
         }
       } finally {
         if (gotUpstream) {
@@ -1180,7 +1188,9 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
         } else {
           await releaseRequest(env?.DB, keys); // 上游沒有回應（連線失敗、全部模型不可用）：退回預留的次數
         }
-        try { controller.close(); } catch {}
+        try { controller.close(); } catch (e) {
+          if (!upstreamCtrl.signal.aborted) console.error(`AI 回應串流無法正常結束：${e?.message || e}`);
+        }
       }
     },
     cancel() {
