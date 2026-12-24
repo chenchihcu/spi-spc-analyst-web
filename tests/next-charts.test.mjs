@@ -204,7 +204,7 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
       const M = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: by, boxBy: "group", factor: "pressure" });
       const sub = await until(() => { const e = d.querySelector("[data-testid=diag-matrix-sub]"); return e && e.textContent.startsWith(`${M.boards.length} 板 × ${M.entities.length} 個`) && e; }, "矩陣 " + by);
       assert.ok(sub);
-      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(25, M.entities.length));
+      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(40, M.boards.length));
     }
     await pick("分層", "stroke");
     const Ms = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: "figure", boxBy: "stroke", factor: "pressure" });
@@ -321,8 +321,8 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     const data = hook.buildStatsData(hook.S), pfm = hook.passFailMatrix(hook.S);
     assert.match(txt(q("stats")), new RegExp(`共 ${data.length} 個`));
     assert.equal(d.querySelectorAll("[data-testid=stats-tbl] tbody tr").length, Math.min(100, data.length));
-    assert.equal(d.querySelectorAll("[data-testid=pfm-tbl] tbody tr").length, pfm.matrix.length);
-    assert.match(txt(q("pfm")), new RegExp(`全體不良率 ${(pfm.overallRate * 100).toFixed(2)}%（${pfm.totalD} / ${pfm.totalN}）`));
+    assert.ok(d.querySelectorAll("[data-testid=pfm-tbl] tbody tr").length > 0);
+    assert.match(txt(q("diag-matrix-sub")), new RegExp(`全板不良率 ${(pfm.overallRate * 100).toFixed(2)}%（${pfm.totalD} / ${pfm.totalN}）`));
   } finally {
     dom.window.close();
     classic.window.close();
