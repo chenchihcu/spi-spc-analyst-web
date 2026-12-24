@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.126.0 — 2026-12-24（健檢階段 1-4：CSP 違規蒐集）
+
+- CSP 只回報版（v10.121.0）原本只在瀏覽器主控台顯示違規、蒐集不到；本版在只回報 policy 加 `report-uri`／`report-to`，違規 POST 到同站 `/api/csp-report`，Worker 只把去敏摘要（directive、blocked 去 query、document 路徑）寫進 log，不存資料庫、不存使用者資料。端點公開（登入頁違規也要收），有方法／型別／大小（16 KB）／log 頻率（每分鐘 60 行）防濫用。
+- 開啟 Workers Logs（wrangler `observability`），違規紀錄才留得下來可查（搜尋 `csp-report`）。
+- 正式擋的 CSP 不變（仍 `unsafe-inline`）。觀察判準：部署後觀察期（至少涵蓋一輪日常使用，建議 7 天）Workers Logs 查無 `csp-report` 違規，才把雜湊版 script-src 換進正式 CSP（下一階段）；有違規先修來源再重新觀察。
+- 測試：`tests/csp-report-only.test.mjs` 新增摘要去敏、端點兩種格式與防濫用、log 限流、未登入路由測試；`npm test`、`npm run lint`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR。
+
 ## v10.125.0 — 2026-12-24（健檢階段 1-3：NaN／數值解析統一）
 
 - 數值輸入統一走單一解析函式 `parseNumInput`（`src/domain/num-parse.mjs`）：匯入檔數值欄、規格表、開孔設定、階梯區域、鋼板厚度共用同一套規則。空值、非數字、部分解析（`12abc`）、十六進位（`0x10`）、`NaN`／`Infinity` 字串一律視為無值（匯入列為未解析、規格欄顯示「請輸入數字」、開孔欄清除），不再靜默流入統計。
