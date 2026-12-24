@@ -1,15 +1,15 @@
-/* ui/report-export.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specReady, specSrcText, stabilityText, toCSV, withScopeCsv, xbarSigTxt } from "../core/core.mjs";
+/* next/report-export.mjs（健檢 3-2 自 src/ui 搬入）：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specReady, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { currentAnalysisResult, nextFrame, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
-import { initAiPage } from "./ai.mjs";
-import { updateSettingsUi } from "./boot-share.mjs";
-import { PLACE, closeModal, curRun, openModal, renderRuns, saveRunsSoon, toast } from "./data-import.mjs";
+import { initAiPage } from "../ui/ai.mjs";
+import { updateSettingsUi } from "../ui/boot-share.mjs";
+import { PLACE, closeModal, curRun, openModal, renderRuns, saveRunsSoon, toast } from "../ui/data-import.mjs";
 import { $ } from "./dom.mjs";
-import { RecDB, runSrc, srcLine, updateLoadStates } from "./records-db.mjs";
+import { RecDB, runSrc, srcLine, updateLoadStates } from "../ui/records-db.mjs";
 import { boardStatsCsvFile, defectPadsCsvFile } from "../render/export-data.mjs";
-import { APP, zoneCounts } from "./shell.mjs";
+import { APP, zoneCounts } from "../ui/shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
 function reportMd(place=PLACE,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;

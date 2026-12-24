@@ -2,6 +2,12 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.132.0 — 2026-12-24（健檢階段 3-2：舊模組分批搬遷，第一批）
+
+- `src/ui/dom.mjs`、`comp-scope.mjs`、`report-export.mjs` 三個最小模組（合計約 25 KB）搬到 `src/next/`，所有引用（新版 engine、render、其餘 ui、測試入口）改指新路徑。純搬移，邏輯不變；僅修搬入新版 lint 範圍後的三處：移除 report-export 未用 import（toCSV、withScopeCsv）、comp-scope 空區塊加註解。
+- 搬遷順序（其餘 5 檔後續批次）：boot-share（18.7 KB）→ shell（35.5 KB）→ records-db（54.9 KB，3-3 與 HTTP 用戶端合併一併）→ ai（58.2 KB）→ data-import（67.2 KB）→ place-proof（108.7 KB）。app.mjs／boot.mjs 留 3-4 與離線版一併。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
+
 ## v10.130.0 — 2026-12-24（健檢階段 3-1：舊版退場，刪無呼叫者）
 
 - 刪除 `cloudflare/storage.mjs`（111 行）：檔案自述「目前沒有呼叫者」，全 repo 零引用（新版／舊版／Worker／測試／工具 import 圖皆不可達，`createStore` 無任何呼叫）。D1＋R2 實際存取走 Worker 既有路徑，不受影響。

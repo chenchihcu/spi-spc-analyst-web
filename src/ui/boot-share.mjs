@@ -2,12 +2,12 @@
 import { METRICS, S, isAllGrp, normalizeScope, safeId, scopeParts } from "../core/core.mjs";
 import { nextFrame, renderTab } from "../render/issues.mjs";
 import { openExportCenterModal, toggleDuoMode, triggerDuoHaptic } from "../render/problem-map.mjs";
-import { ALL_TABS, setTab } from "./comp-scope.mjs";
+import { ALL_TABS, setTab } from "../next/comp-scope.mjs";
 import { addRun, curRun, esc, saveRunsSoon, snapCfg, switchRun, toast } from "./data-import.mjs";
-import { $, $$ } from "./dom.mjs";
+import { $, $$ } from "../next/dom.mjs";
 import { openRecPickerModal } from "./place-proof.mjs";
 import { fmtTime } from "./records-db.mjs";
-import { openAppSettings } from "./report-export.mjs";
+import { openAppSettings } from "../next/report-export.mjs";
 import { busy, holdRender, recompute, syncControls } from "./shell.mjs";
 /* ---------- 主題變更重繪 ---------- */
 

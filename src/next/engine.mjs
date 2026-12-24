@@ -9,7 +9,7 @@ import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import * as XP from "../render/export-data.mjs";
-import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../ui/report-export.mjs";
+import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../next/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
 import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layoutQueueError, recCheck as checkMeta, recordView, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
 import { deepClean } from "../ui/boot-share.mjs";

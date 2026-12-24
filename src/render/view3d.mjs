@@ -2,7 +2,7 @@
 import { DEFECTS, GERBER, HIGH_DENSITY_3D_THRESHOLD, METRICS, S, aperture, classify, clsOf, computeLocalOosDensity, densityColor, f, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, mean, padThk, realXY, scopeIsNarrow, specTgtFallback, zoneOf } from "../core/core.mjs";
 import { divColor } from "./pareto-cross.mjs";
 import { curRun, esc } from "../ui/data-import.mjs";
-import { $, $$, css } from "../ui/dom.mjs";
+import { $, $$, css } from "../next/dom.mjs";
 import { ZCOL, baseOpts, chartCaptionFontPx, mk, zoneRect } from "../ui/shell.mjs";
 /* 3D 與截面圖的 canvas 文字用介面同一套字型 token（docs/typography.md）；讀不到 token 時退回系統字型 */
 const fontBody=()=>css("--f-body")||"sans-serif",fontMono=()=>css("--f-mono")||"monospace";

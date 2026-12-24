@@ -1,13 +1,13 @@
-/* ui/comp-scope.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+/* next/（健檢 3-2 自 src/ui 搬入）comp-scope.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { S, isAllGrp, normalizeScope, scopeIsNarrow, scopePart, scopeParts } from "../core/core.mjs";
 import { SCROLL, renderTab, showCtx, showPanels } from "../render/issues.mjs";
 import { initMailPage, suspendDuoSim3D, updateRailSummary } from "../render/problem-map.mjs";
 import { T, stopPlay } from "../render/view3d.mjs";
-import { initAiPage } from "./ai.mjs";
-import { initSharePage, loadMyShares } from "./boot-share.mjs";
-import { esc } from "./data-import.mjs";
+import { initAiPage } from "../ui/ai.mjs";
+import { initSharePage, loadMyShares } from "../ui/boot-share.mjs";
+import { esc } from "../ui/data-import.mjs";
 import { $, $$ } from "./dom.mjs";
-import { recompute } from "./shell.mjs";
+import { recompute } from "../ui/shell.mjs";
 /* ---------- 元件範圍選單：輸入位號即時篩選，鍵盤上下選擇、Enter 套用、Esc 取消 ---------- */
 const COMP_MAX=200;let COMP_OPTS=[],COMP_ACT=-1;
 function compCandidates(){const P=scopeParts(S.rows),g=S.group,all=isAllGrp(g);return all?P.list:P.list.filter(p=>p.groups.includes(g))}
@@ -143,7 +143,7 @@ function setTab(t,fromHistory=false){
   const is3DOn=(tab==="sim3d")||(S.duo&&S.duo.active&&(S.duo.leftTab==="sim3d"||S.duo.rightTab==="sim3d"));if(!is3DOn&&typeof suspendDuoSim3D==="function")suspendDuoSim3D();else if(!is3DOn){stopPlay();if(T&&T.raf)T.raf=0}
   applyScope();
   showCtx();
-  if(locked){}
+  if(locked){/* 面板鎖定中，不切換頁面 */}
   else if(tab==="share")initSharePage();
   else if(tab==="shares")loadMyShares();
   else if(tab==="mail")initMailPage();
