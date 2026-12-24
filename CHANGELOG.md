@@ -2,6 +2,13 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.130.0 — 2026-12-24（健檢階段 3-1：舊版退場，刪無呼叫者）
+
+- 刪除 `cloudflare/storage.mjs`（111 行）：檔案自述「目前沒有呼叫者」，全 repo 零引用（新版／舊版／Worker／測試／工具 import 圖皆不可達，`createStore` 無任何呼叫）。D1＋R2 實際存取走 Worker 既有路徑，不受影響。
+- 刪除 `cloudflare/ai.mjs` 兩支無人使用的價格常數 `INPUT_PRICE_PER_M`／`OUTPUT_PRICE_PER_M`（含其專用 `defaultOpenAiRates`）；實際計價走 `lookupModelPricing` 即時查表，不受影響。
+- 盤點其餘舊模組：`src/ui/` 其餘 10 檔新版呼叫鏈仍在用（屬階段 3-2 分批搬遷，不刪）；`src/ui/app.mjs`／`boot.mjs` 只剩舊版入口與測試在用（屬 3-4，與 `spi-spc.html` 離線版去留一併處理，本版不碰）；vendor 函式庫以 `loadScript` 動態載入，保留。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
+
 ## v10.129.0 — 2026-12-24（健檢階段 2-2：問題偵測移背景執行緒）
 
 - 範圍內超過 2 萬筆時，問題偵測（detectIssues，佔冷算阻塞約八成）改在 Web Worker 背景計算，畫面顯示「正在偵測問題（背景計算）」與 11 階段進度，不再凍結；2 萬筆以下維持同步計算。量測列只在第一次傳入 Worker，之後改設定只傳設定；快速切換設定時舊結果丟棄，不會蓋掉新結果。

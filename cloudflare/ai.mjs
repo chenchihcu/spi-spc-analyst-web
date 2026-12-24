@@ -23,10 +23,6 @@ export const REMOVED_PROVIDERS = {
   cursor: 'Cursor 未提供 AI 對話 API，已從服務商清單移除；請改用 OpenAI 或 Antigravity',
 };
 
-const defaultOpenAiRates = lookupModelPricing('openai', DEFAULT_MODEL);
-export const INPUT_PRICE_PER_M = defaultOpenAiRates.inputPricePerM;
-export const OUTPUT_PRICE_PER_M = defaultOpenAiRates.outputPricePerM;
-
 export const DEFAULT_LIMITS = {
   dailyReqLimit: 20,
   monthlyTokenLimit: 500000,
