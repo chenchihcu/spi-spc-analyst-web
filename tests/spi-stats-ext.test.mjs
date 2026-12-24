@@ -15,6 +15,7 @@ import {
   calcOffsetEllipse,
   calcBoardProfileXY,
   calcApertureOrientation,
+  orientationWithinGroups,
   calcDoeInteraction,
 } from "../lib/spi-stats-ext.mjs";
 
@@ -523,4 +524,85 @@ it("健檢 M5：t 分布雙尾 p 值在各自由度的臨界值為 0.05、0.01",
   // Welch 的非整數自由度也要合理（介於相鄰整數自由度之間）
   const p = _extTwoTailTP(2.5, 7.5);
   assert.ok(p < _extTwoTailTP(2.5, 7) && p > _extTwoTailTP(2.5, 8));
+});
+
+describe("Codex 審查遺留：DOE 不等樣本、匯入後開孔方向、子板變異、群組規格", () => {
+  it("calcDoeInteraction：各格樣本數不等時，F 等於加法模型與完整模型的殘差比較", () => {
+    // 3×2，各格 n = [2,2,100,100,100,100]，格平均 [0,2,0,0,0,0]，格內 ±1。獨立以最小平方法算得 F = 1.951、p = 0.1435
+    const n = [2, 2, 100, 100, 100, 100], mu = [0, 2, 0, 0, 0, 0], boards = [];
+    for (let c = 0; c < 6; c++) for (let i = 0; i < n[c]; i++) boards.push({ fv: { pressure: Math.floor(c / 2), speed: c % 2 }, val: mu[c] + (i % 2 ? 1 : -1) });
+    const p = calcDoeInteraction(boards).pairs[0];
+    assert.ok(Math.abs(p.F - 1.951) < 0.001, `F = ${p.F}`);
+    assert.ok(Math.abs(p.p - 0.1435) < 0.0005, `p = ${p.p}`);
+    assert.equal(p.significant, false);
+  });
+
+  it("calcApertureOrientation：吃得到匯入流程產生的列（開孔、只有焊墊尺寸），沒有尺寸仍為不適用", () => {
+    const core = loadCore();
+    const rowsOf = (cols) => {
+      const lines = ["board,refdes,pad,x,y," + cols.join(",") + (cols.length ? "," : "") + "volume,group"];
+      for (let b = 1; b <= 3; b++) for (let i = 0; i < 40; i++) {
+        const long = i % 2, dims = long ? [0.6, 0.3] : [0.3, 0.6];
+        lines.push([`B${b}`, "U1", i + 1, i, i % 7, ...cols.map((_, j) => dims[j % 2]), (long ? 120 : 90) + (i % 5), "G1"].join(","));
+      }
+      return core.parseCSV(lines.join("\n")).rows;
+    };
+    for (const [cols, src] of [[["apl", "apw"], "開孔尺寸"], [["padl", "padw"], "焊墊尺寸"], [["padl", "padw", "apl", "apw"], "開孔尺寸"]]) {
+      const o = calcApertureOrientation(rowsOf(cols), "volume", "Y");
+      assert.equal(o.insufficient, false, cols.join());
+      assert.equal(o.dimSource, src);
+      assert.equal(o.parallel.n, 60);
+      assert.ok(Math.abs(o.diff + 30) < 1e-9, `diff = ${o.diff}`);
+    }
+    assert.equal(calcApertureOrientation(rowsOf([]), "volume", "Y").insufficient, true, "推定尺寸不可拿來判方向");
+  });
+
+  it("calcVarianceComponents：匯入的「板號-子板」還原成實體板，子板差異不算成板間漂移", () => {
+    const core = loadCore();
+    const lines = ["board,figure,refdes,pad,x,y,volume,group"];
+    for (const b of ["P1", "P2"]) for (const g of [1, 2]) for (let i = 0; i < 30; i++) lines.push(`${b},${g},U1,${i + 1},${i},1,${(g === 1 ? 90 : 110) + (i % 3)},G1`);
+    const v = calcVarianceComponents(core.parseCSV(lines.join("\n")).rows, "volume");
+    const pct = Object.fromEntries(v.layers.map((l) => [l.key, l.pct]));
+    assert.ok(pct.board < 0.01, `板間 ${pct.board}`);
+    assert.ok(pct.figure > 99, `子板間 ${pct.figure}`);
+    assert.equal(v.dominant.key, "figure");
+  });
+
+  it("calcCaCpQuadrant：各群組用自己的規格；沒有雙邊規格的分組不畫並計數", () => {
+    const sp = { A: { lsl: 70, usl: 130, tgt: 100 }, B: { lsl: 190, usl: 210, tgt: 200 }, C: { lsl: null, usl: 130 } };
+    const rows = [];
+    for (const g of ["A", "B", "C"]) for (let i = 0; i < 20; i++) rows.push({ group: g, volume: (g === "B" ? 200 : 100) + ((i % 3) - 1) });
+    const q = calcCaCpQuadrant(rows, "volume", sp.A, (r) => r.group, (r) => sp[r.group]);
+    const b = q.pts.find((p) => p.key === "B");
+    assert.equal(b.zone, "healthy");
+    assert.ok(Math.abs(b.ca) < 1, `Ca = ${b.ca}`);
+    assert.equal(q.noSpec, 1);
+    assert.equal(q.pts.some((p) => p.key === "C"), false);
+  });
+
+  it("M-25：群組間開孔差異、焊墊固定偏差都不算方向效應；同群組內的方向差異仍抓得到", () => {
+    let seed = 7;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed + 0.5) / 4294967296; };
+    const gs = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+    // 每組 30 個焊墊 × 10 板；mix＝true 時每組兩種方向各半，否則一組一種方向（群組平均相差 20）
+    const make = (mix, dirEff) => {
+      const rows = [];
+      ["A", "B"].forEach((g, gi) => {
+        for (let p = 0; p < 30; p++) {
+          const wide = mix ? p % 2 === 0 : gi === 0, bias = 6 * gs();
+          for (let b = 0; b < 10; b++) rows.push({ board: "B" + b, pad: g + p, group: g, apL: wide ? 0.6 : 0.3, apW: wide ? 0.3 : 0.6, volume: 100 + gi * 20 + (wide ? -dirEff / 2 : dirEff / 2) + bias + 5 * gs() });
+        }
+      });
+      return rows;
+    };
+    const hit = (rows) => {
+      const w = orientationWithinGroups(rows, "volume"), o = calcApertureOrientation(w.rows, "volume", "Y");
+      return !o.insufficient && !o.singleAxisOnly && o.parallel.n >= 20 && o.perpendicular.n >= 20 && o.p < 0.005 && Math.abs(o.diff) >= 3 && Math.abs(o.cohenD) >= 0.4;
+    };
+    assert.equal(orientationWithinGroups(make(false, 0), "volume").rows.length, 0, "一組只有一種方向：無從分辨方向與群組，不比較");
+    let fa = 0, power = 0;
+    for (let i = 0; i < 400; i++) { if (hit(make(true, 0))) fa++; if (i < 100 && hit(make(true, 10))) power++; }
+    assert.ok(fa / 400 <= 0.015, `穩定製程誤報率 ${fa / 400}`);
+    assert.ok(power / 100 >= 0.95, `方向差 10 % 時的檢出率 ${power / 100}`);
+  });
 });

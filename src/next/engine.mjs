@@ -1,7 +1,7 @@
 /* 新版面的資料接口：畫面元件只呼叫這裡的函式，不直接碰統計核心的共用狀態 S。
    統計一律交給統計核心，問題數與不良 PPM 取 currentAnalysisResult()，與報告、匯出同一份。
    共用狀態 S 只在這裡設定（setScope）；同步計算以 isolated() 借用後還原（健檢 M9），只有非同步匯出與 3D 保留 S。 */
-import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
 import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
@@ -674,7 +674,7 @@ function computeCapExtRaw(run, scope, pick) {
   // Ca–Cp 四象限：單一元件時依焊墊、單一群組時依元件、全部時依群組
   const keyFn = S.comp ? (r) => r.pad || r.pin || "焊墊" : S.group && S.group !== "ALL" ? (r) => compKeyOf(r) : (r) => r.group;
   const unit = S.comp ? "焊墊" : S.group && S.group !== "ALL" ? "元件" : "群組";
-  const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn);
+  const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn, (r) => specOfGroup(S, r.group, m));
   // 滑動視窗 Cpk
   const byB = new Map();
   for (const r of A.rows) { let l = byB.get(r.board); if (!l) byB.set(r.board, (l = [])); l.push(r[m]); }
@@ -716,9 +716,12 @@ function computeIssueExtRaw(run, scope, pick) {
 
 /** 範圍內可選的元件（位號），依元件群組篩選 */
 export function compsOf(run, group) {
-  const set = new Map();
-  for (const r of run.rows) if (r.comp && (!group || group === "ALL" || r.group === group)) set.set(r.comp, r.group);
-  return [...set.keys()].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }));
+  return scopeParts(run.rows).list.filter((p) => !group || group === "ALL" || p.groups.includes(group)).map((p) => ({ key: p.key, label: p.label }));
+}
+/** 單一元件範圍的顯示名稱（位號，多子板時附子板） */
+export function compLabel(run, key) {
+  const p = key ? scopeParts(run.rows).byKey.get(key) : null;
+  return p ? p.label : "";
 }
 
 /** 製程跡象：面積比×轉移效率、開孔方向、二維偏移靶心、板面 X／Y 剖面、刮刀前後、擦拭週期、對位分解、LISA、形貌、停線時效、關係圖。
@@ -990,6 +993,16 @@ function aiPromptOfRaw(run, scope, metric) {
 function aiPreviewRaw(run, scope, metric, anon) {
   prepAi(run, scope, metric);
   return JSON.stringify(apiPayload(anon, run.name), null, 2);
+}
+/** 分享連結內容記錄的檢視（項目、群組、元件）：只回傳第一個回合資料裡確實有的值 */
+export function viewFromShare(d, run) {
+  const v = d && d.view && typeof d.view === "object" ? d.view : {};
+  const has = (fn) => Boolean(run) && run.rows.some(fn);
+  const group = typeof v.group === "string" && v.group !== "ALL" && has((r) => r.group === v.group) ? v.group : "ALL";
+  // v10.133 以前的新版面只存位號，不是元件鍵：以位號找第一個符合的元件
+  const part = run && typeof v.comp === "string" && v.comp ? scopeParts(run.rows).list.find((p) => (p.key === v.comp || String(p.comp) === v.comp) && (group === "ALL" || p.groups.includes(group))) : null;
+  const comp = part ? part.key : null;
+  return { metric: run && run.metrics.includes(v.metric) ? v.metric : null, group, comp };
 }
 /** 分享連結內容 → Run 陣列 */
 export function runsFromShare(d) {

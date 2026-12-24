@@ -27,6 +27,14 @@ test("排序值：千分位、百分比、負號、約略符號都讀成數字�
   assert.ok(["—", ""].includes(desc[4]), "反向時空白仍排最後");
 });
 
+test("日期欄依先後排序：同一年的紀錄也分得出順序", () => {
+  const k = (t) => cellKey({ querySelector: () => null, textContent: t });
+  const vals = ["2026/12/23 04:26:40", "2026/9/21 14:13:20", "2026/12/11 14:40:00", "2026/12/11 9:05:00", "2025/12/31 23:59:59"].map(k);
+  const asc = [...vals].sort((a, b) => compareKeys(a, b, "asc")).map((x) => x.s);
+  assert.deepEqual(asc, ["2025/12/31 23:59:59", "2026/9/21 14:13:20", "2026/12/11 9:05:00", "2026/12/11 14:40:00", "2026/12/23 04:26:40"]);
+  assert.equal(k("2026.5").n, 2026.5, "一般數字不誤判成日期");
+});
+
 test("點表頭排序、再點反向；合計列固定；表格內容被重畫後保持排序；data-nosort 不排", async () => {
   const dom = new JSDOM(`<table id="t"><thead><tr><th>群組</th><th>Cpk</th></tr></thead><tbody>
     <tr class="all"><td>全部</td><td>1.10</td></tr><tr><td>U2 BGA</td><td>0.80</td></tr><tr><td>C0402</td><td>1.67</td></tr><tr><td>QFN16</td><td>—</td></tr><tr><td>R0201</td><td>1.33</td></tr>

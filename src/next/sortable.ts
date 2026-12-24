@@ -7,11 +7,22 @@ type Dir = "asc" | "desc";
 interface SortState { col: number; dir: Dir; obs: MutationObserver | null; busy: boolean }
 const STATE = new WeakMap<HTMLTableElement, SortState>();
 
-/** 儲存格的排序值：有輸入框就用輸入值；能讀成數字就用數字（去掉千分位、%、單位與正負號以外的符號），否則用文字 */
+/** 以年月日開頭的文字（可接時:分:秒）→ 可比較大小的數字 yyyymmddhhmmss；不是日期回傳 null */
+function dateKey(raw: string): number | null {
+  const m = raw.match(/^(\d{4})[/.\-年]\s?(\d{1,2})[/.\-月]\s?(\d{1,2})日?(?:[\sT,，]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1).map((x) => Number(x || 0));
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return ((((y * 100 + mo) * 100 + d) * 100 + (h % 24)) * 100 + mi) * 100 + s;
+}
+
+/** 儲存格的排序值：日期依先後；有輸入框就用輸入值；能讀成數字就用數字（去掉千分位、%、單位與正負號以外的符號），否則用文字 */
 export function cellKey(cell: Element | undefined): { n: number; s: string } {
   if (!cell) return { n: NaN, s: "" };
   const inp = cell.querySelector("input,select") as HTMLInputElement | HTMLSelectElement | null;
   const raw = (inp ? inp.value : cell.textContent || "").trim();
+  const t = dateKey(raw);
+  if (t !== null) return { n: t, s: raw };
   const m = raw.replace(/,/g, "").match(/^[<>≤≥~約]?\s*([-+−]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)/i);
   const n = m ? Number(m[1].replace("−", "-")) : NaN;
   return { n, s: raw };

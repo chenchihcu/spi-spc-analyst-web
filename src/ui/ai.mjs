@@ -1,6 +1,6 @@
 /* ui/ai.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
-import { DEFECTS, FACT, METRICS, S, advAnalyze, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, scopeLabel, specSrcText, stabilityText } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, advAnalyze, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, scopeLabel, specOfGroup, specSrcText, stabilityText } from "../core/core.mjs";
 import { caCpScopeSpec } from "../render/capability.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
@@ -38,11 +38,11 @@ function extDiagnosticsSummary(A){
   const acf=getExtStats("acf",()=>calcAcfPacf(A.xs.pts.map(p=>p.v)));
   const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
   const{keyFn,unitLbl}=caCpScopeSpec();
-  const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn),unitLbl);
+  const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn,r=>specOfGroup(S,r.group,A.m)),unitLbl);
   const vc=getExtStats("variance",()=>calcVarianceComponents(A.rows,A.m));
   const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
   const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
-  const doeD=getExtStats("doeInter",()=>doeAnalyze(S,S.doeResp||"vol"),S.doeResp||"vol");
+  const doeD=getExtStats("doeInter",()=>doeAnalyze({...S,rows:A.rows},S.doeResp||"vol"),S.doeResp||"vol");
   const zMap={healthy:"健康",offCenter:"偏心可調",highVar:"變異大",both:"雙失控"};
   return{
     板序自相關:acf&&!acf.insufficient?{r1:+f(acf.acf[0],3),p:+f(acf.lbP,4),顯著落後期:acf.sigLags.slice(0,5)}:null,
@@ -51,7 +51,7 @@ function extDiagnosticsSummary(A){
     變異來源佔比:vc&&!vc.insufficient?{主導:vc.dominant.label,各層:vc.layers.map(l=>`${l.label}:${f(l.pct,1)}%`)}:null,
     雙行程偏移背隙:offE&&!offE.insufficient&&offE.strokeSplit&&offE.strokeSplit.valid?{背隙um:+f(offE.strokeSplit.backlashUm,1),p:offE.strokeSplit.p!=null?+f(offE.strokeSplit.p,4):null}:null,
     開孔方向差異:ori&&!ori.insufficient&&!ori.singleAxisOnly?{刮刀軸:ori.sqDir,差值:+f(ori.diff,2),d:+f(ori.cohenD,2),p:+f(ori.p,4)}:null,
-    DOE交互作用:doeD&&doeD.interaction&&!doeD.interaction.insufficient?doeD.interaction.pairs.map(p=>({配對:`${FACT[p.a].label}×${FACT[p.b].label}`,p:p.p!=null?+f(p.p,4):null,顯著:p.significant})):null
+    DOE交互作用:doeD&&doeD.interaction&&!doeD.interaction.insufficient?doeD.interaction.pairs.map(p=>({配對:`${FACT[p.a].label}×${FACT[p.b].label}`,p:p.p!=null?+f(p.p,4):null,顯著:p.significant,反應變數:RESP[S.doeResp||"vol"].label})):null
   };
 }
 function advSummary(A){const W=advAnalyze(S,A);return{EWMA越界:A.ewma.filter(p=>p.v>p.ucl||p.v<p.lcl).map(p=>p.lab),CUSUM訊號:A.cusum.pts.filter(p=>p.cp>A.cusum.h||p.cm>A.cusum.h).map(p=>p.lab),
