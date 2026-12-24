@@ -147,3 +147,13 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 > Core Git and publication authority: read C:/Dropbox/AI_Coding_Agent_Governance/Institution/00-core-rules.md.
 > Auto-deploy applies only to an explicitly authorized project, environment and site after required gates pass.
 <!-- END ui-ux-universal -->
+
+## Code Review Rules
+
+審查 PR 時只報會影響正確性、判定結果、安全或成本的問題，不報風格建議。重點檢查：
+
+- **判定邏輯**：鋼板厚度、高度判斷、座標檔更換是否重置已編輯的回合設定；本機寬檔報告厚度與實際轉換是否一致。
+- **時區**：日期預設與量測日一律 Asia/Taipei，不用 UTC 日期。
+- **成本閘門**：AI 用量上限為站方金鑰硬上限（20 次/日、$5/月，非管理員），不得由使用者自行調高；不接受 BYOK 金鑰。
+- **權限與刪除**：權限判斷、資料刪除/覆寫路徑是否 fail-closed，刪錯救不回來的操作要有確認與測試。
+- **合併流程**：合併前等 GitHub `Test & Build` 在 PR 最新 commit 上成功；review 未完成前不合併重要邏輯變更。
