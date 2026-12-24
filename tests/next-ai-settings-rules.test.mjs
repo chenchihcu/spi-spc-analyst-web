@@ -1,23 +1,18 @@
 // 系統與 AI 設定的顯示規則：與現行版 updateAiKeyBadge、renderAiUsageUI 同一套判斷。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { barTone, keyBadge, keyStatus, maskKey, usageBars } from "../src/app/ai-settings.mts";
+import { barTone, keyBadge, keyStatus, usageBars } from "../src/app/ai-settings.mts";
 
-test("金鑰遮蔽與狀態", () => {
-  assert.equal(maskKey("sk-proj-abcdefghij"), "sk-pr…hij");
-  assert.equal(maskKey("short"), "");
-  assert.deepEqual(keyStatus("sk-proj-abcdefghij", false), { tone: "ok", text: "已設定（sk-pr…hij）" });
-  assert.deepEqual(keyStatus("abc", false), { tone: "ok", text: "已設定" });
-  assert.deepEqual(keyStatus("", true), { tone: "ok", text: "伺服器金鑰" });
-  assert.deepEqual(keyStatus("  ", false), { tone: "warn", text: "未設定" });
+test("伺服器金鑰狀態（金鑰只在伺服器，不再有本機金鑰）", () => {
+  assert.deepEqual(keyStatus(true), { tone: "ok", text: "伺服器金鑰" });
+  assert.deepEqual(keyStatus(false), { tone: "warn", text: "伺服器未設定" });
 });
 
 test("目前服務商的金鑰就緒說明", () => {
-  const keys = { openai: "sk-proj-abcdefghij", nvidia: "" };
-  assert.equal(keyBadge("openai", "OpenAI", keys, {}).text, "OpenAI 金鑰已就緒（sk-pro…ghij） · 共 1/2 組可用");
-  assert.equal(keyBadge("nvidia", "NVIDIA", keys, { nvidia: true }).text, "NVIDIA 使用伺服器金鑰");
-  assert.deepEqual(keyBadge("nvidia", "NVIDIA", keys, {}), { tone: "warn", text: "NVIDIA 未填金鑰（會自動改用其他已設定的服務商）" });
-  assert.equal(keyBadge("openai", "OpenAI", { openai: "", nvidia: "" }, {}).text, "尚未設定任何 API 金鑰");
+  assert.equal(keyBadge("openai", "OpenAI", { openai: true, nvidia: false }).text, "OpenAI 使用伺服器金鑰");
+  assert.equal(keyBadge("nvidia", "NVIDIA", { nvidia: true }).text, "NVIDIA 使用伺服器金鑰");
+  assert.deepEqual(keyBadge("nvidia", "NVIDIA", { openai: true, nvidia: false }), { tone: "warn", text: "NVIDIA 伺服器未設定金鑰（會自動改用其他已設定的服務商）" });
+  assert.equal(keyBadge("openai", "OpenAI", { openai: false, nvidia: false }).text, "伺服器尚未設定任何 AI 金鑰");
 });
 
 test("用量進度條：比例、顏色、免費服務商", () => {

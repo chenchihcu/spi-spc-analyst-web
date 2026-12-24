@@ -189,7 +189,7 @@ test('4. 行動版 DOM 結構與分頁控制 (JSDOM 驗證)', { skip: !JSDOM && 
   assert.ok($('#cWipe'), '需存在 #cWipe 畫布');
   assert.equal($('#cardMorph')?.closest('#p-deep')?.id, 'p-deep', '#cardMorph 須在 #p-deep 內');
   assert.equal($$('#p-deep .card .card').length, 0, '製程跡象區不可有 .card 巢狀包覆 .card');
-  for (const id of ['aiSettingsCard', 'inAiKey', 'btnAiKeyToggle', 'inAiDailyLim', 'inAiTokenLim', 'inAiUsdLim', 'btnAiSaveCfg', 'btnAiClearKey', 'aiDailyBar', 'aiMonthlyBar', 'btnAICopy']) {
+  for (const id of ['aiSettingsCard', 'aiKeyCards', 'aiKeyBadge', 'inAiDailyLim', 'inAiTokenLim', 'inAiUsdLim', 'btnAiSaveCfg', 'aiDailyBar', 'aiMonthlyBar', 'btnAICopy']) {
     assert.ok($(`#${id}`), `AI 服務設定需存在 #${id}`);
   }
 });
@@ -405,11 +405,11 @@ test('9. 版面回歸：code review（v10.3.3）找到的問題', () => {
   assert.match(htmlSource, /--fs-input:\s*16px;/i, '需定義 --fs-input:16px');
   assert.match(htmlSource, /input\[type=password\]\{min-height:44px;min-width:44px;font-size:var\(--fs-input\)!important\}/, '密碼欄位需在觸控 44px 與 --fs-input 防縮放規則內');
   assert.match(htmlSource, /return\s?\{g,group:g,padDim,apDim,st:stLvl/, 'dfmTable0 需提供報告頁所需欄位別名');
-  // 檢查可用模型：結果綁定服務商＋金鑰＋端點；回應時以最新設定為準，設定已變更就不套用（PR #81 review）
+  // 檢查可用模型：結果綁定服務商＋端點（金鑰只在伺服器）；回應時以最新設定為準，設定已變更就不套用（PR #81 review）
   assert.match(htmlSource, /availableModels=\{sig,models:j\.models\}/, '可用模型清單需綁定查詢簽章');
-  assert.match(htmlSource, /av\.sig===aiModelSig\(act,pCfg\)\?av\.models:null/, '金鑰或端點變更後不可再套用舊清單');
+  assert.match(htmlSource, /av\.sig===aiModelSig\(act,pCfg\)\?av\.models:null/, '端點變更後不可再套用舊清單');
   assert.match(htmlSource, /const cur=snapshotAiInputsToCfg\(loadAiCfg\(\)\),curP=cur\.providers\[act\];\r?\n\s*if\(cur\.activeProvider!==act\|\|aiModelSig\(act,curP\)!==sig\)/, '回應時需比對最新設定');
-  // 各服務商金鑰卡（#inAiKey 等）由 AI_PROVIDERS_META 產生，存在性見 tests/ai-nvidia-ui.test.js
+  // 各服務商伺服器金鑰狀態卡由 AI_PROVIDERS_META 產生（無金鑰輸入欄），存在性見 tests/ai-nvidia-ui.test.js
   for (const id of ['aiProviderSeg', 'aiKeyCards', 'selAiModel', 'btnAiCheckModels', 'inAiCustomModel', 'selAiEffort', 'inAiCustomEndpoint']) {
     assert.match(htmlSource, new RegExp('id="' + id + '"'), 'AI 設定介面需有 #' + id);
   }

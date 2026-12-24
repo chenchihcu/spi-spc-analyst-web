@@ -23,6 +23,8 @@ test('頁面 AI 設定不手寫各服務商欄位，按鈕名稱與型錄相同'
   assert.match(html, new RegExp(`const AI_CHECK_MODELS_BTN="${AI_CHECK_MODELS_BTN}"`));
   assert.doesNotMatch(html, /更新模型清單/);
   assert.doesNotMatch(html, /data-ai-prov="(?:openai|antigravity|nvidia)"/, '服務商切換鈕由型錄產生');
-  for (const p of AI_PROVIDER_CATALOG) assert.doesNotMatch(html, new RegExp(`id="${p.ui.inputId}"`), `${p.id} 金鑰欄位由型錄產生`);
+  // 金鑰只在伺服器（階段 1-5 拿掉 BYOK）：頁面不留金鑰輸入欄、清除入口，也不送金鑰標頭
+  assert.doesNotMatch(html, /id="inAiKey|id="btnAiClearKey"|X-AI-Key|headerName/, '不留 BYOK 金鑰欄位與標頭');
+  assert.doesNotMatch(server, /x-ai-key|headerKey/, 'Worker 不接受標頭金鑰');
   assert.doesNotMatch(html, /<option value="o4-mini"/, '不留已移除的靜態模型選項');
 });

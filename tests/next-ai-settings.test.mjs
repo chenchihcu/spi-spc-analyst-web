@@ -84,12 +84,13 @@ test("設定抽屜：模型選單有名稱、伺服器金鑰照實說明、用�
 });
 
 // 2026-12-22 使用者：「系統與 AI 設定這項目的功能不齊全」→ 對照現行版「介面與 AI 服務」補齊：
-// 各服務商金鑰卡（狀態、顯示／隱藏）、自訂模型只在選「自訂」時出現、推理強度（推薦）、自訂 API 端點、
-// 清除當前金鑰、免費服務商不能設費用上限、計價基準、模型清單說明、今日／本月用量進度條、各服務商今日次數。
-test("設定抽屜補齊現行版功能：各家金鑰、自訂端點、清除金鑰、計價與用量", async () => {
+// 各服務商伺服器金鑰狀態卡（無輸入欄；舊本機明文金鑰自動清除）、自訂模型只在選「自訂」時出現、推理強度（推薦）、
+// 自訂 API 端點、免費服務商不能設費用上限、計價基準、模型清單說明、今日／本月用量進度條、各服務商今日次數。
+test("設定抽屜補齊現行版功能：各家伺服器金鑰狀態、自訂端點、計價與用量；舊本機金鑰遷移清除", async () => {
   const calls = [];
   // 2026-12-22 使用者：「移除深色的介面設定項目, 限定僅有一種」→ 只有明亮配色；舊版存過深色（spi-theme）也不套用
-  const dom = await page(calls, { "spi-theme": "dark" });
+  // spi-ai-config 帶舊 BYOK 明文金鑰：載入後應被清除、其他設定保留
+  const dom = await page(calls, { "spi-theme": "dark", "spi-ai-config": JSON.stringify({ activeProvider: "openai", apiKey: "sk-legacy-top", providers: { openai: { apiKey: "sk-legacy-openai", dailyReqLimit: 33 }, nvidia: { apiKey: "nvapi-legacy" } } }) });
   const w = dom.window, d = w.document;
   try {
     (await until(() => btn(d, "設定"), "設定按鈕")).click();
@@ -101,16 +102,20 @@ test("設定抽屜補齊現行版功能：各家金鑰、自訂端點、清除�
     assert.doesNotMatch(modal.textContent, /深色|跟隨系統/);
     assert.equal(d.documentElement.getAttribute("data-theme"), "light");
 
-    // 每個服務商一張金鑰卡；未填的標示未設定；顯示／隱藏切換輸入框型別
-    for (const p of AI_PROVIDER_CATALOG) assert.ok(modal.querySelector(`[data-testid=ai-key-${p.id}]`), p.id + " 金鑰卡");
+    // 每個服務商一張狀態卡；伺服器未回報該家金鑰時標示伺服器未設定；沒有金鑰輸入欄與清除入口
+    for (const p of AI_PROVIDER_CATALOG) assert.ok(modal.querySelector(`[data-testid=ai-key-${p.id}]`), p.id + " 金鑰狀態卡");
     const nv = modal.querySelector("[data-testid=ai-key-nvidia]");
-    assert.match(nv.textContent, /NVIDIA API Key\s*未設定/);
-    const nvIn = nv.querySelector("input");
-    assert.equal(nvIn.type, "password");
-    btn(nv, "顯示").click();
-    await until(() => nv.querySelector("input").type === "text", "顯示金鑰");
-    setVal(w, nv.querySelector("input"), "nvapi-1234567890abcd");
-    await until(() => /已設定（nvapi…bcd）/.test(nv.textContent), "填入後標示已設定");
+    assert.match(nv.textContent, /NVIDIA API Key\s*伺服器未設定/);
+    assert.equal(modal.querySelector("[data-testid^=ai-key-] input"), null, "不留金鑰輸入欄");
+    assert.equal(btn(modal, "清除當前金鑰"), undefined, "不留清除金鑰入口");
+    assert.match(modal.textContent, /金鑰由站方統一提供、只存在伺服器/, "站方金鑰說明");
+    assert.match(modal.textContent, /費用由站方負擔/, "費用站方負擔說明");
+    const migrated = JSON.parse(w.localStorage.getItem("spi-ai-config"));
+    assert.equal(migrated.apiKey, undefined, "頂層舊金鑰清除");
+    assert.equal(migrated.providers.openai.apiKey, undefined, "各服務商舊金鑰清除");
+    assert.equal(migrated.providers.nvidia.apiKey, undefined);
+    assert.equal(w.localStorage.getItem("spi-ai-config").includes("legacy"), false, "明文不殘留");
+    assert.equal(migrated.providers.openai.dailyReqLimit, 33, "其他設定保留");
 
     // 自訂模型名稱只在選「自訂」時出現
     assert.equal(modal.querySelector("[data-testid=ai-custom-model]"), null);
@@ -125,23 +130,14 @@ test("設定抽屜補齊現行版功能：各家金鑰、自訂端點、清除�
     assert.match(modal.querySelector("[data-testid=ai-price]").textContent, /^計價基準：/);
     assert.match(modal.querySelector("[data-testid=ai-list-note]").textContent, /^推薦型錄 \d+ 個模型 · 尚未檢查$/);
     assert.equal(modal.querySelectorAll("[data-testid=ai-all-usage] .chip").length, AI_PROVIDER_CATALOG.length, "各服務商今日次數");
-    assert.match(modal.textContent, /明文存在這台裝置的瀏覽器/, "金鑰明文儲存風險明示");
-
+    
     btn(modal, "儲存設定").click();
     await until(() => calls.some((c) => c.method === "PUT"), "存檔");
     const saved = JSON.parse(w.localStorage.getItem("spi-ai-config"));
     assert.equal(saved.providers.openai.model, "custom");
     assert.equal(saved.providers.openai.customModel, "my-model", "去掉前後空白");
     assert.equal(saved.providers.openai.endpoint, "https://proxy.example.test/v1");
-    assert.equal(saved.providers.nvidia.apiKey, "nvapi-1234567890abcd", "其他服務商的金鑰也存下");
-
-    // 清除當前金鑰：只清目前服務商（OpenAI），立即存檔
-    setVal(w, modal.querySelector("[data-testid=ai-key-openai] input"), "sk-proj-abcdefghijklmnop");
-    btn(modal, "清除當前金鑰").click();
-    await until(() => /已清除 OpenAI API 金鑰/.test(modal.querySelector("[data-testid=ai-msg]").textContent), "清除訊息");
-    const after = JSON.parse(w.localStorage.getItem("spi-ai-config"));
-    assert.equal(after.providers.openai.apiKey, "");
-    assert.equal(after.providers.nvidia.apiKey, "nvapi-1234567890abcd");
+    assert.equal(saved.providers.nvidia.apiKey, undefined, "存檔不寫金鑰欄位");
 
     // 免費服務商（NVIDIA）不能設費用上限
     const prov = modal.querySelector("[data-testid=ai-provider]");

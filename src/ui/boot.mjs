@@ -294,22 +294,12 @@ if($("#btnAiSaveCfg"))$("#btnAiSaveCfg").onclick=async()=>{
   const cfg=snapshotAiInputsToCfg(loadAiCfg());
   saveAiCfg(cfg);syncAiCfgInputs();
   const actMeta=AI_PROVIDERS_META[cfg.activeProvider]||AI_PROVIDERS_META.openai;
-  if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=`已儲存各服務商金鑰、模型／推理強度與 ${actMeta.label} 配額設定`;
-  toast("已儲存 AI 金鑰、模型與使用量限制");
+  if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=`已儲存模型／推理強度與 ${actMeta.label} 配額設定（金鑰由伺服器提供）`;
+  toast("已儲存 AI 模型與使用量限制");
   const j=await saveAiLimitsToServer(cfg);
   if(j&&j.usage)renderAiUsageUI(j.usage,cfg.providers[cfg.activeProvider],cfg.activeProvider);
 };
 if($("#btnAiCheckModels"))$("#btnAiCheckModels").onclick=()=>refreshAiModels();
-if($("#btnAiClearKey"))$("#btnAiClearKey").onclick=()=>{
-  const cfg=snapshotAiInputsToCfg(loadAiCfg());
-  const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai;
-  cfg.providers[act].apiKey="";
-  saveAiCfg(cfg);
-  if($("#"+meta.inputId))$("#"+meta.inputId).value="";
-  updateAiKeyBadge();
-  if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=`已清除 ${meta.label} API Key`;
-  toast(`已清除 ${meta.label} API Key`);
-};
 if($("#btnAICopy"))$("#btnAICopy").onclick=async()=>{
   if(!S.ai)return;
   try{await navigator.clipboard.writeText(S.ai);$("#btnAICopy").textContent="已複製"}

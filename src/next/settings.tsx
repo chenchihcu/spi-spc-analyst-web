@@ -1,4 +1,4 @@
-/* 展示層：系統與 AI 設定（AI 服務商與各家金鑰、模型、推理強度、自訂端點、使用量上限與用量、擦拭間隔，以及管理者才看得到的帳號權限）。
+/* 展示層：系統與 AI 設定（AI 服務商、模型、推理強度、自訂端點、使用量上限與用量、擦拭間隔，以及管理者才看得到的帳號權限；金鑰只在伺服器，階段 1-5 拿掉 BYOK）。
    與現行版「介面與 AI 服務」設定同一份 localStorage 與同一組函式（src/ui/ai.mjs）：模型選單、模型檢查、計價基準、
    用量上限存到伺服器都呼叫現行版函式；金鑰狀態與用量進度條的判斷在 src/app/ai-settings.mts，與現行版 updateAiKeyBadge、renderAiUsageUI 相同。 */
 import { useEffect, useState } from "react";
@@ -76,7 +76,6 @@ export function SettingsModal(props: {
   // 伺服器回報的目前服務商：是否有伺服器金鑰、最新用量（存檔後以伺服器回傳的用量為準，與現行版相同）
   const [srv, setSrv] = useState<{ prov: string; hasKey: boolean; usage: Usage | null }>({ prov: "", hasKey: false, usage: null });
   const [wipe, setWipe] = useState(String(props.wipe || 5));
-  const [shown, setShown] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState(() => String((cfg as { migrationNotice?: string }).migrationNotice || ""));
   const [checking, setChecking] = useState(false);
 
@@ -108,12 +107,12 @@ export function SettingsModal(props: {
     }));
   }
 
-  /** 存檔前把上限夾在現行版相同的範圍內，金鑰、端點與自訂模型去掉前後空白 */
+  /** 存檔前把上限夾在現行版相同的範圍內，端點與自訂模型去掉前後空白 */
   function normalized() {
     const providers = { ...cfg.providers };
     for (const id of Object.keys(providers)) {
       const p = { ...(providers[id] || {}) };
-      for (const f of ["apiKey", "endpoint", "customModel"]) if (typeof p[f] === "string") p[f] = (p[f] as string).trim();
+      for (const f of ["endpoint", "customModel"]) if (typeof p[f] === "string") p[f] = (p[f] as string).trim();
       if (id === act) for (const k of Object.keys(LIMITS) as LimitKey[]) p[k] = clampLimit(k, p[k]);
       providers[id] = p;
     }
@@ -135,7 +134,7 @@ export function SettingsModal(props: {
   }
 
   async function check() {
-    // 先存下尚未儲存的金鑰與模型；模型檢查讀的是存檔
+    // 先存下尚未儲存的模型設定；模型檢查讀的是存檔
     saveAiCfg(normalized());
     setChecking(true);
     setMsg("檢查中…");
@@ -147,21 +146,11 @@ export function SettingsModal(props: {
     }
   }
 
-  /** 清除目前服務商的金鑰並立即存檔（與現行版「清除當前金鑰」相同） */
-  function clearKey() {
-    const next = normalized();
-    next.providers[act] = { ...(next.providers[act] || {}), apiKey: "" };
-    setCfg(next);
-    saveAiCfg(next);
-    setMsg(`已清除 ${meta.label} API 金鑰`);
-  }
-
   const provIds = Object.keys(AI_PROVIDERS_META);
-  const keys: Record<string, string> = Object.fromEntries(provIds.map((p) => [p, String((cfg.providers[p] || {}).apiKey || "")]));
   const srvKeys: Record<string, boolean> = Object.fromEntries(provIds.map((p) => [p, Boolean(AI_SERVER_META[p] && AI_SERVER_META[p].hasServerKey) || (srv.prov === p && srv.hasKey)]));
-  const badge = keyBadge(act, meta.label, keys, srvKeys);
+  const badge = keyBadge(act, meta.label, srvKeys);
 
-  // 模型選單：此金鑰查過可用清單時，不可用的模型標示並停用（與現行版相同）
+  // 模型選單：伺服器金鑰查過可用清單時，不可用的模型標示並停用（與現行版相同）
   const av = AI_SERVER_META[act] && AI_SERVER_META[act].availableModels;
   const avail = av && av.sig === aiModelSig(act, prov) ? av.models : null;
   const options = aiModelOptions(act);
@@ -177,7 +166,7 @@ export function SettingsModal(props: {
   } else {
     const presets = meta.models.map((x) => x[0]).filter((v) => v !== "custom");
     const n = avail ? presets.filter((v) => avail.includes(v)).length : null;
-    listNote = `推薦型錄 ${presets.length} 個模型` + (n == null ? " · 尚未檢查" : ` · 此金鑰可用 ${n} 個`);
+    listNote = `推薦型錄 ${presets.length} 個模型` + (n == null ? " · 尚未檢查" : ` · 伺服器金鑰可用 ${n} 個`);
   }
 
   const usage = (srv.prov === act && srv.usage) || (AI_SERVER_META[act] && (AI_SERVER_META[act].usage as Usage | null)) || null;
@@ -216,7 +205,7 @@ export function SettingsModal(props: {
                     const ok = id === "custom" || !avail || avail.includes(id);
                     return (
                       <option key={id} value={id} disabled={!ok}>
-                        {(label || id) + (ok ? "" : "（此金鑰不可用）")}
+                        {(label || id) + (ok ? "" : "（伺服器金鑰不可用）")}
                       </option>
                     );
                   })}
@@ -246,30 +235,16 @@ export function SettingsModal(props: {
             {!effOn && <p className="mute small">此模型不接受推理強度設定，依模型預設。</p>}
 
             <h4 className="set-h4">各服務商 API 金鑰</h4>
-            <p className="mute small">自己填的金鑰以明文存在這台裝置的瀏覽器（localStorage），同源程式可讀取；共用裝置請勿填寫。伺服器已設定金鑰的服務商不必再填，會優先使用伺服器金鑰。</p>
+            <p className="mute small">金鑰由站方統一提供、只存在伺服器，不需填寫；費用由站方負擔，受下方配額上限限制。本機舊版保存的金鑰會自動清除。</p>
             <div className="form keys">
               {provIds.map((p) => {
                 const m = AI_PROVIDERS_META[p];
-                const st = keyStatus(keys[p], srvKeys[p]);
+                const st = keyStatus(srvKeys[p]);
                 return (
                   <div className="field" key={p} data-testid={"ai-key-" + p}>
                     <span>
                       {m.label} API Key <span className={"pill " + st.tone}>{st.text}</span>
                     </span>
-                    <div className="keyrow">
-                      <input
-                        type={shown[p] ? "text" : "password"}
-                        value={keys[p]}
-                        onChange={(e) => setProvField("apiKey", e.target.value, p)}
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder={String(m.keyPlaceholder || "")}
-                        aria-label={m.label + " API Key"}
-                      />
-                      <button type="button" className="btn ghost" onClick={() => setShown((s) => ({ ...s, [p]: !s[p] }))} aria-label={(shown[p] ? "隱藏 " : "顯示 ") + m.label + " API Key"}>
-                        {shown[p] ? "隱藏" : "顯示"}
-                      </button>
-                    </div>
                   </div>
                 );
               })}
@@ -340,7 +315,6 @@ export function SettingsModal(props: {
             <button type="button" className="btn" onClick={check} disabled={checking} data-testid="ai-check">
               {checking ? "檢查中…" : AI_CHECK_MODELS_BTN}
             </button>
-            <button type="button" className="btn" onClick={clearKey} data-testid="ai-clear-key">清除當前金鑰</button>
             <button type="button" className="btn" onClick={props.onClose}>關閉</button>
           </div>
         </form>
