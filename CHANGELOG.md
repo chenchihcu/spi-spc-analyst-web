@@ -2,6 +2,12 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.128.0 — 2026-12-24（健檢階段 2-1：M10 分析移 Worker 前置盤點與基準）
+
+- 只做盤點與量測，不搬程式、正式站行為不變。盤點結論與基準數字見 `docs/spec-worker-analysis-baseline.md`：新版分析在主執行緒同步計算（App useMemo → engine compute* → analyze／detectIssues），4.7 萬筆冷算阻塞約 1.2–1.3 秒（本機 Node 量測，瀏覽器未驗證），detectIssues 佔約八成；舊版 detWorker 的精簡 payload、anWork 打包與進度回呼可供 2-2 借用，但組 Worker 的方式需改建置打包。
+- 新增量測工具 `tools/worker-baseline.mjs`（手動執行，不進產物、不進 CI）與正確性快照 `tests/fixtures/worker-baseline.json`（analyze／detectIssues／buildStatsData 輸出 SHA-256），供 2-2 移 Worker 後逐位元比對；CI 只跑小樣本比對 `tests/worker-baseline.test.mjs`。
+- 測試：新增 `tests/worker-baseline.test.mjs`；`npm test`、`npm run lint`、`npm run build:cloudflare`、`npm run release-check:scans` 結果見 PR。
+
 ## v10.127.0 — 2026-12-24（健檢階段 1-5：AI 金鑰改站方一組，拿掉 BYOK）
 
 - AI 金鑰改為站方一組（Roy 定案 A1）：移除使用者自帶金鑰（BYOK）輸入欄與清除入口（新版設定頁與舊版設定卡），金鑰只存在伺服器環境變數，前端不再保存、也不再以標頭送出金鑰；Worker 忽略請求標頭帶的金鑰，只用站方金鑰。
