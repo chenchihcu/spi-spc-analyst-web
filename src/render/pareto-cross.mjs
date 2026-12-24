@@ -3,7 +3,7 @@ import { DEFECTS, METRICS, S, aggregateParetoByVendor, clsOf, compXY, computeLoc
 import { renderFM } from "./issues.mjs";
 import { hasData } from "./overview.mjs";
 import { esc } from "../ui/data-import.mjs";
-import { $, css } from "../ui/dom.mjs";
+import { $, css } from "../next/dom.mjs";
 import { ZCOL, baseOpts, chartCaptionFontPx, charts, mk, zoneRect } from "../ui/shell.mjs";
 /* ---------- 柏拉圖 ---------- */
 function drawPareto(id, dim){

@@ -3,9 +3,9 @@ import { METRICS, PENDING_VERIFY_LABEL, S, f, fmtPpm, fmtSpecSpan, formatOvervie
 import { drawCtrl } from "./control-charts.mjs";
 import { GOLAB, currentAnalysisResult, goto, isAgg, scopedFindings } from "./issues.mjs";
 import { drawPareto } from "./pareto-cross.mjs";
-import { setTab } from "../ui/comp-scope.mjs";
+import { setTab } from "../next/comp-scope.mjs";
 import { esc } from "../ui/data-import.mjs";
-import { $, $$ } from "../ui/dom.mjs";
+import { $, $$ } from "../next/dom.mjs";
 import { recompute } from "../ui/shell.mjs";
 /* ---------- 總覽 ---------- */
 function hasData(){return Boolean(S.A && S.rows && S.rows.length);}

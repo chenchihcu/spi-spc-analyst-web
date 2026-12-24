@@ -2,9 +2,9 @@
 import { METRICS, PENDING_VERIFY_LABEL, S, adVerdict, advAnalyze, calcCaCpQuadrant, calcRollingCpk, compKeyOf, computeSidedPpmBlock, f, fmtPpm, fmtSpecSpan, formatSidedPpmBlock, hasTwoSpec, inScopeS, invPhi, isAllGrp, isNumLim, quant, scopeLabel, scopeParts, scopeSpecGroup, specOfGroup, stabilityCaveat } from "../core/core.mjs";
 import { V, __set_V } from "./advanced.mjs";
 import { capCls, goPad, hasData, kpi } from "./overview.mjs";
-import { setCompFromShortcut } from "../ui/comp-scope.mjs";
+import { setCompFromShortcut } from "../next/comp-scope.mjs";
 import { esc } from "../ui/data-import.mjs";
-import { $, css } from "../ui/dom.mjs";
+import { $, css } from "../next/dom.mjs";
 import { baseOpts, chartCaptionFontPx, getExtStats, mk } from "../ui/shell.mjs";
 /* ---------- 能力 ---------- */
 /* 排序後的量測值：同一組分析列（量測層快取共用同一陣列）只排序一次；hpct 會被重算覆寫，不快取（唯讀共用） */

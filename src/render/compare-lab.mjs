@@ -4,8 +4,8 @@ import { extPal, renderClosedLoopUI } from "./advanced.mjs";
 import { compareMdFile, dfmCsvFile, dfmMdFile } from "./export-data.mjs";
 import { kpi } from "./overview.mjs";
 import { curRun, esc, runState } from "../ui/data-import.mjs";
-import { $, css } from "../ui/dom.mjs";
-import { save } from "../ui/report-export.mjs";
+import { $, css } from "../next/dom.mjs";
+import { save } from "../next/report-export.mjs";
 import { baseOpts, chartCaptionFontPx, fillSelect, legacyHpctNote, mk, probeLegacyHpct } from "../ui/shell.mjs";
 /* ---------- 試產比較 ---------- */
 let CMP=null;

@@ -3,9 +3,9 @@ import { METRICS, S, anHas, anKey, anPutKey, anUnpack, analyze, aperture, areaRa
 import { renderCompare } from "../render/compare-lab.mjs";
 import { ISS_OPEN, renderIssues, renderTab } from "../render/issues.mjs";
 import { openRecord } from "../render/problem-map.mjs";
-import { applyScope, setTab, syncScopeUI } from "./comp-scope.mjs";
+import { applyScope, setTab, syncScopeUI } from "../next/comp-scope.mjs";
 import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "./data-import.mjs";
-import { $, $$, OFFLINE, css } from "./dom.mjs";
+import { $, $$, OFFLINE, css } from "../next/dom.mjs";
 import { addZone, apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
 import { RecDB, recFind } from "./records-db.mjs";
