@@ -1093,7 +1093,7 @@ function focusedProblemsMd(F,headingPrefix="##"){
 /* onStage(i,n,名稱)：可選的進度回呼（背景計算時回報進度），不影響結果 */
 function detectIssues(st,onStage){
   const R=st.rows;if(!R.length)return[];
-  const stage=(i,t)=>{if(onStage)try{onStage(i,11,t)}catch(e){}};
+  const stage=(i,t)=>{if(onStage)try{onStage(i,11,t)}catch(e){console.warn("問題偵測進度回報失敗：",e)}};
   const stOff=!st.step||!st.step.on,baseThk=st.stencil||120;for(const r of R)if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,stOff?baseThk:padThk(r,st));else delete r.hpct;
   const boards=[...new Set(R.map(r=>r.board))],groups=[...new Set(R.map(r=>r.group))],nb=boards.length,nPads=new Set(R.map(r=>r.pad)).size;
   const MS=["volume",st.heightUnit!=="unknown"&&R.some(r=>r.height!=null)?"hpct":null,"area","offx","offy"].filter(k=>k&&R.some(r=>r[k]!=null));

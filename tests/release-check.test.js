@@ -96,7 +96,7 @@ test('README 主頁籤數與程式不符時 docs 為 FAIL', () => {
   assert.equal(r.result.overall, 'BLOCKED');
 });
 
-test('release scan allows only the four reviewed runtime diagnostics（掃部署首頁打包的本專案原始碼）', () => {
+test('release scan allows only the five reviewed runtime diagnostics（掃部署首頁打包的本專案原始碼）', () => {
   const clean = run(['--scans-only']);
   assert.equal(clean.result.checks.debug.status, 'pass');
   assert.deepEqual(clean.result.checks.debug.messages, ['FACT: 無 console 輸出、debugger、alert、TODO、本機位址']);
