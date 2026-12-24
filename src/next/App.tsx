@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, runFacts, placeFromRecord, runFromFile, runsFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -98,45 +98,61 @@ export function App() {
   // 數量不由人工填寫：一律取目前回合量測資料的板數
   const trace = withQty(cur.trace, facts ? facts.boards.length : 0);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
-  const view = useMemo<View | null>(() => (run && started ? computeView(run, scope) : null), [run, started, scope]);
+  // 大量資料（範圍內超過 2 萬筆）先把問題偵測送背景執行緒算好（健檢 2-2），算好前顯示計算中、不凍結畫面；
+  // 2 萬筆以下或背景失敗時走原本同步計算。key 含回合設定，改規格／鋼板等設定會重新準備。
+  const detectKey = run && started ? `${run.id}|${scope.from}-${scope.to}|${JSON.stringify(run.cfg)}|${run.heightUnit || ""}` : "";
+  const [detectReady, setDetectReady] = useState("");
+  const [detectStage, setDetectStage] = useState("");
+  const detectPending = !!run && started && run.rows.length > WORKER_MIN_ROWS && detectReady !== detectKey;
+  useEffect(() => {
+    if (!run || !started || run.rows.length <= WORKER_MIN_ROWS) return;
+    let alive = true;
+    setDetectStage("");
+    prepareIssues(run, scope, (i, n, t) => { if (alive) setDetectStage(`${i}/${n}：${t}`); })
+      .then((via) => { if (alive && via !== "stale") setDetectReady(detectKey); })
+      .catch(() => { if (alive) setDetectReady(detectKey); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detectKey]);
+  const view = useMemo<View | null>(() => (run && started && !detectPending ? computeView(run, scope) : null), [run, started, scope, detectPending]);
   const item = useMemo<ItemView | null>(
-    () => (run && started && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
-    [run, started, layer, scope, metric, chart, pad],
+    () => (run && started && !detectPending && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
+    [run, started, layer, scope, metric, chart, pad, detectPending],
   );
   // 直方圖點長條時才算該區間的量測列（同一份分箱）
-  const binRows = useMemo(() => (run && started ? (i: number) => computeBinRows(run, scope, { metric, chart, pad }, i) : undefined), [run, started, scope, metric, chart, pad]);
+  const binRows = useMemo(() => (run && started && !detectPending ? (i: number) => computeBinRows(run, scope, { metric, chart, pad }, i) : undefined), [run, started, scope, metric, chart, pad, detectPending]);
   const [dims, setDims] = useState("area,height");
   const ext = useMemo<ControlExt | null>(
-    () => (run && started && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
-    [run, started, layer, scope, metric, dims],
+    () => (run && started && !detectPending && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
+    [run, started, layer, scope, metric, dims, detectPending],
   );
   const [diagSel, setDiagSel] = useState<DiagSel>({ matrixBy: "comp", boxBy: "group", factor: "pressure" });
   const issx = useMemo<IssueExt | null>(
-    () => (run && started && (layer === "l2" || layer === "l3" || layer === "l4") ? computeIssueExt(run, scope, { metric, ...diagSel }) : null),
-    [run, started, layer, scope, metric, diagSel],
+    () => (run && started && !detectPending && (layer === "l2" || layer === "l3" || layer === "l4") ? computeIssueExt(run, scope, { metric, ...diagSel }) : null),
+    [run, started, layer, scope, metric, diagSel, detectPending],
   );
   const [boxBy, setBoxBy] = useState("board");
   const [win, setWin] = useState(5);
   const capx = useMemo<CapExt | null>(
-    () => (run && started && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
-    [run, started, layer, scope, metric, boxBy, win],
+    () => (run && started && !detectPending && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
+    [run, started, layer, scope, metric, boxBy, win, detectPending],
   );
   const detail = useMemo<DetailView | null>(
-    () => (run && started && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
-    [run, started, layer, scope, metric, board, spot],
+    () => (run && started && !detectPending && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
+    [run, started, layer, scope, metric, board, spot, detectPending],
   );
   const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
   const deep = useMemo<DeepExt | null>(
-    () => (run && started && layer === "l4" ? computeDeepExt(run, scope, { metric, ...deepSel }) : null),
-    [run, started, layer, scope, metric, deepSel],
+    () => (run && started && !detectPending && layer === "l4" ? computeDeepExt(run, scope, { metric, ...deepSel }) : null),
+    [run, started, layer, scope, metric, deepSel, detectPending],
   );
   const stats = useMemo<StatsList | null>(
-    () => (run && started && layer === "l3" ? computeStatsList(run, scope, { metric }) : null),
-    [run, started, layer, scope, metric],
+    () => (run && started && !detectPending && layer === "l3" ? computeStatsList(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric, detectPending],
   );
   const relations = useMemo<RelationsView | null>(
-    () => (run && started && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
-    [run, started, layer, scope, metric],
+    () => (run && started && !detectPending && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric, detectPending],
   );
 
   /** 製程資料寫在目前回合；範例的兩個回合是同一批試產，一起更新 */
@@ -446,6 +462,11 @@ export function App() {
                 setLayer("l1");
               }}
             />
+          )}
+          {layer !== "load" && run && detectPending && (
+            <div className="card" role="status" aria-live="polite">
+              <p>正在偵測問題（{run.rows.length.toLocaleString("zh-Hant")} 筆，背景計算）{detectStage ? ` ${detectStage}` : ""}…</p>
+            </div>
           )}
           {layer !== "load" && run && view && (
             <>
