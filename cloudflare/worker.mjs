@@ -2,6 +2,7 @@ import { configured, crossOrigin, CROSS_ORIGIN_ERROR, handle as handleAuth, user
 import { SEC } from '../lib/security-headers.mjs';
 import * as buildInfo from '#build-info';
 import { reportOnlyCsp } from '../lib/csp.mjs';
+import { CSP_REPORT_GROUP, CSP_REPORT_PATH, handleCspReport } from '../lib/csp-report.mjs';
 import { Repo } from '../lib/repo.mjs';
 import { checkMeta, checkMetaPatch, checkBatchDeleteIds, clean, MAX_GZ, MAX_RAW } from '../lib/records-core.mjs';
 import { checkSpecBody, MAX_SPEC_RAW } from '../lib/part-spec-core.mjs';
@@ -30,7 +31,10 @@ const secure = (response, path = '') => {
   const h = new Headers(response.headers);
   for (const [k, v] of Object.entries(SEC)) h.set(k, v);
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-  if (CSP_REPORT_ONLY) h.set('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
+  if (CSP_REPORT_ONLY) {
+    h.set('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
+    h.set('Reporting-Endpoints', `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`);
+  }
   if (path.startsWith('/vendor/')) h.set('Cache-Control', 'public, max-age=604800');
   else if (!h.has('Cache-Control')) h.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
@@ -565,6 +569,8 @@ async function route(req, env) {
 
 export async function handleRequest(req, env) {
   const path = new URL(req.url).pathname;
+  // CSP 違規蒐集：公開端點（登入頁違規也要收），不經登入、不碰 DB，只寫去敏 log
+  if (path === CSP_REPORT_PATH) return secure(await handleCspReport(req), path);
   if (!env.ASSETS || !env.DB || !env.BLOBS) return secure(plain('網站儲存與部署尚未設定，暫停對外服務。', 503), path);
   if (path.startsWith('/vendor/')) return secure(await route(req, env), path);
   if (!configured(env)) return secure(plain('網站登入尚未設定，暫停對外服務。', 503), path);

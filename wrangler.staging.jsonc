@@ -9,6 +9,7 @@
     "run_worker_first": ["/*", "!/vendor/*"]
   },
   "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true },
   "vars": {
     "AUTH_KDF_ITER": "600000",
     "ADMIN_USERS": "",
