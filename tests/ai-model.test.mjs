@@ -1,4 +1,4 @@
-// Cloudflare /api/analyze 的多平台 (OpenAI / Antigravity) API Key、模型選單、推理強度選單、自訂 Endpoint 與各平台獨立雙維度使用量限額測試：攔截 fetch，不呼叫真模型。
+// Cloudflare /api/analyze 的多平台 (OpenAI / Antigravity / NVIDIA) 站方金鑰、模型選單、推理強度選單、自訂 Endpoint 與各平台獨立雙維度使用量限額測試：攔截 fetch，不呼叫真模型。金鑰只用伺服器 env，標頭金鑰（舊 BYOK）一律忽略。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -85,7 +85,7 @@ function createD1Stub() {
   };
 }
 
-const ENV = { OPENAI_API_KEY: 'key', ANTIGRAVITY_API_KEY: 'agy' };
+const ENV = { OPENAI_API_KEY: 'key', ANTIGRAVITY_API_KEY: 'agy', NVIDIA_API_KEY: 'nv-srv' };
 const USER = { id: 'u1', email: 'test@example.com' };
 const BODY = JSON.stringify({ payload: { 系統偵測問題清單: [{ 問題: '體積偏低', 事實: ['平均 82%'] }] } });
 
@@ -156,16 +156,16 @@ test('送往 OpenAI 的請求使用預設模型 gpt-6.1-terra、reasoning_effort
   assert.ok(MAX_TOKENS >= 16000, `max_completion_tokens 過低會截斷回覆，實為 ${MAX_TOKENS}`);
 });
 
-test('Antigravity 平台切換：正確轉發對應端點、預設模型與專屬金鑰標頭；已移除的 Cursor 回 400 且不呼叫上游', async () => {
+test('Antigravity 平台切換：正確轉發對應端點、預設模型與站方金鑰；已移除的 Cursor 回 400 且不呼叫上游', async () => {
   // Antigravity 平台
-  const rAgy = await postWithCapture({}, {
-    headers: { 'X-AI-Provider': 'antigravity', 'X-Antigravity-Key': 'user-agy-key' },
+  const rAgy = await postWithCapture(ENV, {
+    headers: { 'X-AI-Provider': 'antigravity' },
   });
   assert.equal(rAgy.res.status, 200);
   assert.equal(rAgy.res.headers.get('X-AI-Provider'), 'antigravity');
   assert.equal(rAgy.res.headers.get('X-AI-Model'), 'gemini-3.8-flash');
   assert.equal(rAgy.calls[0].url, ANTIGRAVITY_CHAT_URL);
-  assert.equal(rAgy.calls[0].headers.Authorization, 'Bearer user-agy-key');
+  assert.equal(rAgy.calls[0].headers.Authorization, 'Bearer agy');
   assert.equal(rAgy.calls[0].body.model, 'gemini-3.8-flash');
 
   // 舊前端設定仍送 Cursor：api.cursor.com 沒有 Chat Completions 路由，必須在呼叫上游前擋下，不可默默改送 OpenAI
@@ -179,20 +179,22 @@ test('Antigravity 平台切換：正確轉發對應端點、預設模型與專�
 });
 
 test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 SSRF 防護', async () => {
-  // 合法自訂 HTTPS Endpoint + low 推理強度（自訂端點必須搭配使用者自己的金鑰）
+  // 模型／推理強度覆寫（站方金鑰、官方端點）
   const rCustom = await postWithCapture(ENV, {
-    headers: {
-      'X-OpenAI-Key': 'user-custom-key',
-      'X-AI-Model': 'o4-mini',
-      'X-AI-Reasoning-Effort': 'low',
-      'X-AI-Endpoint': 'https://gateway.example.com/v1/chat/completions',
-    },
+    headers: { 'X-AI-Model': 'o4-mini', 'X-AI-Reasoning-Effort': 'low' },
   });
   assert.equal(rCustom.res.status, 200);
-  assert.equal(rCustom.calls[0].url, 'https://gateway.example.com/v1/chat/completions');
+  assert.equal(rCustom.calls[0].url, OPENAI_CHAT_URL);
   assert.equal(rCustom.calls[0].body.model, 'o4-mini');
   assert.equal(rCustom.calls[0].body.reasoning_effort, 'low');
-  assert.equal(rCustom.calls[0].headers.Authorization, 'Bearer user-custom-key');
+  assert.equal(rCustom.calls[0].headers.Authorization, 'Bearer key');
+
+  // 自訂端點換網域：站方金鑰不送往自訂網域，400 且不呼叫上游（帶舊 BYOK 標頭也一樣）
+  const rGw = await postWithCapture(ENV, {
+    headers: { 'X-OpenAI-Key': 'user-custom-key', 'X-AI-Endpoint': 'https://gateway.example.com/v1/chat/completions' },
+  });
+  assert.equal(rGw.res.status, 400);
+  assert.equal(rGw.calls.length, 0);
 
   // 非法推理強度應回傳 400
   const rBadEffort = await postWithCapture(ENV, { headers: { 'X-AI-Reasoning-Effort': 'extreme' } });
@@ -205,13 +207,17 @@ test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 
   }
 });
 
-test('使用者透過 X-OpenAI-Key 帶入自訂 API Key 時，優先使用使用者金鑰（無需伺服器設定）', async () => {
-  const { res, calls } = await postWithCapture({}, { headers: { 'X-OpenAI-Key': 'user-custom-key' } });
-  assert.equal(res.status, 200);
-  assert.equal(calls[0].headers.Authorization, 'Bearer user-custom-key');
+test('標頭帶的金鑰（舊 BYOK）一律忽略：只用站方金鑰；伺服器未設定時標頭金鑰也不能用', async () => {
+  const withSrv = await postWithCapture(ENV, { headers: { 'X-OpenAI-Key': 'user-custom-key', 'X-AI-Key': 'user-custom-key' } });
+  assert.equal(withSrv.res.status, 200);
+  assert.equal(withSrv.calls[0].headers.Authorization, 'Bearer key', '上游收到站方金鑰，不是標頭金鑰');
+  const noSrv = await postWithCapture({}, { headers: { 'X-OpenAI-Key': 'user-custom-key' } });
+  assert.equal(noSrv.res.status, 400);
+  assert.match(JSON.parse(noSrv.text).error, /伺服器尚未設定 OpenAI API Key/);
+  assert.equal(noSrv.calls.length, 0);
 });
 
-test('未提供使用者 API Key 且伺服器未設定金鑰時，回傳 400 引導填寫對應平台金鑰', async () => {
+test('伺服器未設定金鑰時，回傳 400 說明請管理員設定', async () => {
   const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-AI-Provider': 'antigravity' }, body: BODY });
   const res = await handleAnalyze(req, {}, USER);
   assert.equal(res.status, 400);
@@ -284,7 +290,7 @@ test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿�
   assert.equal(err4.code, 'monthly_token_limit_exceeded');
 });
 
-test('成本閘門：一般使用者自助調高上限，伺服器金鑰仍夾硬上限；自備金鑰與管理者不受限', async () => {
+test('成本閘門：一般使用者自助調高上限，站方金鑰仍夾硬上限（標頭金鑰不能繞過）；管理者不受限', async () => {
   assert.deepEqual(SERVER_KEY_LIMITS, DEFAULT_LIMITS);
   const DB = createD1Stub();
   const envWithDb = { ...ENV, DB };
@@ -304,9 +310,9 @@ test('成本閘門：一般使用者自助調高上限，伺服器金鑰仍夾�
   const cappedErr = JSON.parse(capped.text);
   assert.equal(cappedErr.code, 'daily_limit_exceeded');
   assert.equal(cappedErr.limits.dailyReqLimit, DEFAULT_LIMITS.dailyReqLimit);
-  // 自備金鑰：保留自訂範圍，同一用量可通過
+  // 帶舊 BYOK 標頭金鑰：被忽略，仍被硬上限擋下
   const own = await postWithCapture(envWithDb, { user, headers: { 'X-OpenAI-Key': 'user-custom-key' } });
-  assert.equal(own.res.status, 200);
+  assert.equal(own.res.status, 429);
   // 管理者：伺服器金鑰也不受硬上限限制
   DB._admins.add(user);
   const admin = await postWithCapture(envWithDb, { user });
@@ -352,10 +358,10 @@ test('Antigravity 429 陣列錯誤本文：解析上游 message 且不盲目重�
   try {
     const req = new Request('https://spi.example/api/analyze', {
       method: 'POST',
-      headers: { 'X-AI-Provider': 'antigravity', 'X-Antigravity-Key': 'user-agy-key' },
+      headers: { 'X-AI-Provider': 'antigravity' },
       body: BODY,
     });
-    const res = await handleAnalyze(req, {}, USER);
+    const res = await handleAnalyze(req, ENV, USER);
     const text = await res.text();
     assert.equal(res.status, 200);
     assert.equal(calls, 1);
@@ -396,10 +402,10 @@ for (const [name, failTimes, expectFail] of [
     try {
       const req = new Request('https://spi.example/api/analyze', {
         method: 'POST',
-        headers: { 'X-AI-Provider': 'antigravity', 'X-Antigravity-Key': 'user-agy-key' },
+        headers: { 'X-AI-Provider': 'antigravity' },
         body: BODY,
       });
-      const text = await (await handleAnalyze(req, {}, USER)).text();
+      const text = await (await handleAnalyze(req, ENV, USER)).text();
       assert.equal(calls, 4);
       if (expectFail) assert.match(text, /［AI 分析失敗：503 This model is currently experiencing high demand[^］]*已自動重試仍失敗/);
       else assert.equal(text, '分析結果');
@@ -426,10 +432,10 @@ test('短暫 429 配合 Retry-After: 0 自動重試後成功', async () => {
   try {
     const req = new Request('https://spi.example/api/analyze', {
       method: 'POST',
-      headers: { 'X-AI-Provider': 'antigravity', 'X-Antigravity-Key': 'user-agy-key' },
+      headers: { 'X-AI-Provider': 'antigravity' },
       body: BODY,
     });
-    const res = await handleAnalyze(req, {}, USER);
+    const res = await handleAnalyze(req, ENV, USER);
     const text = await res.text();
     assert.equal(calls, 2);
     assert.equal(text, '分析結果');
@@ -448,8 +454,8 @@ test('OpenAI 形狀 { error: { message } } 的 429 可讀取 message', async () 
     return new Response(errBody, { status: 429, headers: { 'Retry-After': '120' } });
   };
   try {
-    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-OpenAI-Key': 'user-custom-key' }, body: BODY });
-    const res = await handleAnalyze(req, {}, USER);
+    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: {}, body: BODY });
+    const res = await handleAnalyze(req, ENV, USER);
     const text = await res.text();
     assert.equal(res.status, 200);
     assert.equal(calls, 1);
@@ -466,7 +472,7 @@ test('modelsUrlFromChatUrl：…/chat/completions 轉為 …/models，其他形�
   assert.equal(modelsUrlFromChatUrl('not a url'), null);
 });
 
-test('GET ?models=1 以使用者金鑰查詢上游可用模型（OpenAI 與 Antigravity，去掉 models/ 前綴）', async () => {
+test('GET ?models=1 以站方金鑰查詢上游可用模型（OpenAI 與 Antigravity，去掉 models/ 前綴）', async () => {
   const calls = [];
   const upstream = async (url, init) => {
     calls.push({ url: String(url), auth: init?.headers?.Authorization });
@@ -477,23 +483,22 @@ test('GET ?models=1 以使用者金鑰查詢上游可用模型（OpenAI 與 Anti
   };
   await withFetch(upstream, async () => {
     const rOai = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
-      headers: { 'X-OpenAI-Key': 'user-oai-key' },
-    }), {}, USER);
+      headers: {},
+    }), ENV, USER);
     assert.equal(rOai.status, 200);
     assert.deepEqual(await rOai.json(), { ok: true, provider: 'openai', models: ['gpt-6.1-terra', 'o4-mini'] });
 
     const rAgy = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=antigravity', {
-      headers: { 'X-Antigravity-Key': 'user-agy-key' },
-    }), {}, USER);
+    }), ENV, USER);
     assert.deepEqual((await rAgy.json()).models, ['gemini-3.0-flash', 'gemini-3.1-pro-preview']);
   });
   assert.deepEqual(calls, [
-    { url: 'https://api.openai.com/v1/models', auth: 'Bearer user-oai-key' },
-    { url: 'https://generativelanguage.googleapis.com/v1beta/openai/models', auth: 'Bearer user-agy-key' },
+    { url: 'https://api.openai.com/v1/models', auth: 'Bearer key' },
+    { url: 'https://generativelanguage.googleapis.com/v1beta/openai/models', auth: 'Bearer agy' },
   ]);
 });
 
-test('GET ?models=1：無金鑰 400、上游 401 回 502 並帶上游訊息、Cursor 回 provider_removed、自訂端點非標準路徑回 models:null', async () => {
+test('GET ?models=1：伺服器無金鑰 400、上游 401 回 502 並帶上游訊息、Cursor 回 provider_removed、自訂網域端點 400', async () => {
   let calls = 0;
   await withFetch(async () => {
     calls += 1;
@@ -504,8 +509,8 @@ test('GET ?models=1：無金鑰 400、上游 401 回 502 並帶上游訊息、Cu
     assert.match((await rNoKey.json()).error, /OpenAI API Key/);
 
     const rBad = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
-      headers: { 'X-OpenAI-Key': 'user-oai-key' },
-    }), {}, USER);
+      headers: {},
+    }), ENV, USER);
     assert.equal(rBad.status, 502);
     const bad = await rBad.json();
     assert.equal(bad.ok, false);
@@ -516,11 +521,12 @@ test('GET ?models=1：無金鑰 400、上游 401 回 502 並帶上游訊息、Cu
     assert.equal((await rCur.json()).code, 'provider_removed');
 
     const rCustom = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
-      headers: { 'X-OpenAI-Key': 'user-oai-key', 'X-AI-Endpoint': 'https://gateway.example.com/v1/responses' },
-    }), {}, USER);
-    assert.deepEqual(await rCustom.json(), { ok: true, provider: 'openai', models: null, reason: 'custom_endpoint' });
+      headers: { 'X-AI-Endpoint': 'https://gateway.example.com/v1/responses' },
+    }), ENV, USER);
+    assert.equal(rCustom.status, 400, '站方金鑰不送往自訂網域');
+    assert.match((await rCustom.json()).error, /站方 OpenAI 金鑰不能改用自訂 API 端點/);
   });
-  assert.equal(calls, 1, '只有帶金鑰的標準端點會呼叫上游');
+  assert.equal(calls, 1, '只有站方金鑰的標準端點會呼叫上游');
 });
 
 test('上游 404 模型不存在與路由不存在：串流失敗訊息附上修正指引', async () => {
@@ -537,8 +543,8 @@ test('上游 404 模型不存在與路由不存在：串流失敗訊息附上修
   for (const c of cases) {
     let calls = 0;
     await withFetch(async () => { calls += 1; return Response.json(c.body, { status: 404 }); }, async () => {
-      const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-OpenAI-Key': 'user-oai-key' }, body: BODY });
-      const text = await (await handleAnalyze(req, {}, USER)).text();
+      const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: {}, body: BODY });
+      const text = await (await handleAnalyze(req, ENV, USER)).text();
       assert.match(text, c.expect);
     });
     assert.equal(calls, 1, '404 不重試');
@@ -564,10 +570,10 @@ for (const [name, timeoutTimes, startEffort] of [
     try {
       const req = new Request('https://spi.example/api/analyze', {
         method: 'POST',
-        headers: { 'X-AI-Provider': 'openai', 'X-OpenAI-Key': 'user-openai-key', 'X-AI-Reasoning-Effort': startEffort },
+        headers: { 'X-AI-Provider': 'openai', 'X-AI-Reasoning-Effort': startEffort },
         body: BODY,
       });
-      const text = await (await handleAnalyze(req, {}, USER)).text();
+      const text = await (await handleAnalyze(req, ENV, USER)).text();
       if (startEffort === 'low') {
         assert.deepEqual(efforts, ['low']);
         assert.match(text, /［AI 分析失敗：524 error code: 524。上游超過 100 秒未開始回應（OpenAI · gpt-6\.1-terra · 推理強度 low · 共等待 \d+ 秒）；請在 AI 設定改選較快的模型/);
@@ -584,7 +590,7 @@ for (const [name, timeoutTimes, startEffort] of [
   });
 }
 
-const NV_HEADERS = { 'X-AI-Provider': 'nvidia', 'X-Nvidia-Key': 'nvapi-user-key' };
+const NV_HEADERS = { 'X-AI-Provider': 'nvidia' };
 function nvReq(extra = {}) {
   return new Request('https://spi.example/api/analyze', { method: 'POST', headers: { ...NV_HEADERS, ...extra }, body: BODY });
 }
@@ -608,7 +614,7 @@ test('NVIDIA 524：不做降推理強度重試，訊息列出模型與結果', a
     sent.push(JSON.parse(init.body));
     return new Response('error code: 524', { status: 524, headers: { 'content-type': 'text/plain' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'deepseek-ai/deepseek-r1', 'X-AI-Reasoning-Effort': 'high' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'deepseek-ai/deepseek-r1', 'X-AI-Reasoning-Effort': 'high' }), ENV, USER)).text();
     assert.match(text, /［AI 分析失敗：NVIDIA 候選模型都沒有產出分析內容：deepseek-ai\/deepseek-r1（524 逾時）/);
   });
   assert.equal(sent.length, 1, 'NVIDIA 524 不重試');
@@ -625,7 +631,7 @@ test('NVIDIA 選定模型排隊未回應：並行送出備援模型，第一個�
     if (body.model !== 'minimaxai/minimax-m3.1-flash') return hangingFetch(init.signal);
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const res = await handleAnalyze(nvReq({ 'X-AI-Model': 'openai/gpt-oss-20b', 'X-AI-Fallback-Models': 'z-ai/glm-5.3-flash,minimaxai/minimax-m3.1-flash' }), {}, USER);
+    const res = await handleAnalyze(nvReq({ 'X-AI-Model': 'openai/gpt-oss-20b', 'X-AI-Fallback-Models': 'z-ai/glm-5.3-flash,minimaxai/minimax-m3.1-flash' }), ENV, USER);
     const text = await res.text();
     assert.match(text, /^（NVIDIA openai\/gpt-oss-20b 等待 \d+ 秒未開始回應，已自動改用模型 minimaxai\/minimax-m3\.1-flash）\n\n分析結果$/);
   }));
@@ -647,13 +653,13 @@ test('NVIDIA 備援候選排除小型／邊緣模型：小模型回應快會搶�
     if (body.model !== 'minimaxai/minimax-m3.1-flash') return hangingFetch(init.signal);
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'deepseek-ai/deepseek-v4.1-flash', 'X-AI-Fallback-Models': 'nvidia/nemotron-3.5-bolt-e4b,meta/llama-3.2-3b-instruct,minimaxai/minimax-m3.1-flash' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'deepseek-ai/deepseek-v4.1-flash', 'X-AI-Fallback-Models': 'nvidia/nemotron-3.5-bolt-e4b,meta/llama-3.2-3b-instruct,minimaxai/minimax-m3.1-flash' }), ENV, USER)).text();
     assert.match(text, /已自動改用模型 minimaxai\/minimax-m3\.1-flash）/);
   }));
   assert.deepEqual(sent, ['deepseek-ai/deepseek-v4.1-flash', 'minimaxai/minimax-m3.1-flash'], '小模型不送出');
   sent.length = 0;
   await withFetch(async (url, init) => { const body = JSON.parse(init.body); sent.push(body.model); return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } }); },
-    async () => { await (await handleAnalyze(nvReq({ 'X-AI-Model': 'nvidia/nemotron-3.5-bolt-e4b' }), {}, USER)).text(); });
+    async () => { await (await handleAnalyze(nvReq({ 'X-AI-Model': 'nvidia/nemotron-3.5-bolt-e4b' }), ENV, USER)).text(); });
   assert.deepEqual(sent, ['nvidia/nemotron-3.5-bolt-e4b'], '使用者自選的模型不被過濾');
 });
 
@@ -667,14 +673,14 @@ test('NVIDIA 備援模型回應標頭但沒有任何 token：不算勝出，改�
     }
     return hangingFetch(init.signal);
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'empty/model,good/model' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'empty/model,good/model' }), ENV, USER)).text();
     assert.match(text, /已自動改用模型 good\/model）\n\n分析結果$/);
   }));
 });
 
 test('NVIDIA 所有候選都回應為空：失敗訊息帶出上游回應內容', async () => {
   await withShortWatchdog(() => withFetch(async () => new Response('{"error":"backend unavailable"}\n', { status: 200, headers: { 'content-type': 'text/event-stream' } }), async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'empty/model' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'empty/model' }), ENV, USER)).text();
     assert.match(text, /openai\/gpt-oss-20b（回應為空：\{"error":"backend unavailable"\}）、empty\/model（回應為空/);
   }));
 });
@@ -693,7 +699,7 @@ test('NVIDIA 備援工作池：同時最多 FALLBACK_CONCURRENCY 個，404 立�
     if (body.model === 'good/model') return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
     return Response.json({ status: 404, detail: 'Function not found for account' }, { status: 404 });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': models.join(',') }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': models.join(',') }), ENV, USER)).text();
     assert.match(text, /已自動改用模型 good\/model）\n\n分析結果$/);
   }));
   assert.equal(sent.length, 14, '選定模型＋12 個 404＋勝出模型');
@@ -707,7 +713,7 @@ test('NVIDIA 選定模型很快開始回應：不送備援模型', async () => {
     sent.push(body.model);
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'a/b,c/d' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'a/b,c/d' }), ENV, USER)).text();
     assert.equal(text, '分析結果');
   }));
   assert.deepEqual(sent, ['openai/gpt-oss-20b']);
@@ -722,7 +728,7 @@ test('NVIDIA 選定模型 410 下架、404 帳號無此模型：立即改試下�
     if (body.model === 'missing/model') return Response.json({ status: 404, title: 'Not Found', detail: 'Function not found for account' }, { status: 404 });
     return hangingFetch(init.signal);
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'old/model', 'X-AI-Fallback-Models': 'missing/model,slow/model' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'old/model', 'X-AI-Fallback-Models': 'missing/model,slow/model' }), ENV, USER)).text();
     assert.match(text, /［AI 分析失敗：NVIDIA 候選模型都沒有產出分析內容：old\/model（410 已下架）、missing\/model（404 帳號無此模型）、slow\/model（等待 \d+ 秒未開始回應）；/);
   }));
   assert.deepEqual(sent, ['old/model', 'missing/model', 'slow/model']);
@@ -734,7 +740,7 @@ test('NVIDIA 401 金鑰錯誤：不改試其他模型', async () => {
     sent.push(JSON.parse(init.body).model);
     return Response.json({ status: 401, title: 'Unauthorized', detail: 'Authentication failed' }, { status: 401 });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'a/b,c/d' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'a/b,c/d' }), ENV, USER)).text();
     assert.match(text, /［AI 分析失敗：/);
   });
   assert.equal(sent.length, 1);
@@ -749,11 +755,11 @@ test('模型只輸出推理、沒有正文：顯示失敗原因而不是空白',
   ].join('\n');
   await withFetch(async () => new Response(reasoningOnly, { status: 200, headers: { 'content-type': 'text/event-stream' } }), async () => {
     // 非即時清單服務商：串流結束時才判定
-    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-OpenAI-Key': 'user-oai-key', 'X-AI-Model': 'o-thinker' }, body: BODY });
-    const text = await (await handleAnalyze(req, {}, USER)).text();
+    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-AI-Model': 'o-thinker' }, body: BODY });
+    const text = await (await handleAnalyze(req, ENV, USER)).text();
     assert.equal(text, '\n\n［AI 分析失敗：OpenAI o-thinker 只輸出推理、沒有正文（結束原因 length，推理約 7 字）；請把推理強度調低或改選其他模型］');
     // NVIDIA：只有推理的模型不算勝出，列在候選結果中
-    const nvText = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'nvidia/thinker' }), {}, USER)).text();
+    const nvText = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'nvidia/thinker' }), ENV, USER)).text();
     assert.match(nvText, /［AI 分析失敗：NVIDIA 候選模型都沒有產出分析內容：nvidia\/thinker（只有推理、沒有正文）；/);
   });
 });
@@ -766,7 +772,7 @@ test('上游拒收 reasoning_effort（400）：去掉欄位重試一次', async 
     if ('reasoning_effort' in body) return Response.json({ error: { message: 'Unsupported parameter: reasoning_effort' } }, { status: 400 });
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'meta/llama-next-70b' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'meta/llama-next-70b' }), ENV, USER)).text();
     assert.equal(text, '分析結果');
   });
   assert.equal(sent.length, 2);
@@ -780,26 +786,27 @@ test('parseFallbackModels：排除選定模型、去重、格式檢查、最多 
   assert.deepEqual(parseFallbackModels('', 'x'), []);
 });
 
-test('NVIDIA：使用者金鑰轉發到 NVIDIA 端點，用 max_tokens；所有模型都送 reasoning_effort，未指定時預設 low', async () => {
-  const r = await postWithCapture({}, { headers: { 'X-AI-Provider': 'nvidia', 'X-Nvidia-Key': 'nvapi-user-key' } });
+test('NVIDIA：站方金鑰轉發到 NVIDIA 端點，用 max_tokens；所有模型都送 reasoning_effort，未指定時預設 low', async () => {
+  const r = await postWithCapture(ENV, { headers: { 'X-AI-Provider': 'nvidia' } });
   assert.equal(r.res.status, 200);
   assert.equal(r.res.headers.get('X-AI-Provider'), 'nvidia');
   assert.equal(r.res.headers.get('X-AI-Model'), 'openai/gpt-oss-20b');
   assert.equal(r.res.headers.get('X-AI-Reasoning-Effort'), 'low');
   assert.equal(r.calls[0].url, NVIDIA_CHAT_URL);
-  assert.equal(r.calls[0].headers.Authorization, 'Bearer nvapi-user-key');
+  assert.equal(r.calls[0].headers.Authorization, 'Bearer nv-srv');
   assert.equal(r.calls[0].body.max_tokens, 16384);
   assert.equal('max_completion_tokens' in r.calls[0].body, false);
   assert.equal(r.calls[0].body.reasoning_effort, 'low');
   assert.match(r.text, /分析結果/);
 
   // 只帶金鑰標頭、未帶 X-AI-Provider 也判定為 NVIDIA
-  const rKeyOnly = await postWithCapture({}, { headers: { 'X-Nvidia-Key': 'nvapi-user-key' } });
-  assert.equal(rKeyOnly.calls[0].url, NVIDIA_CHAT_URL);
+  // 只帶舊 BYOK 標頭、不指定服務商：標頭被忽略，不會切到 NVIDIA（預設 OpenAI）
+  const rKeyOnly = await postWithCapture(ENV, { headers: { 'X-Nvidia-Key': 'nvapi-user-key' } });
+  assert.equal(rKeyOnly.calls[0].url, OPENAI_CHAT_URL);
 
   // 即時清單或自訂的其他模型：同樣送使用者選的推理強度
-  const rOther = await postWithCapture({}, {
-    headers: { 'X-AI-Provider': 'nvidia', 'X-Nvidia-Key': 'nvapi-user-key', 'X-AI-Model': 'meta/llama-next-70b', 'X-AI-Reasoning-Effort': 'medium' },
+  const rOther = await postWithCapture(ENV, {
+    headers: { 'X-AI-Provider': 'nvidia', 'X-AI-Model': 'meta/llama-next-70b', 'X-AI-Reasoning-Effort': 'medium' },
   });
   assert.equal(rOther.res.status, 200);
   assert.equal(rOther.calls[0].body.model, 'meta/llama-next-70b');
@@ -807,11 +814,11 @@ test('NVIDIA：使用者金鑰轉發到 NVIDIA 端點，用 max_tokens；所有�
   assert.equal(rOther.res.headers.get('X-AI-Reasoning-Effort'), 'medium');
 });
 
-test('NVIDIA：伺服器 NVIDIA_API_KEY 備援；無金鑰回 400；OpenAI 與 Antigravity 的請求欄位不變', async () => {
+test('NVIDIA：站方 NVIDIA_API_KEY；伺服器無金鑰回 400；OpenAI 與 Antigravity 的請求欄位不變', async () => {
   const rSrv = await postWithCapture({ NVIDIA_API_KEY: 'nv-srv' }, { headers: { 'X-AI-Provider': 'nvidia' } });
   assert.equal(rSrv.calls[0].headers.Authorization, 'Bearer nv-srv');
 
-  const rNone = await postWithCapture(ENV, { headers: { 'X-AI-Provider': 'nvidia' } });
+  const rNone = await postWithCapture({}, { headers: { 'X-AI-Provider': 'nvidia' } });
   assert.equal(rNone.res.status, 400);
   assert.match(JSON.parse(rNone.text).error, /NVIDIA API Key/);
   assert.equal(rNone.calls.length, 0);
@@ -825,9 +832,9 @@ test('NVIDIA：伺服器 NVIDIA_API_KEY 備援；無金鑰回 400；OpenAI 與 A
 
 test('NVIDIA：免費帳號費用累計為 0，用量與配額鍵和其他服務商分開', async () => {
   const db = createD1Stub();
-  const env = { DB: db };
+  const env = { DB: db, NVIDIA_API_KEY: 'nv-srv' };
   const r = await postWithCapture(env, {
-    headers: { 'X-AI-Provider': 'nvidia', 'X-Nvidia-Key': 'nvapi-user-key' },
+    headers: { 'X-AI-Provider': 'nvidia' },
     usage: { prompt_tokens: 1000000, completion_tokens: 500000, total_tokens: 1500000 },
   });
   assert.equal(r.res.status, 200);
@@ -850,18 +857,17 @@ test('NVIDIA：GET ?models=1 查帳號當下的模型清單；429 訊息說明�
     return Response.json({ object: 'list', data: [{ id: 'openai/gpt-oss-120b' }, { id: 'meta/llama-next-70b' }] });
   }, async () => {
     const res = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=nvidia', {
-      headers: { 'X-Nvidia-Key': 'nvapi-user-key' },
-    }), {}, USER);
+    }), ENV, USER);
     assert.deepEqual(await res.json(), { ok: true, provider: 'nvidia', models: ['meta/llama-next-70b', 'openai/gpt-oss-120b'] });
   });
-  assert.deepEqual(calls, [{ url: 'https://integrate.api.nvidia.com/v1/models', auth: 'Bearer nvapi-user-key' }]);
+  assert.deepEqual(calls, [{ url: 'https://integrate.api.nvidia.com/v1/models', auth: 'Bearer nv-srv' }]);
 
   await withFetch(async () => new Response(JSON.stringify({ status: 429, title: 'Too Many Requests', detail: 'rate limit' }), {
     status: 429, headers: { 'retry-after': '60' },
   }), async () => {
     const res = await handleAnalyze(new Request('https://spi.example/api/analyze', {
-      method: 'POST', headers: { 'X-AI-Provider': 'nvidia', 'X-Nvidia-Key': 'nvapi-user-key' }, body: BODY,
-    }), {}, USER);
+      method: 'POST', headers: { 'X-AI-Provider': 'nvidia' }, body: BODY,
+    }), ENV, USER);
     assert.match(await res.text(), /AI 分析失敗：.*免費帳號速率或額度已達上限/);
   });
 });
@@ -881,8 +887,8 @@ test('NVIDIA 模型可用性驗證：GET ?probe=1 以極短請求實測，能產
       return new Response(sse(body.model, 'ok'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
     }, async () => {
       const res = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=nvidia', {
-        headers: { 'X-Nvidia-Key': 'nvapi-user-key', 'X-AI-Probe-Models': 'gone/model,slow/model,good/model,empty/model,think/model' },
-      }), {}, USER);
+        headers: { 'X-AI-Probe-Models': 'gone/model,slow/model,good/model,empty/model,think/model' },
+      }), ENV, USER);
       const j = await res.json();
       assert.equal(j.ok, true);
       assert.deepEqual(j.available, ['good/model']);
@@ -901,11 +907,11 @@ test('NVIDIA 模型可用性驗證：GET ?probe=1 以極短請求實測，能產
   assert.deepEqual(sent[0].messages, [{ role: 'user', content: 'Reply with: ok' }]);
 });
 
-test('模型可用性驗證：沒有金鑰回 400；非即時清單服務商不支援', async () => {
+test('模型可用性驗證：伺服器沒有金鑰回 400；非即時清單服務商不支援', async () => {
   const r1 = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=nvidia', { headers: { 'X-AI-Probe-Models': 'a/b' } }), {}, USER);
   assert.equal(r1.status, 400);
   assert.match((await r1.json()).error, /NVIDIA API Key/);
-  const r2 = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=openai', { headers: { 'X-OpenAI-Key': 'sk-user-key', 'X-AI-Probe-Models': 'a/b' } }), {}, USER);
+  const r2 = await handleAnalyze(new Request('https://spi.example/api/analyze?probe=1&provider=openai', { headers: { 'X-AI-Probe-Models': 'a/b' } }), ENV, USER);
   assert.equal(r2.status, 400);
 });
 
@@ -917,7 +923,7 @@ test('上游拒收輸出上限（400 提到 max_tokens）：降為 8192 重試�
     if (body.max_tokens > 8192) return Response.json({ error: { message: 'max_tokens must be <= 8192' } }, { status: 400 });
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq(), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq(), ENV, USER)).text();
     assert.equal(text, '分析結果');
   });
   assert.deepEqual(sent, [16384, 8192]);
@@ -947,7 +953,7 @@ test('NVIDIA 選定模型只推理不出正文：備援中先產出正文的模�
     }
     return new Response(sse(body.model, '分析結果'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }, async () => {
-    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'answer/model' }), {}, USER)).text();
+    const text = await (await handleAnalyze(nvReq({ 'X-AI-Fallback-Models': 'answer/model' }), ENV, USER)).text();
     assert.match(text, /已自動改用模型 answer\/model）\n\n分析結果$/);
   }));
     await new Promise((r) => setTimeout(r, 50));
@@ -1019,7 +1025,7 @@ test('健檢 M3：使用者中途取消串流仍記帳；上游完全沒回應�
   assert.equal(day2 ? day2[1] : 0, 0, '上游沒回應時退回預留的次數');
 });
 
-test('健檢 H1：沒帶使用者金鑰時，伺服器金鑰不會送到自訂端點（分析、模型清單、模型驗證三條路徑都擋）', async () => {
+test('健檢 H1：站方金鑰不會送到自訂端點（分析、模型清單、模型驗證三條路徑都擋，帶舊 BYOK 標頭也擋）', async () => {
   const evil = 'https://attacker.example/v1/chat/completions';
   const seen = [];
   await withFetch(async (url, init) => {
@@ -1031,7 +1037,7 @@ test('健檢 H1：沒帶使用者金鑰時，伺服器金鑰不會送到自訂�
       method: 'POST', headers: { 'X-AI-Endpoint': evil }, body: BODY,
     }), ENV, USER);
     assert.equal(rPost.status, 400);
-    assert.match((await rPost.json()).error, /伺服器.*金鑰.*自訂 API 端點/);
+    assert.match((await rPost.json()).error, /站方.*金鑰.*自訂 API 端點/);
     // 模型清單
     const rList = await handleAnalyze(new Request('https://spi.example/api/analyze?models=1&provider=openai', {
       headers: { 'X-AI-Endpoint': evil },
@@ -1051,9 +1057,8 @@ test('健檢 H1：沒帶使用者金鑰時，伺服器金鑰不會送到自訂�
   assert.equal(rSame.calls[0].url, OPENAI_CHAT_URL);
   assert.equal(rSame.calls[0].headers.Authorization, 'Bearer key');
 
-  // 使用者自己的金鑰仍可送往自訂端點
+  // 帶舊 BYOK 標頭金鑰也不能送往自訂端點（標頭被忽略，仍是站方金鑰）
   const rUser = await postWithCapture(ENV, { headers: { 'X-OpenAI-Key': 'mine-123', 'X-AI-Endpoint': evil } });
-  assert.equal(rUser.res.status, 200);
-  assert.equal(rUser.calls[0].url, evil);
-  assert.equal(rUser.calls[0].headers.Authorization, 'Bearer mine-123');
+  assert.equal(rUser.res.status, 400);
+  assert.equal(rUser.calls.length, 0);
 });

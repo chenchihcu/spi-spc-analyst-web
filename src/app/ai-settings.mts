@@ -1,35 +1,25 @@
 /* 「系統與 AI 設定」的顯示規則，與現行版 src/ui/ai.mjs 的 updateAiKeyBadge、renderAiUsageUI 同一套判斷：
-   各服務商金鑰狀態、目前服務商的金鑰就緒說明、今日與本月用量進度條。這裡只算文字與百分比，不碰畫面。 */
+   各服務商伺服器金鑰狀態、目前服務商的金鑰就緒說明、今日與本月用量進度條。這裡只算文字與百分比，不碰畫面。 */
 
 export type Tone = "ok" | "warn" | "bad";
 
-/** 金鑰遮蔽：長於 10 字顯示頭尾，否則只說已設定（與現行版相同） */
-export function maskKey(key: string, head = 5, tail = 3): string {
-  return key.length > 10 ? key.slice(0, head) + "…" + key.slice(-tail) : "";
-}
-
-/** 單一服務商的金鑰狀態 */
-export function keyStatus(apiKey: string, serverHasKey: boolean): { tone: Tone; text: string } {
-  const k = String(apiKey || "").trim();
-  if (k) return { tone: "ok", text: maskKey(k) ? `已設定（${maskKey(k)}）` : "已設定" };
+/** 單一服務商的金鑰狀態：金鑰只在伺服器（階段 1-5 拿掉 BYOK），只看站方是否已設定 */
+export function keyStatus(serverHasKey: boolean): { tone: Tone; text: string } {
   if (serverHasKey) return { tone: "ok", text: "伺服器金鑰" };
-  return { tone: "warn", text: "未設定" };
+  return { tone: "warn", text: "伺服器未設定" };
 }
 
-/** 目前服務商的金鑰就緒說明；沒填金鑰但其他服務商有時，分析會自動改用其他服務商 */
+/** 目前服務商的金鑰就緒說明；目前服務商伺服器未設定但其他服務商有時，分析會自動改用其他服務商 */
 export function keyBadge(
   act: string,
   label: string,
-  keys: Record<string, string>,
   serverKeys: Record<string, boolean>,
 ): { tone: Tone; text: string } {
-  const ids = Object.keys(keys);
-  const usable = ids.filter((p) => String(keys[p] || "").trim() || serverKeys[p]).length;
-  const own = String(keys[act] || "").trim();
-  if (own) return { tone: "ok", text: `${label} 金鑰已就緒${maskKey(own, 6, 4) ? `（${maskKey(own, 6, 4)}）` : ""} · 共 ${usable}/${ids.length} 組可用` };
+  const ids = Object.keys(serverKeys);
+  const usable = ids.filter((p) => serverKeys[p]).length;
   if (serverKeys[act]) return { tone: "ok", text: `${label} 使用伺服器金鑰` };
-  if (usable > 0) return { tone: "warn", text: `${label} 未填金鑰（會自動改用其他已設定的服務商）` };
-  return { tone: "warn", text: "尚未設定任何 API 金鑰" };
+  if (usable > 0) return { tone: "warn", text: `${label} 伺服器未設定金鑰（會自動改用其他已設定的服務商）` };
+  return { tone: "warn", text: "伺服器尚未設定任何 AI 金鑰" };
 }
 
 export interface Usage {

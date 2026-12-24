@@ -43,11 +43,11 @@ function open(store, fetchImpl) {
 const modelsReply = (models, available = models, results = {}) => async (url) => {
   if (String(url).includes("models=1")) return { ok: true, status: 200, json: async () => ({ ok: true, provider: "nvidia", models }) };
   if (String(url).includes("probe=1")) return { ok: true, status: 200, json: async () => ({ ok: true, provider: "nvidia", available, results }) };
-  return { ok: true, status: 200, json: async () => ({ ok: true, providers: {} }) };
+  return { ok: true, status: 200, json: async () => ({ ok: true, hasServerKey: true, providers: { openai: { hasServerKey: true }, antigravity: { hasServerKey: true }, nvidia: { hasServerKey: true } } }) };
 };
 const optionValues = ($) => [...$("#selAiModel").options].map((o) => o.value);
 
-test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增、移除、改選，失敗沿用舊清單，重新載入後還原", { skip: !JSDOM && "未安裝 jsdom（npm install）" }, async () => {
+test("NVIDIA：三個服務商皆有伺服器金鑰狀態卡、無金鑰輸入欄；檢查可用模型會新增、移除、改選，失敗沿用舊清單，重新載入後還原", { skip: !JSDOM && "未安裝 jsdom（npm install）" }, async () => {
   let reply = modelsReply(["openai/gpt-oss-20b", "meta/old-model"]);
   const calls = [];
   const fetchImpl = (url, init) => { calls.push({ url: String(url), headers: (init && init.headers) || {} }); return reply(url, init); };
@@ -55,7 +55,8 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   await new Promise((r) => setTimeout(r, 50));
   const { $, d, w } = a;
 
-  for (const id of ["inAiKey", "inAiKeyAntigravity", "inAiKeyNvidia", "btnAiKeyToggleNvidia", "aiBadgeNvidia"]) assert.ok($("#" + id), "需有 #" + id);
+  for (const id of ["aiBadgeOpenai", "aiBadgeAntigravity", "aiBadgeNvidia"]) assert.ok($("#" + id), "需有狀態徽章 #" + id);
+  for (const id of ["inAiKey", "inAiKeyAntigravity", "inAiKeyNvidia", "btnAiClearKey"]) assert.equal($("#" + id), null, "不留金鑰輸入欄／清除入口 #" + id);
   d.querySelector('#aiProviderSeg [data-ai-prov="nvidia"]').click();
   assert.equal($("#btnAiCheckModels").textContent, "檢查可用模型");
   assert.equal($("#aiModelListNote").hidden, false);
@@ -65,7 +66,6 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   assert.equal($("#inAiUsdLim").disabled, true, "免費服務商不設定美金上限");
 
   // 第一次更新取得含 meta/old-model 的清單並選它；第二次更新它已下架：新模型出現、改選仍可用的推薦模型
-  $("#inAiKeyNvidia").value = "nvapi-test-key-000000";
   $("#btnAiCheckModels").click();
   await waitFor(() => /驗證 \d+ 個模型/.test($("#aiCfgMsg").textContent), "第一次清單更新與驗證完成");
   $("#selAiModel").value = "meta/old-model";
@@ -79,7 +79,8 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   assert.match($("#aiCfgMsg").textContent, /驗證 3 個模型，可用 2 個：openai\/gpt-oss-20b、meta\/llama-next-70b/);
   const call = calls.find((c) => c.url.includes("models=1"));
   assert.match(call.url, /provider=nvidia/);
-  assert.equal(call.headers["X-Nvidia-Key"], "nvapi-test-key-000000");
+  assert.equal(call.headers["X-Nvidia-Key"], undefined, "前端不送金鑰標頭");
+  assert.equal(call.headers["X-AI-Key"], undefined);
   assert.deepEqual(optionValues($), ["openai/gpt-oss-20b", "meta/llama-next-70b", "nvidia/nemotron-3-embed-1b", "nvidia/nemotron-new", "custom"]);
   assert.equal($("#selAiModel").value, "openai/gpt-oss-20b");
   assert.match($("#aiCfgMsg").textContent, /共 4 個/);
@@ -137,7 +138,7 @@ test("NVIDIA：三個服務商皆有金鑰欄位；檢查可用模型會新增�
   assert.deepEqual(b.errs, []);
 });
 
-test("NVIDIA：清單超過 24 小時且已填金鑰時，進入 AI 頁自動更新一次", { skip: !JSDOM && "未安裝 jsdom（npm install）" }, async () => {
+test("NVIDIA：清單超過 24 小時且伺服器已設定金鑰時，進入 AI 頁自動更新一次；舊本機金鑰被遷移清除", { skip: !JSDOM && "未安裝 jsdom（npm install）" }, async () => {
   const old = Date.now() - 25 * 3600 * 1000;
   const store = {
     "spi-ai-models": JSON.stringify({ nvidia: { at: old, models: ["openai/gpt-oss-20b", "old/retired-model"] } }),
@@ -156,6 +157,8 @@ test("NVIDIA：清單超過 24 小時且已填金鑰時，進入 AI 頁自動更
   c.w.SPI_MODULES.setTab("ai");
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(n, 1, "清單已是新的，不重複查詢");
+  assert.equal(JSON.parse(c.w.localStorage.getItem("spi-ai-config")).providers.nvidia.apiKey, undefined, "舊明文金鑰已清除");
+  assert.equal(c.w.localStorage.getItem("spi-ai-config").includes("nvapi-test-key"), false);
   assert.deepEqual(c.errs, []);
 });
 
@@ -196,10 +199,9 @@ test("三個服務商的設定卡、欄位名稱與控制項同一標準（由�
     const card = d.querySelector(`[data-ai-key-card="${p.id}"]`);
     assert.equal(shape(card), shape(cards[0]), p.id + " 金鑰卡結構與其他服務商相同");
     assert.equal(card.querySelector("b").textContent, `${p.label} API Key`);
-    const input = card.querySelector("input");
-    assert.equal(input.id, p.ui.inputId);
-    assert.equal(input.placeholder, p.ui.keyPlaceholder);
-    assert.ok(p.ui.keyPlaceholder && p.ui.consoleName, p.id + " 型錄需有 keyPlaceholder、consoleName");
+    assert.equal(card.querySelector("input"), null, p.id + " 狀態卡不留金鑰輸入欄");
+    assert.ok(p.ui.consoleName && p.ui.badgeId, p.id + " 型錄需有 consoleName、badgeId");
+    assert.ok(card.querySelector("#" + p.ui.badgeId), p.id + " 狀態徽章");
     d.querySelector(`#aiProviderSeg [data-ai-prov="${p.id}"]`).click();
     assert.equal($("#btnAiCheckModels").textContent, AI_CHECK_MODELS_BTN, p.id + " 同一顆檢查按鈕");
     assert.equal($("#aiModelListNote").hidden, false, p.id + " 狀態列皆顯示");

@@ -176,7 +176,7 @@ async function readAllProvidersQuota(db, env, user, now = new Date()) {
 }
 
 // 伺服器金鑰的成本由站方承擔：一般使用者自訂上限再高，實際執行仍夾在 DEFAULT_LIMITS 硬上限內；
-// 管理者（admin_roles）不受硬上限限制。自備金鑰走使用者自己的額度，保留自訂範圍。
+// 管理者（admin_roles）不受硬上限限制。金鑰一律站方提供（階段 1-5 拿掉 BYOK），沒有自備金鑰的額度路徑。
 export const SERVER_KEY_LIMITS = { ...DEFAULT_LIMITS };
 
 async function isAdminUser(db, user) {
@@ -248,25 +248,12 @@ async function recordUsage(db, keys, inTokens, outTokens, nowMs = Date.now(), pr
 function detectProviderFromHeaders(req) {
   const explicit = (req.headers.get('x-ai-provider') || '').trim().toLowerCase();
   if (PROVIDERS[explicit]) return explicit;
-  if ((req.headers.get('x-antigravity-key') || '').trim()) return 'antigravity';
-  if ((req.headers.get('x-nvidia-key') || '').trim()) return 'nvidia';
   return 'openai';
 }
 
-function resolveApiKey(req, env, providerId = 'openai') {
-  const provCfg = PROVIDERS[providerId] || PROVIDERS.openai;
-  const headerKey = (
-    req.headers.get(provCfg.headerKey) ||
-    req.headers.get('x-ai-key') ||
-    (providerId === 'openai' ? req.headers.get('x-openai-key') : '') ||
-    ''
-  ).trim();
-  if (headerKey) {
-    if (headerKey.length < 6 || headerKey.length > 256 || /[\u0000-\u0020]/.test(headerKey)) {
-      return { error: `${provCfg.label} API Key 格式不正確（不可包含空白或控制字元）` };
-    }
-    return { apiKey: headerKey, source: 'user' };
-  }
+/* 金鑰只用伺服器 env secret（健檢階段 1-5，Roy 定案 A1 站方一組）：
+   請求標頭帶的金鑰（舊版 BYOK）一律忽略，不接受使用者自帶金鑰。 */
+function resolveApiKey(env, providerId = 'openai') {
   const envKey = getServerEnvKey(env, providerId);
   if (envKey) return { apiKey: envKey, source: 'server' };
   return { apiKey: '', source: 'none' };
@@ -307,13 +294,13 @@ function validateEndpointUrl(rawUrl, fallbackUrl) {
   return { url: parsed.toString() };
 }
 
-// 伺服器金鑰只准送往該服務商的預設網域：自訂端點必須搭配使用者自己的金鑰，
-// 否則任何登入者都能把伺服器金鑰送到自己架的網址（健檢 H1）。
+// 伺服器金鑰只准送往該服務商的預設網域：金鑰一律是站方的，
+// 自訂端點若換網域，任何登入者都能把站方金鑰送到自己架的網址（健檢 H1）。
 function resolveTargetEndpoint(req, keyInfo, provCfg) {
   const ep = validateEndpointUrl(req.headers.get('x-ai-endpoint'), provCfg.chatUrl);
   if (ep.error) return ep;
   if (keyInfo.source === 'server' && new URL(ep.url).origin !== new URL(provCfg.chatUrl).origin) {
-    return { error: `使用伺服器的 ${provCfg.label} 金鑰時不能改用自訂 API 端點；要用自訂端點，請在「API 金鑰與使用量設定」填入您自己的 API Key` };
+    return { error: `站方 ${provCfg.label} 金鑰不能改用自訂 API 端點（只准送往 ${provCfg.label} 官方網域）` };
   }
   return ep;
 }
@@ -856,9 +843,9 @@ export async function probeModels(targetUrl, apiKey, models, provCfg) {
 async function handleProbeModels(req, env, providerId) {
   const provCfg = PROVIDERS[providerId];
   if (!provCfg.liveModels) return json({ ok: false, provider: providerId, error: `${provCfg.label} 不支援模型可用性驗證` }, 400);
-  const keyInfo = resolveApiKey(req, env, providerId);
+  const keyInfo = resolveApiKey(env, providerId);
   if (keyInfo.error) return json({ ok: false, provider: providerId, error: keyInfo.error }, 400);
-  if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再驗證模型` }, 400);
+  if (!keyInfo.apiKey) return json({ ok: false, provider: providerId, error: `伺服器尚未設定 ${provCfg.label} API Key，無法驗證模型；請管理員設定後再試` }, 400);
   const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
   const models = parseFallbackModels(req.headers.get('x-ai-probe-models'), '').slice(0, PROBE_LIMITS.maxModels);
@@ -877,13 +864,13 @@ export function modelsUrlFromChatUrl(chatUrl) {
   return u.toString();
 }
 
-// 用使用者（或伺服器）金鑰查詢上游實際可用的模型，前端據此停用寫死型錄中不存在的模型。
+// 用站方金鑰查詢上游實際可用的模型，前端據此停用寫死型錄中不存在的模型。
 async function handleListModels(req, env, providerId) {
   const provCfg = PROVIDERS[providerId];
-  const keyInfo = resolveApiKey(req, env, providerId);
+  const keyInfo = resolveApiKey(env, providerId);
   if (keyInfo.error) return json({ ok: false, provider: providerId, error: keyInfo.error }, 400);
   if (!keyInfo.apiKey) {
-    return json({ ok: false, provider: providerId, error: `請先填入 ${provCfg.label} API Key，再檢查可用模型` }, 400);
+    return json({ ok: false, provider: providerId, error: `伺服器尚未設定 ${provCfg.label} API Key，無法檢查可用模型；請管理員設定後再試` }, 400);
   }
   const epCheck = resolveTargetEndpoint(req, keyInfo, provCfg);
   if (epCheck.error) return json({ ok: false, provider: providerId, error: epCheck.error }, 400);
@@ -989,10 +976,10 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   const providerId = detectProviderFromHeaders(req);
   const provCfg = PROVIDERS[providerId];
 
-  const keyInfo = resolveApiKey(req, env, providerId);
+  const keyInfo = resolveApiKey(env, providerId);
   if (keyInfo.error) return json({ error: keyInfo.error }, 400);
   if (!keyInfo.apiKey) {
-    return json({ error: `請先在「API 金鑰與使用量設定」填入您的 ${provCfg.label} API Key（或切換至其他已設定金鑰的服務商）` }, 400);
+    return json({ error: `伺服器尚未設定 ${provCfg.label} API Key；請管理員設定，或切換至其他已設定金鑰的服務商` }, 400);
   }
 
   const modelEffort = resolveModelAndEffort(req, env, provCfg);
@@ -1028,8 +1015,8 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
     };
   }
   const raiseHint = serverKeyCapped
-    ? '伺服器金鑰上限由管理者控管，請改用自備金鑰或聯絡管理者。'
-    : '請切換其他服務商金鑰，或在設定介面調高每日上限。';
+    ? '站方金鑰上限由管理者控管，請聯絡管理者或切換其他服務商。'
+    : '請切換其他服務商，或在設定介面調高每日上限。';
 
   if (usage.dailyRequests >= activeLimits.dailyReqLimit) {
     return json({

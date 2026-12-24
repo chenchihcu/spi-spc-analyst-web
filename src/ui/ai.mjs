@@ -225,7 +225,7 @@ function normAiProvCfg(raw={},provId="openai"){
   const isPreset=validModels.includes(m)&&m!=="custom";
   const eff=["high","medium","low"].includes(raw.effort)?raw.effort:(meta.defaultEffort||"high");
   return{
-    apiKey:typeof raw.apiKey==="string"?raw.apiKey.trim():"",
+    apiKey:"", /* 金鑰只在伺服器（階段 1-5 拿掉 BYOK），本機設定不再保存金鑰 */
     model:isPreset?m:(m==="custom"||raw.customModel?"custom":meta.defaultModel),
     customModel:typeof raw.customModel==="string"?raw.customModel.trim():(!isPreset&&m!=="custom"?m:""),
     effort:eff,
@@ -241,7 +241,10 @@ function loadAiCfg(){
     const c=JSON.parse(localStorage.getItem(AI_CFG_KEY)||"{}")||{};
     const activeProvider=AI_PROVIDERS_META[c.activeProvider]?c.activeProvider:"openai";
     const pRaw=c.providers&&typeof c.providers==="object"?c.providers:{};
-    const openaiSeed=pRaw.openai||{apiKey:c.apiKey,dailyReqLimit:c.dailyReqLimit,monthlyTokenLimit:c.monthlyTokenLimit,monthlyUsdLimit:c.monthlyUsdLimit};
+    const openaiSeed=pRaw.openai||{dailyReqLimit:c.dailyReqLimit,monthlyTokenLimit:c.monthlyTokenLimit,monthlyUsdLimit:c.monthlyUsdLimit};
+    /* 遷移清除：舊版 BYOK 金鑰明文存在 localStorage，偵測到就整份重寫去掉金鑰欄位（其他設定保留） */
+    const hasLegacyKey=Boolean((typeof c.apiKey==="string"&&c.apiKey.trim())||Object.values(pRaw).some(v=>v&&typeof v.apiKey==="string"&&v.apiKey.trim()));
+    if(hasLegacyKey)AI_CFG_MIGRATION_NOTICE=(AI_CFG_MIGRATION_NOTICE?AI_CFG_MIGRATION_NOTICE+" ":"")+"本機保存的 AI 金鑰已清除，改用伺服器金鑰（費用由站方負擔，受配額限制）。";
     const providers=Object.fromEntries(Object.keys(AI_PROVIDERS_META).map(p=>[p,normAiProvCfg(p==="openai"?openaiSeed:(pRaw[p]||{}),p)]));
     /* 一次性：舊設定的推理強度是自動填入的 high；有 defaultEffort 的服務商（NVIDIA：low）改用其預設 */
     let effortMigrated=false;
@@ -257,7 +260,7 @@ function loadAiCfg(){
       migrationNotice:AI_CFG_MIGRATION_NOTICE,
       effortDefaultsV1:true
     };
-    if(AI_CFG_MIGRATION_NOTICE||effortMigrated||!c.effortDefaultsV1)saveAiCfg(cfg);
+    if(AI_CFG_MIGRATION_NOTICE||effortMigrated||!c.effortDefaultsV1||hasLegacyKey)saveAiCfg(cfg);
     return cfg;
   }catch(e){
     const defOpenai=normAiProvCfg({},"openai");
@@ -272,15 +275,17 @@ function saveAiCfg(cfg){
   try{
     const activeProvider=AI_PROVIDERS_META[cfg.activeProvider]?cfg.activeProvider:"openai";
     const cur=(cfg.providers&&cfg.providers[activeProvider])||normAiProvCfg(cfg,activeProvider);
-    cfg.apiKey=cur.apiKey;
     cfg.dailyReqLimit=cur.dailyReqLimit;
     cfg.monthlyTokenLimit=cur.monthlyTokenLimit;
     cfg.monthlyUsdLimit=cur.monthlyUsdLimit;
-    localStorage.setItem(AI_CFG_KEY,JSON.stringify(cfg));
+    /* 存檔一律不寫金鑰欄位（頂層與各服務商），舊明文不殘留 */
+    const out={...cfg,providers:Object.fromEntries(Object.entries(cfg.providers||{}).map(([id,p])=>{const q={...(p||{})};delete q.apiKey;return[id,q]}))};
+    delete out.apiKey;
+    localStorage.setItem(AI_CFG_KEY,JSON.stringify(out));
   }catch(e){}
 }
-// 可用模型清單綁定查詢時的服務商＋金鑰＋端點；任一項變更後清單失效，不再據此停用選項
-function aiModelSig(provId,pCfg){return provId+"|"+((pCfg&&pCfg.apiKey)||"")+"|"+((pCfg&&pCfg.endpoint)||"")}
+// 可用模型清單綁定查詢時的服務商＋端點；任一項變更後清單失效，不再據此停用選項
+function aiModelSig(provId,pCfg){return provId+"|"+((pCfg&&pCfg.endpoint)||"")}
 function effectiveModelOf(pCfg,provId){
   const meta=AI_PROVIDERS_META[provId]||AI_PROVIDERS_META.openai;
   if(!pCfg)return meta.defaultModel;
@@ -289,7 +294,6 @@ function effectiveModelOf(pCfg,provId){
 }
 function snapshotAiInputsToCfg(cfg){
   const c=cfg||loadAiCfg();
-  for(const [pId,m] of Object.entries(AI_PROVIDERS_META)){const el=$("#"+m.inputId);if(el&&c.providers[pId])c.providers[pId].apiKey=el.value.trim()}
   const p=c.activeProvider;
   const pCfg=c.providers[p];
   if($("#selAiModel"))pCfg.model=$("#selAiModel").value;
@@ -305,32 +309,24 @@ function updateAiKeyBadge(){
   const cfg=loadAiCfg();
   let configuredCount=0;
   for(const [pId,meta] of Object.entries(AI_PROVIDERS_META)){
-    const pCfg=cfg.providers[pId];
     const srvHas=AI_SERVER_META[pId]&&AI_SERVER_META[pId].hasServerKey;
     const badgeEl=$("#"+meta.badgeId);
-    if(pCfg&&pCfg.apiKey){
-      configuredCount++;
-      const m=pCfg.apiKey.length>10?pCfg.apiKey.slice(0,5)+"…"+pCfg.apiKey.slice(-3):"已設定";
-      if(badgeEl){badgeEl.className="pill ok";badgeEl.textContent="已設定 ("+m+")";}
-    }else if(srvHas){
+    if(srvHas){
       configuredCount++;
       if(badgeEl){badgeEl.className="pill ok";badgeEl.textContent="伺服器金鑰";}
     }else{
-      if(badgeEl){badgeEl.className="pill warn";badgeEl.textContent="未設定";}
+      if(badgeEl){badgeEl.className="pill warn";badgeEl.textContent="伺服器未設定";}
     }
   }
   const b=$("#aiKeyBadge");if(!b)return;
-  const act=cfg.activeProvider,actMeta=AI_PROVIDERS_META[act],actCfg=cfg.providers[act];
+  const act=cfg.activeProvider,actMeta=AI_PROVIDERS_META[act];
   const actSrv=AI_SERVER_META[act]&&AI_SERVER_META[act].hasServerKey;
-  if(actCfg&&actCfg.apiKey){
-    const m=actCfg.apiKey.length>10?actCfg.apiKey.slice(0,6)+"…"+actCfg.apiKey.slice(-4):"已填入";
-    b.innerHTML=`<span class="pill ok">${esc(actMeta.label)} 金鑰已就緒 (${esc(m)}) · 共 ${configuredCount}/${Object.keys(AI_PROVIDERS_META).length} 組可用</span>`;
-  }else if(actSrv||AI_SERVER_HAS_KEY){
+  if(actSrv||AI_SERVER_HAS_KEY){
     b.innerHTML=`<span class="pill ok">${esc(actMeta.label)} 使用伺服器金鑰</span>`;
   }else if(configuredCount>0){
-    b.innerHTML=`<span class="pill warn">${esc(actMeta.label)} 未填金鑰（將自動備援其他已設定服務商）</span>`;
+    b.innerHTML=`<span class="pill warn">${esc(actMeta.label)} 伺服器未設定金鑰（將自動備援其他已設定服務商）</span>`;
   }else{
-    b.innerHTML=`<span class="pill warn">尚未設定任何 API Key</span>`;
+    b.innerHTML=`<span class="pill warn">伺服器尚未設定任何 AI 金鑰</span>`;
   }
 }
 /* 使用量摘要一行（現行版快速列與新版面設定抽屜共用）：usage 為伺服器回傳的用量，lim 為該服務商的上限設定 */
@@ -421,7 +417,7 @@ function updateAiStatusLabels(cfgArg){
       const presets=meta.models.map(x=>x[0]).filter(v=>v!=="custom");
       const av=AI_SERVER_META[act]&&AI_SERVER_META[act].availableModels;
       const avail=av&&av.sig===aiModelSig(act,pCfg)?presets.filter(v=>av.models.includes(v)).length:null;
-      listNote.textContent=`推薦型錄 ${presets.length} 個模型`+(avail==null?" · 尚未檢查":` · 此金鑰可用 ${avail} 個`);
+      listNote.textContent=`推薦型錄 ${presets.length} 個模型`+(avail==null?" · 尚未檢查":` · 伺服器金鑰可用 ${avail} 個`);
     }
   }
   if($("#aiProviderLabel"))$("#aiProviderLabel").textContent=meta.label;
@@ -440,7 +436,6 @@ function syncAiCfgInputs(){
   const cfg=loadAiCfg();
   const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
   renderAiKeyCards();
-  for(const [pId,m] of Object.entries(AI_PROVIDERS_META)){const el=$("#"+m.inputId);if(el)el.value=(cfg.providers[pId]&&cfg.providers[pId].apiKey)||""}
   $$("#aiProviderSeg [data-ai-prov]").forEach(btn=>{
     const on=btn.dataset.aiProv===act;
     btn.setAttribute("aria-pressed",on?"true":"false");
@@ -452,7 +447,7 @@ function syncAiCfgInputs(){
     const avail=av&&av.sig===aiModelSig(act,pCfg)?av.models:null;
     const isAvail=v=>v==="custom"||!Array.isArray(avail)||avail.includes(v);
     const opts=aiModelOptions(act);
-    selM.innerHTML=opts.map(([val,txt])=>isAvail(val)?`<option value="${esc(val)}">${esc(txt)}</option>`:`<option value="${esc(val)}" disabled>${esc(txt)}（此金鑰不可用）</option>`).join("");
+    selM.innerHTML=opts.map(([val,txt])=>isAvail(val)?`<option value="${esc(val)}">${esc(txt)}</option>`:`<option value="${esc(val)}" disabled>${esc(txt)}（伺服器金鑰不可用）</option>`).join("");
     const validVals=opts.map(x=>x[0]);
     selM.value=validVals.includes(pCfg.model)?pCfg.model:meta.defaultModel;
   }
@@ -479,31 +474,22 @@ function syncAiCfgInputs(){
 /* 三個服務商共用同一套控制項與文字（與 lib/ai-providers.mjs 的 AI_CHECK_MODELS_BTN 相同，測試核對）；差異只來自型錄能力欄位（liveModels、free、defaultEffort） */
 const AI_CHECK_MODELS_BTN="檢查可用模型";
 function aiCheckBtnText(){return AI_CHECK_MODELS_BTN}
-/* 服務商切換鈕與金鑰卡由 AI_PROVIDERS_META 產生，同一結構，不在 HTML 手寫各服務商 */
+/* 服務商切換鈕與金鑰狀態卡由 AI_PROVIDERS_META 產生：金鑰只在伺服器，卡片只顯示站方是否已設定，不提供輸入欄 */
 function renderAiKeyCards(){
   const seg=$("#aiProviderSeg");
   if(seg&&!seg.childElementCount)seg.innerHTML=Object.values(AI_PROVIDERS_META).map(m=>`<button type="button" data-ai-prov="${esc(m.id)}" aria-pressed="false">${esc(m.label)}</button>`).join("");
   const box=$("#aiKeyCards");
   if(!box||box.childElementCount)return;
-  box.innerHTML=Object.values(AI_PROVIDERS_META).map(m=>`<div class="field ai-key-card" data-ai-key-card="${esc(m.id)}" style="margin:0;padding:10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px"><label for="${esc(m.inputId)}" style="display:flex;justify-content:space-between;align-items:center;gap:4px"><span><b>${esc(m.label)} API Key</b></span><span id="${esc(m.badgeId)}" class="pill warn" style="font-size:var(--fs-caption);padding:1px 6px">未設定</span></label><div style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="password" id="${esc(m.inputId)}" placeholder="${esc(m.keyPlaceholder)}" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font-family:var(--f-mono)"><button type="button" id="${esc(m.toggleId)}" title="顯示或隱藏 ${esc(m.label)} API Key">顯示</button></div></div>`).join("");
-  for(const m of Object.values(AI_PROVIDERS_META)){
-    const b=$("#"+m.toggleId);
-    if(b)b.onclick=()=>{
-      const el=$("#"+m.inputId);if(!el)return;
-      const isPwd=el.type==="password";
-      el.type=isPwd?"text":"password";
-      b.textContent=isPwd?"隱藏":"顯示";
-    };
-  }
+  box.innerHTML=Object.values(AI_PROVIDERS_META).map(m=>`<div class="field ai-key-card" data-ai-key-card="${esc(m.id)}" style="margin:0;padding:10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><span><b>${esc(m.label)} API Key</b></span><span id="${esc(m.badgeId)}" class="pill warn" style="font-size:var(--fs-caption);padding:1px 6px">伺服器未設定</span></div><div style="font-size:var(--fs-caption);color:var(--muted);margin-top:4px">由站方金鑰提供，費用站方負擔、受配額限制</div></div>`).join("");
 }
 const AI_EFFORT_OPTION_TEXT={high:"高 — 深度工程根因推理",medium:"中 — 均衡推理深度與速度",low:"低 — 快速重點摘要"};
-/* liveModels 服務商：已填金鑰且清單超過 24 小時（或尚未取得）時，進入頁面自動更新一次 */
+/* liveModels 服務商：伺服器已設定金鑰且清單超過 24 小時（或尚未取得）時，進入頁面自動更新一次 */
 let AI_LIVE_AUTO_TRIED={};
 function maybeAutoRefreshAiModels(){
   const cfg=loadAiCfg(),act=cfg.activeProvider,meta=AI_PROVIDERS_META[act];
   if(!meta||!meta.liveModels||typeof fetch!=="function")return;
   const pCfg=cfg.providers[act];
-  if(!(pCfg&&pCfg.apiKey)&&!(AI_SERVER_META[act]&&AI_SERVER_META[act].hasServerKey))return;
+  if(!(AI_SERVER_META[act]&&AI_SERVER_META[act].hasServerKey))return;
   const lv=loadAiLiveModels(act);
   if(lv&&Date.now()-lv.at<AI_LIVE_MODELS_MAX_AGE_MS)return;
   const sig=aiModelSig(act,pCfg);
@@ -681,7 +667,6 @@ async function checkAiModels(onStep=()=>{}){
   const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
   const sig=aiModelSig(act,pCfg);
   const headers={"X-AI-Provider":act};
-  if(pCfg.apiKey){headers[meta.headerName]=pCfg.apiKey;headers["X-AI-Key"]=pCfg.apiKey}
   if(pCfg.endpoint)headers["X-AI-Endpoint"]=pCfg.endpoint;
   const live=Boolean(meta.liveModels),verb="模型檢查";
   try{
@@ -716,12 +701,12 @@ async function checkAiModels(onStep=()=>{}){
     const presets=meta.models.map(x=>x[0]).filter(v=>v!=="custom");
     const ok=presets.filter(v=>j.models.includes(v)),bad=presets.filter(v=>!j.models.includes(v));
     let note=`${meta.label}：預設模型 ${ok.length}/${presets.length} 個可用`+(bad.length?`，不可用：${bad.join("、")}`:"");
-    // 查詢期間使用者可能已切換服務商、換金鑰或端點：以最新設定為準，只在三者都沒變時才改選模型
+    // 查詢期間使用者可能已切換服務商或端點：以最新設定為準，沒變才改選模型
     const cur=snapshotAiInputsToCfg(loadAiCfg()),curP=cur.providers[act];
     if(cur.activeProvider!==act||aiModelSig(act,curP)!==sig){
       note=`${meta.label} 的設定在檢查期間已變更，本次結果不套用，請重新檢查`;
     }else if(curP.model==="custom"){
-      if(curP.customModel&&!j.models.includes(curP.customModel))note+=`；自訂模型 ${curP.customModel} 不在此金鑰的可用清單`;
+      if(curP.customModel&&!j.models.includes(curP.customModel))note+=`；自訂模型 ${curP.customModel} 不在伺服器金鑰的可用清單`;
     }else if(!j.models.includes(curP.model)){
       if(ok.length){curP.model=ok[0];note+=`；已改選 ${ok[0]}`}
       else note+="；沒有可用的預設模型，請選「自訂模型名稱…」填入可用模型";
@@ -778,11 +763,11 @@ async function aiAnalyzeStream(o){
   saveAiCfg(cfg);updateAiKeyBadge();
   let usedProv=cfg.activeProvider;
   let fallbackNotice="";
-  const hasKeyFor=p=>Boolean((cfg.providers[p]&&cfg.providers[p].apiKey)||(AI_SERVER_META[p]&&AI_SERVER_META[p].hasServerKey));
+  const hasKeyFor=p=>Boolean(AI_SERVER_META[p]&&AI_SERVER_META[p].hasServerKey);
   if(!hasKeyFor(usedProv)){
     const alt=Object.keys(AI_PROVIDERS_META).find(p=>p!==usedProv&&hasKeyFor(p));
     if(alt){
-      fallbackNotice=`（${AI_PROVIDERS_META[usedProv].label} 未填金鑰，已自動備援使用 ${AI_PROVIDERS_META[alt].label}）`;
+      fallbackNotice=`（${AI_PROVIDERS_META[usedProv].label} 伺服器未設定金鑰，已自動備援使用 ${AI_PROVIDERS_META[alt].label}）`;
       usedProv=alt;
     }
   }
@@ -802,10 +787,6 @@ async function aiAnalyzeStream(o){
   if(pCfg.endpoint)headers["X-AI-Endpoint"]=pCfg.endpoint;
   const fallbackModels=aiFallbackModels(usedProv,effModel);
   if(fallbackModels.length)headers["X-AI-Fallback-Models"]=fallbackModels.join(",");
-  if(pCfg.apiKey){
-    headers[meta.headerName]=pCfg.apiKey;
-    headers["X-AI-Key"]=pCfg.apiKey;
-  }
   show("");
   const stBase=`（使用 ${meta.label} · ${effModel} · 推理強度 ${effShown}${fallbackNotice} · 送出統計摘要 ${f(new Blob([body]).size/1024,1)} KB，不含原始 SPI 資料${AI_PAYLOAD_NOTE}）`;
   const t0=Date.now();let text="";
