@@ -1,7 +1,7 @@
 /* ui/data-import.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
 import { DEF_ZONES } from "../domain/stencil-view.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
-import { ALL_GRP, AN_STORE, DEF_SPECS, FACT, FIELDS, METRICS, PART_SPEC_METRICS, PLACE_COLS, S, WIDE_KEY_COLS, autoMap, buildRows, csvTable, findCol, guessOpts, headerPlaceUnit, hpctToH, isWide, normH, partSpecBodyCheck, partSpecEncode, partSpecToState, placementSide, safeId, sampleData, specWin, stateToPartSpec, wideCols, wideRole } from "../core/core.mjs";
+import { ALL_GRP, AN_STORE, DEF_SPECS, FACT, FIELDS, METRICS, PART_SPEC_METRICS, PLACE_COLS, S, WIDE_KEY_COLS, autoMap, buildRows, csvTable, findCol, guessOpts, headerPlaceUnit, hpctToH, isWide, normH, partSpecBodyCheck, partSpecCanon, partSpecEncode, partSpecToState, placementSide, safeId, sampleData, specWin, stateToPartSpec, wideCols, wideRole } from "../core/core.mjs";
 import { __set_pmapCache, renderPmap, renderTab } from "../render/issues.mjs";
 import { specDownloadInfo } from "../render/print.mjs";
 import { T, build3D, pos3D, updateGrid3dWarn } from "../render/view3d.mjs";
@@ -115,6 +115,25 @@ function useSpec(rec,spec){const st=partSpecToState(spec,S.stencil);S.specSrc="p
 async function loadSpecRec(rec){const g=await RecDB.get(rec);if(!g.ok)throw new Error(`規格 v${rec.ver} 的指紋與存檔時不同，已停止套用`);
   const sc=partSpecBodyCheck(g.bytes,{part:rec.part});if(sc.error)throw new Error(sc.error);return sc.spec}
 async function defaultSpecFor(part){if(!part||OFFLINE)return null;const def=(await RecDB.specsFor(part)).find(x=>x.isDefault);return def?{rec:def,spec:await loadSpecRec(def)}:null}
+/* 清單外高 #10：舊版開啟紀錄也要用存檔時保存的規格快照（specProof），與新版判定一致；
+   驗證方式同新版 cloud.mts savedSpecOf：canon 後重算指紋＋內容檢查，不符就拋出不套用。
+   回傳 null＝紀錄沒有保存快照（呼叫端才用目前預設並註明）。 */
+async function savedSpecFor(rec){
+  let proof=rec&&rec.specProof;
+  if(!proof||proof.state!=="captured")return null;
+  /* 清單不帶快照內容，單筆查詢才帶：缺 snapshot 時補抓完整 meta */
+  if(!proof.snapshot){
+    const j=await RecDB.jfetch("/api/records?id="+encodeURIComponent(rec.id)+"&meta=1");
+    const meta=j.record&&(typeof j.record.meta==="string"?JSON.parse(j.record.meta):j.record.meta)||{};
+    proof=meta.specProof;
+    if(!proof||proof.state!=="captured"||!proof.snapshot)throw new Error("找不到存檔時保存的規格內容");
+  }
+  const bytes=new TextEncoder().encode(partSpecCanon(proof.snapshot??null));
+  const sc=partSpecBodyCheck(bytes,{part:rec.part});
+  if(sc.error)throw new Error(sc.error);
+  if((await sha256Hex(bytes))!==String(proof.sha256||""))throw new Error("指紋與存檔時不同");
+  return{rec:{id:String(proof.id||""),part:rec.part,ver:Number(proof.ver)||0,sha256:String(proof.sha256||""),isDefault:false,user:String(proof.user||""),created:Number(proof.created)||0},spec:sc.spec,saved:true};
+}
 async function savePartSpec(note,makeDefault){const part=runPart(),d=specDraft();
   const enc=partSpecEncode(stateToPartSpec(part,d,S.stencil,note));if(enc.error)throw new Error(enc.error);
   if(OFFLINE){const sha=await sha256Hex(enc.bytes),rec={id:"offline-spec-"+sha.slice(0,16),part,ver:0,sha256:sha,isDefault:false,user:"離線",created:Date.now(),offline:true};
@@ -672,4 +691,4 @@ function __set_IMP_NEXT(v){IMP_NEXT=v;return v}
 function __set_IMPORT_FLOW_COMPLETE(v){IMPORT_FLOW_COMPLETE=v;return v}
 function __set_IMPORT_FLOW_PHASE(v){IMPORT_FLOW_PHASE=v;return v}
 function __set_IMPORT_FLOW_RESULT(v){IMPORT_FLOW_RESULT=v;return v}
-export { DEF_ZONES, IMP, IMPORT_FLOW_COMPLETE, IMPORT_FLOW_ERROR_TARGET, IMPORT_FLOW_PHASE, IMPORT_FLOW_RESULT, IMP_NEXT, PLACE, PLACE_MAX_MM, PLACE_SPAN_MIN_MM, RUN_NOTE, SPEC_GL, SPEC_Q, SPEC_ROWS, THK_SEQ, X, XLSX_ENTRY_MAX, XLSX_LIM, XLSX_TOTAL_MAX, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_IMP_NEXT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askConfirm, askDiscard, canApplyPlacePreview, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, clone, closeConfirmModal, closeModal, colIdx, convertImp, curRun, decodeBytes, defaultSpecFor, deleteSpecVersion, detectSide, drop, esc, exportSpecVersion, fillImpSide, gotoSpecCard, impFlowHost, impName, impOpts, impSideOpt, impThk, importSearchMatch, inflateCapped, initRuns, loadSample, loadSpecRec, newRunCfg, openConfirmModal, openModal, parsePlacement, partSpecInfo, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, r0, readBuf, readImportFile, readText, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderPlaceChoices, renderRuns, renderSpecTbl, renderSpecVers, resolvePlaceSideForRun, runHasAppliedPlace, runHasGridPos, runHeightUnit, runMetrics, runPart, runState, runTargetSide, sampleCfg, saveControlledPlacement, savePartSpec, saveProfiles, saveRunsSoon, setOpts, showImportFieldError, showImportValidationError, showSideAuto, snapCfg, specBase, specCanDel, specDetach, specDirty, specDraft, specEdit, specFieldErr, specView, specWinErr, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, unzipEntries, updateImportWorkflow, useSpec, vendorUI, withHpct, xlDate, xlsxTable, xlsxTotal, xmlDoc };
+export { DEF_ZONES, IMP, IMPORT_FLOW_COMPLETE, IMPORT_FLOW_ERROR_TARGET, IMPORT_FLOW_PHASE, IMPORT_FLOW_RESULT, IMP_NEXT, PLACE, PLACE_MAX_MM, PLACE_SPAN_MIN_MM, RUN_NOTE, SPEC_GL, SPEC_Q, SPEC_ROWS, THK_SEQ, X, XLSX_ENTRY_MAX, XLSX_LIM, XLSX_TOTAL_MAX, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_IMP_NEXT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askConfirm, askDiscard, canApplyPlacePreview, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, clone, closeConfirmModal, closeModal, colIdx, convertImp, curRun, decodeBytes, defaultSpecFor, savedSpecFor, deleteSpecVersion, detectSide, drop, esc, exportSpecVersion, fillImpSide, gotoSpecCard, impFlowHost, impName, impOpts, impSideOpt, impThk, importSearchMatch, inflateCapped, initRuns, loadSample, loadSpecRec, newRunCfg, openConfirmModal, openModal, parsePlacement, partSpecInfo, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, r0, readBuf, readImportFile, readText, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderPlaceChoices, renderRuns, renderSpecTbl, renderSpecVers, resolvePlaceSideForRun, runHasAppliedPlace, runHasGridPos, runHeightUnit, runMetrics, runPart, runState, runTargetSide, sampleCfg, saveControlledPlacement, savePartSpec, saveProfiles, saveRunsSoon, setOpts, showImportFieldError, showImportValidationError, showSideAuto, snapCfg, specBase, specCanDel, specDetach, specDirty, specDraft, specEdit, specFieldErr, specView, specWinErr, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, unzipEntries, updateImportWorkflow, useSpec, vendorUI, withHpct, xlDate, xlsxTable, xlsxTotal, xmlDoc };

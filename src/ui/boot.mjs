@@ -16,7 +16,7 @@ import { T, __set_playT, build3D, buildComponent3DObject, buildComponentMeshes3D
 import { saveAiLimitsToServer, AI_EVIDENCE_RULE, __set_aiAbort, aiAbort, aiFallbackModels, aiPayload, aiSamplePrompt, analyzeViaApi, apiPayload, loadAiCfg, maybeAutoRefreshAiModels, mdLite, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels } from "./ai.mjs";
 import { HAS_API, HOLD, USER_MENU_ACTIONS, __set_COLLAPSED, __set_csRsT, __set_enhT, __set_lastY, closeMore, confirmCreateShare, createShare, csRsT, enhT, enhancePanel, enhancing, lastY, limitTables, loadMyShares, meP, openShareFromUrl, railH, revokeCurrentShare, scrollSettingsAnchor, setSub, sharePack, sheetData, sheetTools, syncMoreTools, updateMore, updateSettingsUi, updateVars } from "./boot-share.mjs";
 import { COMP_ACT, COMP_OPTS, __set_COMP_ACT, applyScope, closeCompList, compActive, compCandidates, compSearch, renderCompList, setComp, setCompFromShortcut, setTab, syncMobileTabs, syncScopeUI, tabFade } from "../next/comp-scope.mjs";
-import { IMP, IMPORT_FLOW_ERROR_TARGET, PLACE, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askDiscard, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, closeModal, convertImp, curRun, defaultSpecFor, drop, esc, gotoSpecCard, impFlowHost, impOpts, impThk, importSearchMatch, initRuns, loadSample, loadSpecRec, newRunCfg, openModal, parsePlacement, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, readImportFile, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderSpecTbl, renderSpecVers, runMetrics, runPart, sampleCfg, savePartSpec, saveProfiles, saveRunsSoon, showImportFieldError, showImportValidationError, showSideAuto, specDirty, specDraft, specEdit, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, updateImportWorkflow, useSpec, vendorUI } from "./data-import.mjs";
+import { IMP, IMPORT_FLOW_ERROR_TARGET, PLACE, __set_IMP, __set_IMPORT_FLOW_COMPLETE, __set_IMPORT_FLOW_PHASE, __set_IMPORT_FLOW_RESULT, __set_PLACE, addRun, applyPlacePreviewToRun, applyProfile, askDiscard, clearImportFieldErrors, clearImportValidationError, clearPlacePreviewFromRun, clearRuns, closeModal, convertImp, curRun, defaultSpecFor, savedSpecFor, drop, esc, gotoSpecCard, impFlowHost, impOpts, impThk, importSearchMatch, initRuns, loadSample, loadSpecRec, newRunCfg, openModal, parsePlacement, placeLoad, placeSave, placeShow, placeSizeErr, placeUnitWarn, prefillImpThk, previewImport, profileOpts, profiles, purgeLegacyData, readImportFile, recFields, recPartNote, reconvert, reconvertThk, renderImportSourceSummary, renderMap, renderSpecTbl, renderSpecVers, runMetrics, runPart, sampleCfg, savePartSpec, saveProfiles, saveRunsSoon, showImportFieldError, showImportValidationError, showSideAuto, specDirty, specDraft, specEdit, startImport, switchRun, syncIdentityHints, syncPlaceToCurrentRun, thkOk, toast, unpivotWide, updateImportWorkflow, useSpec, vendorUI } from "./data-import.mjs";
 import { $, $$, OFFLINE, bootOptions } from "../next/dom.mjs";
 import { __set_PICKER_HIGHLIGHT, openRecPickerModal, partHint, renderRecPicker, setupRecPicker } from "./place-proof.mjs";
 import { LOAD_ERROR, LocalRec, RecDB, attachLayoutToRun, auditFp, computeQualitySnapshot, fmtTime, initLayoutForm, layoutIdsFor, loadStateModel, openLayoutRegister, recFind, recordView, refreshLayoutRow, renderAudit, renderRecords, runSrc, sha256js, srcInfo, updateLoadStates } from "./records-db.mjs";
@@ -178,7 +178,15 @@ $("#btnApply").onclick=async()=>{if(!IMP||!IMP.res)return;const I0=IMP,demo=!!I0
     if(!I0.rec&&(!PLACE?.recId||PLACE.part!==part||PLACE.rev!==rev||!PLACE.res.items.some(x=>x.side===impSide))){showImportFieldError("btnSelectPlace","請選擇同料號、版次與面別的有效受控座標檔。");$("#recNote").innerHTML='<span class="err">請選擇同料號、版次與面別的有效受控座標檔</span>';$("#btnSelectPlace").focus();return}
     if(RecDB.mode!=="cloud"&&!I0.rec){$("#recNote").innerHTML='<span class="err">正式新匯入必須連線並登入</span>';return}
     busy(true,"正在讀取料號規格…");
-    try{ps=await defaultSpecFor(IMP.rec?IMP.rec.part:part)}catch(e){toast("無法取回料號規格："+e.message+"；此回合需重新套用規格")}
+    try{
+      /* 開啟既有紀錄：先用存檔時保存的規格快照（與新版一致）；沒有快照才用目前預設並註明 */
+      ps=IMP.rec?await savedSpecFor(IMP.rec):null;
+      if(ps)toast(`規格：料號 ${IMP.rec.part} 預設規格 v${ps.rec.ver}（存檔時保存）`);
+      else{
+        ps=await defaultSpecFor(IMP.rec?IMP.rec.part:part);
+        if(IMP.rec&&ps)toast(`規格：料號 ${IMP.rec.part} 預設規格 v${ps.rec.ver}（目前版本；此紀錄沒有保存存檔時的規格）`);
+      }
+    }catch(e){ps=null;toast("存檔時保存的規格無法驗證："+e.message+"；未套用規格，此回合需重新套用規格")}
     busy(false);if(IMP!==I0)return;
     // 鋼板厚度未填時，沿用該料號預設規格存檔時的厚度；兩者都沒有就要求填寫
     if(!thkOk(thk)&&ps&&thkOk(ps.spec.stencilRef)){thk=ps.spec.stencilRef;if(ti)ti.value=thk}
@@ -294,9 +302,11 @@ if($("#btnAiSaveCfg"))$("#btnAiSaveCfg").onclick=async()=>{
   const cfg=snapshotAiInputsToCfg(loadAiCfg());
   saveAiCfg(cfg);syncAiCfgInputs();
   const actMeta=AI_PROVIDERS_META[cfg.activeProvider]||AI_PROVIDERS_META.openai;
-  if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=`已儲存模型／推理強度與 ${actMeta.label} 配額設定（金鑰由伺服器提供）`;
-  toast("已儲存 AI 模型與使用量限制");
   const j=await saveAiLimitsToServer(cfg);
+  /* 清單外高 #12：伺服器沒存成功就明示，不先宣稱已儲存 */
+  const fail=!j?"無法連線，配額上限未同步到伺服器":j.error?`配額上限儲存失敗：${j.error}`:"";
+  if($("#aiCfgMsg"))$("#aiCfgMsg").textContent=fail||`已儲存模型／推理強度與 ${actMeta.label} 配額設定（金鑰由伺服器提供）`;
+  toast(fail||"已儲存 AI 模型與使用量限制");
   if(j&&j.usage)renderAiUsageUI(j.usage,cfg.providers[cfg.activeProvider],cfg.activeProvider);
 };
 if($("#btnAiCheckModels"))$("#btnAiCheckModels").onclick=()=>refreshAiModels();

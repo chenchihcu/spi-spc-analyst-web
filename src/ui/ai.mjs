@@ -262,9 +262,17 @@ function loadAiCfg(){
       migrationNotice:AI_CFG_MIGRATION_NOTICE,
       effortDefaultsV1:true
     };
-    if(AI_CFG_MIGRATION_NOTICE||effortMigrated||!c.effortDefaultsV1||hasLegacyKey)saveAiCfg(cfg);
+    if(AI_CFG_MIGRATION_NOTICE||effortMigrated||!c.effortDefaultsV1||hasLegacyKey){
+      if(!saveAiCfg(cfg)&&hasLegacyKey){
+        /* 清除失敗不宣稱已清除：改為警告，請使用者手動清除瀏覽器資料 */
+        AI_CFG_MIGRATION_NOTICE=AI_CFG_MIGRATION_NOTICE.replace("本機保存的 AI 金鑰已清除，改用伺服器金鑰（費用由站方負擔，受配額限制）。","本機保存的 AI 金鑰清除失敗，請清除瀏覽器網站資料後重新登入。");
+        cfg.migrationNotice=AI_CFG_MIGRATION_NOTICE;
+      }
+    }
     return cfg;
   }catch(e){
+    /* JSON 損壞（可能含舊明文金鑰）：直接刪整份，不留殘留（清單外高 #11） */
+    try{localStorage.removeItem(AI_CFG_KEY)}catch(_){/* 儲存不可用時無從清除 */}
     const defOpenai=normAiProvCfg({},"openai");
     return{
       activeProvider:"openai",
@@ -284,7 +292,11 @@ function saveAiCfg(cfg){
     const out={...cfg,providers:Object.fromEntries(Object.entries(cfg.providers||{}).map(([id,p])=>{const q={...(p||{})};delete q.apiKey;return[id,q]}))};
     delete out.apiKey;
     localStorage.setItem(AI_CFG_KEY,JSON.stringify(out));
-  }catch(e){}
+    /* 回讀驗證（清單外高 #11）：寫入失敗或舊金鑰殘留要讓呼叫端知道，不假成功 */
+    const back=localStorage.getItem(AI_CFG_KEY)||"";
+    if(/"apiKey"\s*:/.test(back))return false;
+    return true;
+  }catch(e){return false}
 }
 // 可用模型清單綁定查詢時的服務商＋端點；任一項變更後清單失效，不再據此停用選項
 function aiModelSig(provId,pCfg){return provId+"|"+((pCfg&&pCfg.endpoint)||"")}
@@ -354,6 +366,7 @@ async function saveAiLimitsToServer(cfg){
     };
     const r=await fetch("/api/analyze",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error)return{error:j.error||("HTTP "+r.status)}; // 清單外高 #12：失敗不假成功
     if(j.providers){
       for(const [pId,pInfo] of Object.entries(j.providers)){
         if(AI_SERVER_META[pId]&&pInfo.usage)AI_SERVER_META[pId].usage=pInfo.usage;

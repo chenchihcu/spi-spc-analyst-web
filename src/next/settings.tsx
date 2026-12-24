@@ -126,9 +126,10 @@ export function SettingsModal(props: {
     saveAiCfg(next);
     const w = Math.max(1, Math.min(100, Math.round(Number(wipe) || 5)));
     if (props.onWipeChange) props.onWipeChange(w);
-    setMsg("設定已儲存");
     props.onSaved();
-    const j = (await saveAiLimitsToServer(next)) as { usage?: Usage } | null;
+    const j = (await saveAiLimitsToServer(next)) as { usage?: Usage; error?: string } | null;
+    // 清單外高 #12：伺服器沒存成功就明示，不先顯示已儲存
+    setMsg(!j ? "本機設定已儲存；無法連線，配額上限未同步到伺服器" : j.error ? `配額上限儲存失敗：${j.error}` : "設定已儲存");
     if (j && j.usage) setSrv((v) => ({ ...v, prov: next.activeProvider, usage: j.usage || null }));
     setSrvGen((g) => g + 1);
   }
