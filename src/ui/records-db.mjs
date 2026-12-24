@@ -3,11 +3,11 @@ import { DEFECTS, GERBER, LAYOUT_LAYER_NAME, S, buildLayoutInfo, classify, layou
 import { renderIssues } from "../render/issues.mjs";
 import { PICKER_TAB, RETURN_TAB_AFTER_UPLOAD, __set_RETURN_TAB_AFTER_UPLOAD, openLayoutUploadDialog, recToast, setRecProgress, switchPickerTab } from "../render/problem-map.mjs";
 import { T, build3D } from "../render/view3d.mjs";
-import { deepClean } from "./boot-share.mjs";
+import { deepClean } from "../next/boot-share.mjs";
 import { PLACE, closeConfirmModal, closeModal, curRun, esc, openConfirmModal, readBuf, toast } from "./data-import.mjs";
 import { $ } from "../next/dom.mjs";
 import { REC_SPECS, measurementLink, openRecDeleteModal, openRecPickerModal, refreshPartList, renderRecPicker } from "./place-proof.mjs";
-import { recompute } from "./shell.mjs";
+import { recompute } from "../next/shell.mjs";
 /* ---------- 量測紀錄與座標檔資料庫：網站版存在雲端（/api/records，登入者共用）；claude.ai 與本機檔案存在這台電腦的瀏覽器 ---------- */
 /* 原始檔只能新增或刪除，不能修改；每筆記錄上傳者、時間與檔案指紋（SHA-256），可隨時驗證檔案與上傳時相同 */
 async function sha256Hex(u8){try{if(window.crypto&&crypto.subtle){const h=await crypto.subtle.digest("SHA-256",u8);return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("")}}catch(e){}return sha256js(u8)}

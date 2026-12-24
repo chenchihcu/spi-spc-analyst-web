@@ -9,11 +9,11 @@ import { chartName, renderOverview } from "./overview.mjs";
 import { renderCross } from "./pareto-cross.mjs";
 import { pmapBoardWire, pmapLayout, renderReport, updateDuoThumbDock } from "./problem-map.mjs";
 import { focusPad3D, render3D } from "./view3d.mjs";
-import { enhancePanel, setSub } from "../ui/boot-share.mjs";
+import { enhancePanel, setSub } from "../next/boot-share.mjs";
 import { duoPanelId, setCompFromShortcut, setTab, syncScopeUI } from "../next/comp-scope.mjs";
 import { curRun, esc, renderRuns, renderSpecTbl, runPart } from "../ui/data-import.mjs";
 import { $, $$, css } from "../next/dom.mjs";
-import { RENDER_HOLD, baseOpts, charts, holdRender, mk, perfSpan, recompute, renderAperture, renderZones, syncControls } from "../ui/shell.mjs";
+import { RENDER_HOLD, baseOpts, charts, holdRender, mk, perfSpan, recompute, renderAperture, renderZones, syncControls } from "../next/shell.mjs";
 /* ---------- 問題偵測 ---------- */
 const LVL={ng:"嚴重",warn:"警示",info:"資訊"},GOLAB={sim3d:"看該板 3D",control:"看管制圖",capability:"看製程能力",cross:"看交叉驗證",adv:"看製程跡象",deep:"看製程跡象",stats:"看製程跡象",data:"看規格",improve:"看比較與行動",compare:"看回合比較",dfm:"看設計改善",lab:"看實驗驗證",multi:"看多變量管制圖"};
 /* 前往證據頁時記住來源問題，在目標頁顯示來源提示與返回鍵 */

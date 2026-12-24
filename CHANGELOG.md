@@ -2,6 +2,15 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.137.0 — 2026-12-24（健檢階段 3-2：舊模組分批搬遷，第二批）
+
+- `src/ui/boot-share.mjs`（18.7 KB）、`shell.mjs`（35.5 KB）搬到 `src/next/`，所有引用（新版 engine／comp-scope／report-export、render、其餘 ui、測試入口與 release-check）改指新路徑。純搬移，邏輯不變。
+- shell 內的舊 detWorker 盤點：仍在 `recompute` 呼叫鏈上（舊版路徑背景偵測與量測項目預算），與新版 `prepareIssues` Worker 並存、非死碼，本批整檔搬移不刪。
+- 僅修搬入新版 lint 範圍後的三類：移除 shell 未用 import（aperture、areaRatio、aspectRatio、maxThkForAR、minMax、safeId、addZone）、未用變數改 `_` 前綴、`new Chart` 改 `window.Chart`。
+- 本版取代 PR #331（原 v10.134.0）：main 已前進至 v10.136.0，同一搬遷內容套用到最新 main 重新開 PR，版號順延。
+- 搬遷順序（其餘 4 檔後續批次）：records-db（54.9 KB，3-3 與 HTTP 用戶端合併一併）→ ai（58.2 KB）→ data-import（67.2 KB）→ place-proof（108.7 KB）。app.mjs／boot.mjs 留 3-4 與離線版一併。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
+
 ## v10.136.0 — 2026-12-24（健檢：補完 AI、登入與問題偵測的空 catch）
 
 - AI 分析、登入與問題偵測剩下的 10 個空 catch 都改為留下原因；原本的流程不變（資料庫失敗不擋分析、設定壞掉仍拒絕登入）。

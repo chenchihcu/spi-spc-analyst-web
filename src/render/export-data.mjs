@@ -3,7 +3,7 @@
    每個函式回傳 { filename, data }；呼叫前由呼叫端設好共用狀態 S（回合、範圍、S.A、S.F）。 */
 import { DEFECTS, METRICS, S, calcPrinterCorrection, f, fmtNowUtc8, fmtPpm, issuesCsv, issuesMd, issuesXlsx, specSrcText, statsDataCsv, toCSV, withScopeCsv } from "../core/core.mjs";
 import { LVL, issueScope, scopedFindings } from "./issues.mjs";
-import { APP } from "../ui/shell.mjs";
+import { APP } from "../next/shell.mjs";
 
 /** 版本與建置時間由畫面層讀取後傳給 domain（健檢 M12） */
 const pageMeta = () => ({ ver: (document.querySelector("#appVer") || {}).textContent || "", built: (document.querySelector("#appBuilt") || {}).textContent || "" });
