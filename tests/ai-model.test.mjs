@@ -1,5 +1,5 @@
 // Cloudflare /api/analyze 的多平台 (OpenAI / Antigravity / NVIDIA) 站方金鑰、模型選單、推理強度選單、自訂 Endpoint 與各平台獨立雙維度使用量限額測試：攔截 fetch，不呼叫真模型。金鑰只用伺服器 env，標頭金鑰（舊 BYOK）一律忽略。
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   handleAnalyze,
@@ -31,6 +31,7 @@ function createD1Stub() {
     stats,
     _stats: stats,
     _admins: admins,
+    _settings: settings,
     prepare(sql) {
       let bound = [];
       const stmt = {
@@ -48,7 +49,13 @@ function createD1Stub() {
             return val !== undefined ? { value: val } : null;
           }
           if (sql.includes('INTO stats') && sql.includes('RETURNING value')) {
-            // 預留請求：未達上限才 +1（WHERE stats.value < ?），與 SQLite 單一 UPSERT 相同為不可分割
+            // 條件預留 UPSERT，與 SQLite 單一語句相同為不可分割：
+            // 每日次數 bound=[key, now, limit]（+1 且未達上限）；月配額 bound=[key, amount, now, amount, limit, limit]（總額不超上限）
+            if (sql.includes('SELECT ?, ?, ?')) {
+              const [k, amount, , , limit] = bound, cur = stats.get(k) || 0;
+              if (amount > limit || cur + amount > limit) return null;
+              stats.set(k, cur + amount); return { value: cur + amount };
+            }
             const [k, , limit] = bound, cur = stats.get(k);
             if (cur === undefined) { stats.set(k, 1); return { value: 1 }; }
             if (cur < limit) { stats.set(k, cur + 1); return { value: cur + 1 }; }
@@ -85,7 +92,8 @@ function createD1Stub() {
   };
 }
 
-const ENV = { OPENAI_API_KEY: 'key', ANTIGRAVITY_API_KEY: 'agy', NVIDIA_API_KEY: 'nv-srv' };
+const ENV = { OPENAI_API_KEY: 'key', ANTIGRAVITY_API_KEY: 'agy', NVIDIA_API_KEY: 'nv-srv' , DB: createD1Stub() };
+beforeEach(() => { ENV.DB.stats.clear(); ENV.DB._settings.clear(); ENV.DB._admins.clear(); });
 const USER = { id: 'u1', email: 'test@example.com' };
 const BODY = JSON.stringify({ payload: { 系統偵測問題清單: [{ 問題: '體積偏低', 事實: ['平均 82%'] }] } });
 
@@ -181,11 +189,11 @@ test('Antigravity 平台切換：正確轉發對應端點、預設模型與站�
 test('模型與推理強度選單覆寫驗證，以及自訂 HTTPS Endpoint 與 SSRF 防護', async () => {
   // 模型／推理強度覆寫（站方金鑰、官方端點）
   const rCustom = await postWithCapture(ENV, {
-    headers: { 'X-AI-Model': 'o4-mini', 'X-AI-Reasoning-Effort': 'low' },
+    headers: { 'X-AI-Model': 'gpt-5.4', 'X-AI-Reasoning-Effort': 'low' },
   });
   assert.equal(rCustom.res.status, 200);
   assert.equal(rCustom.calls[0].url, OPENAI_CHAT_URL);
-  assert.equal(rCustom.calls[0].body.model, 'o4-mini');
+  assert.equal(rCustom.calls[0].body.model, 'gpt-5.4');
   assert.equal(rCustom.calls[0].body.reasoning_effort, 'low');
   assert.equal(rCustom.calls[0].headers.Authorization, 'Bearer key');
 
@@ -243,13 +251,13 @@ test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿�
   // 1. 透過 PUT /api/analyze 設定 OpenAI 限額：每日上限 2 次、每月 Token 上限 5000、每月 USD 上限 $1.00
   const putReq = new Request('https://spi.example/api/analyze', {
     method: 'PUT',
-    body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 2, monthlyTokenLimit: 5000, monthlyUsdLimit: 1.0 } }),
+    body: JSON.stringify({ provider: 'openai', limits: { dailyReqLimit: 2, monthlyTokenLimit: 50000, monthlyUsdLimit: 1.0 } }),
   });
   const putRes = await handleAnalyze(putReq, envWithDb, USER);
   assert.equal(putRes.status, 200);
   const putData = await putRes.json();
   assert.equal(putData.limits.dailyReqLimit, 2);
-  assert.equal(putData.limits.monthlyTokenLimit, 5000);
+  assert.equal(putData.limits.monthlyTokenLimit, 50000);
 
   // 2. OpenAI 第 1、2 次呼叫（各消耗 2000 tokens）：成功
   const r1 = await postWithCapture(envWithDb, { usage: { prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000 } });
@@ -755,9 +763,9 @@ test('模型只輸出推理、沒有正文：顯示失敗原因而不是空白',
   ].join('\n');
   await withFetch(async () => new Response(reasoningOnly, { status: 200, headers: { 'content-type': 'text/event-stream' } }), async () => {
     // 非即時清單服務商：串流結束時才判定
-    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-AI-Model': 'o-thinker' }, body: BODY });
+    const req = new Request('https://spi.example/api/analyze', { method: 'POST', headers: { 'X-AI-Model': 'gpt-5.4' }, body: BODY });
     const text = await (await handleAnalyze(req, ENV, USER)).text();
-    assert.equal(text, '\n\n［AI 分析失敗：OpenAI o-thinker 只輸出推理、沒有正文（結束原因 length，推理約 7 字）；請把推理強度調低或改選其他模型］');
+    assert.equal(text, '\n\n［AI 分析失敗：OpenAI gpt-5.4 只輸出推理、沒有正文（結束原因 length，推理約 7 字）；請把推理強度調低或改選其他模型］');
     // NVIDIA：只有推理的模型不算勝出，列在候選結果中
     const nvText = await (await handleAnalyze(nvReq({ 'X-AI-Model': 'nvidia/thinker' }), ENV, USER)).text();
     assert.match(nvText, /［AI 分析失敗：NVIDIA 候選模型都沒有產出分析內容：nvidia\/thinker（只有推理、沒有正文）；/);
@@ -815,7 +823,7 @@ test('NVIDIA：站方金鑰轉發到 NVIDIA 端點，用 max_tokens；所有模�
 });
 
 test('NVIDIA：站方 NVIDIA_API_KEY；伺服器無金鑰回 400；OpenAI 與 Antigravity 的請求欄位不變', async () => {
-  const rSrv = await postWithCapture({ NVIDIA_API_KEY: 'nv-srv' }, { headers: { 'X-AI-Provider': 'nvidia' } });
+  const rSrv = await postWithCapture({ DB: createD1Stub(), NVIDIA_API_KEY: 'nv-srv' }, { headers: { 'X-AI-Provider': 'nvidia' } });
   assert.equal(rSrv.calls[0].headers.Authorization, 'Bearer nv-srv');
 
   const rNone = await postWithCapture({}, { headers: { 'X-AI-Provider': 'nvidia' } });
@@ -846,7 +854,7 @@ test('NVIDIA：免費帳號費用累計為 0，用量與配額鍵和其他服務
   assert.deepEqual(data.providers.nvidia.pricing, { inputPerM: 0, outputPerM: 0 });
   assert.equal(data.providers.openai.usage.dailyRequests, 0);
   assert.equal(data.providers.antigravity.usage.dailyRequests, 0);
-  assert.deepEqual(lookupModelPricing('nvidia', 'meta/llama-next-70b'), { inputPricePerM: 0, outputPricePerM: 0, pricingSource: 'provider_default', modelId: 'openai/gpt-oss-20b' });
+  assert.deepEqual(lookupModelPricing('nvidia', 'meta/llama-next-70b'), { inputPricePerM: 0, outputPricePerM: 0, pricingSource: 'provider_max', modelId: 'meta/llama-next-70b' });
 });
 
 test('NVIDIA：GET ?models=1 查帳號當下的模型清單；429 訊息說明免費帳號上限', async () => {

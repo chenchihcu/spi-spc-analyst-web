@@ -43,11 +43,11 @@ const dbFailing = (failSql) => ({
   async batch(stmts) { for (const s of stmts) await s.run(); return []; },
 });
 
-test("AI 分析：預留次數寫入失敗時照常分析，並記錄原因", async () => {
+test("AI 分析：預留寫入失敗時 fail-closed 暫停分析，並記錄原因", async () => {
   const env = { OPENAI_API_KEY: "key", DB: dbFailing(/RETURNING value/) };
   const { value, logs } = await capture(async () => (await handleAnalyze(analyzeReq(), env, USER)).text(), async () => sseResponse());
-  assert.match(value, /分析結果/, "資料庫失敗不擋分析");
-  assert.ok(logs.some((l) => /AI 預留分析次數失敗：D1_ERROR/.test(l)), `要記錄原因：${logs.join(" | ")}`);
+  assert.match(value, /暫停分析/, "資料庫失敗 fail-closed，不放行");
+  assert.ok(logs.some((l) => /AI 預留(月配額|分析次數)失敗：D1_ERROR/.test(l)), `要記錄原因：${logs.join(" | ")}`);
 });
 
 test("AI 分析：退回預留次數失敗時記錄原因", async () => {
@@ -82,7 +82,7 @@ async function withBrokenStream(methods, fn) {
 
 test("AI 分析：失敗原因送不到畫面時，原因與收尾錯誤都留在紀錄", async () => {
   const { logs } = await capture(() => withBrokenStream(["enqueue", "close"], async () => {
-    await handleAnalyze(analyzeReq(), { OPENAI_API_KEY: "key" }, USER);
+    await handleAnalyze(analyzeReq(), { OPENAI_API_KEY: "key" , DB: dbFailing(/$^/) }, USER);
     await settle();
   }), async () => new Response(JSON.stringify({ error: { message: "model overloaded" } }), { status: 400 }));
   assert.ok(logs.some((l) => /AI 分析失敗且無法回傳畫面：.*model overloaded/.test(l)), `要記錄上游的原因，不是只有串流錯誤：${logs.join(" | ")}`);
@@ -93,7 +93,7 @@ test("AI 分析：使用者自己取消不算錯誤，不留錯誤紀錄", async
   let push;
   const upstream = new ReadableStream({ start(c) { push = c; c.enqueue(new TextEncoder().encode(SSE.split("data: [DONE]")[0])); } });
   const { logs } = await capture(async () => {
-    const res = await handleAnalyze(analyzeReq(), { OPENAI_API_KEY: "key" }, USER);
+    const res = await handleAnalyze(analyzeReq(), { OPENAI_API_KEY: "key" , DB: dbFailing(/$^/) }, USER);
     const reader = res.body.getReader();
     await reader.read();
     await reader.cancel();
