@@ -1,0 +1,14 @@
+{
+  "schema": "spi-golden-lock/1",
+  "repo": "chenchihcu/spi-spc-golden-data",
+  "files": {
+    "manifest": {
+      "name": "manifest.json",
+      "sha256": "575074ab0286d678f880e85aff9547d4c87b7992fad8dfda3976f855461e1544"
+    },
+    "baseline": {
+      "name": "baseline.json",
+      "sha256": "1b27d3db15051aaa0507c3b40331b1f938ad3cc560c8b3472abac2d50f415e2f"
+    }
+  }
+}

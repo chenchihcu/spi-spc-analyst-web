@@ -8,6 +8,8 @@ dist-offline/
 .wrangler-dry-run/
 spi-spc-analyst-spec-*.md
 .build/
+# 固定驗證資料（公司量測與座標，私人 repo）：CI 取出到這裡，不得提交到本 repo
+.golden-data/
 tools/.ai-catalog-evidence/
 tools/_*
 tools/_snippet*.js
