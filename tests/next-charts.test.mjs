@@ -476,33 +476,74 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和共用匯出函式相
   }
 });
 
-test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本板 vs 全體與同一板的參考值相同；沒有 WebGL 時照實說明", async () => {
-  const ref = refPage({ body: '<div id="hud"></div><table id="boardDefTbl"></table><span id="boardDefSub"></span><div id="leg3d"></div><span id="csPadTitle"></span><canvas id="cProfile" width="460" height="190"></canvas>' });
+test("第 5c 批 3D 錫膏模擬：先看全部板的地形，單片時預設最差板；不良清單、讀值與本板 vs 全體和參考值相同；沒有 WebGL 時照實說明", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const q = (id) => d.querySelector(`[data-testid=${id}]`);
+  const seg = (g, t) => [...d.querySelectorAll(`[data-testid=sim3d] [role=group][aria-label="${g}"] button`)].find((b) => b.textContent.startsWith(t));
+  const num = (s) => Number(s.replace("+", ""));
   try {
     const hook = ref.window.SPI_MODULES;
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     btn(d, "3 板與焊墊細節").click();
     (await until(() => q("sim3d-open"), "3D 卡")).click();
-    // jsdom 沒有 WebGL：載不到 3D 元件時要說明原因，側欄仍照常顯示
+    // jsdom 沒有 WebGL：要說明原因，讀值與清單照常顯示
     await until(() => d.querySelector("#view3d") && /無法啟用 WebGL/.test(d.querySelector("#view3d").textContent), "沒有 WebGL 的說明", 15000).catch((e) => { throw new Error(e.message + "：" + d.body.textContent.slice(0, 300)); });
+    const rows = hook.S.rows, boards = [...new Set(rows.map((r) => r.board))], mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+    // 預設：全部板的平均，和同封裝比
+    assert.equal(seg("檢視", "全板地形").getAttribute("aria-pressed"), "true");
+    assert.ok(seg("資料", `全部 ${boards.length} 片平均`).getAttribute("aria-pressed") === "true");
+    assert.match(d.querySelector("#view3d").textContent, /依量測值模擬，非掃描影像/);
+    const compMean = (c, k, f = () => true) => mean(rows.filter((r) => (r.comp || r.pad) === c && f(r) && r[k] != null).map((r) => r[k]));
+    const top = [...q("sim3d-top").querySelectorAll("tbody tr")];
+    assert.ok(top.length > 3);
+    let prev = Infinity;
+    for (const tr of top) {
+      const c = tr.children[0].textContent, g = tr.children[4].textContent, peers = [...new Set(rows.filter((r) => r.group === g).map((r) => r.comp || r.pad))];
+      const v = compMean(c, "volume"), p = mean(peers.map((x) => compMean(x, "volume")));
+      assert.ok(peers.length >= 5, "同封裝不到 5 顆不比較");
+      assert.equal(tr.children[2].textContent, fmt(v, 1), c + " 平均"); assert.equal(tr.children[3].textContent, fmt(p, 1), c + " 同封裝平均");
+      assert.ok(Math.abs(num(tr.children[1].textContent) - (v - p)) < 0.051, c + " 差");
+      assert.ok(Math.abs(v - p) <= prev + 1e-9, "差最多的排前面"); prev = Math.abs(v - p);
+    }
+    // 零件特寫：三個項目、各焊墊最低到最高、逐板走勢；位置圖選到同一個
+    const c0 = top[0].children[0].textContent;
+    top[0].querySelector("button").click();
+    const st = await until(() => q("sim3d-stats"), "零件特寫");
+    [["volume", 0], ["height", 1], ["area", 2]].forEach(([k, i]) => assert.equal(st.querySelectorAll("tbody tr")[i].children[1].textContent, fmt(compMean(c0, k), 1), c0 + " " + k));
+    const lines = [...q("sim3d-ranges").querySelectorAll("[data-pad]")], pads = [...new Set(rows.filter((r) => (r.comp || r.pad) === c0).map((r) => r.pad))];
+    assert.deepEqual(lines.map((g) => g.dataset.pad).sort(), pads.sort());
+    for (const g of lines) { const v = rows.filter((r) => r.pad === g.dataset.pad).map((r) => r.volume); assert.equal(g.getAttribute("aria-label"), `${g.dataset.pad} 平均 ${fmt(mean(v), 1)}，最低 ${fmt(Math.min(...v), 1)}，最高 ${fmt(Math.max(...v), 1)}`); }
+    assert.equal(Number(q("sim3d-trend").dataset.points), boards.length);
+    lines[0].dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const same = await until(() => q("pad") && q("pad").textContent.includes(lines[0].dataset.pad) && q("pad"), "位置圖選到同一個焊墊");
+    assert.ok(same.querySelector("[data-metric=volume]").textContent.includes(fmt(mean(rows.filter((r) => r.pad === lines[0].dataset.pad).map((r) => r.volume)), 1)), "2D 與 3D 的數值相同");
+    // 反過來：點位置圖的焊墊，3D 換成那顆零件
+    const other = [...d.querySelectorAll("[data-testid=bmap] .spot")].find((e) => { const k = e.getAttribute("data-key"); return k && !pads.includes(k); });
+    if (other) { other.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); const k = other.getAttribute("data-key"); await until(() => [...d.querySelectorAll("[data-testid=sim3d-ranges] [data-pad][aria-pressed=true]")].some((g) => g.dataset.pad === k), "3D 選到位置圖的焊墊"); }
+
+    // 焊墊錫膏＋單片：預設最差板
+    seg("檢視", "焊墊錫膏").click();
+    (await until(() => seg("資料", "單片"), "單片")).click();
     const sel = await until(() => { const s = d.querySelector("select[aria-label='3D 模擬的板']"); return s && s.options.length && s.value && s; }, "板選單");
     const board = sel.value;
     assert.equal(board, hook.S.A.worst.board, "預設最差板（與參考值相同）");
-    hook.S.board = board; hook.S.selectedPad = null; hook.renderBoard2D();
-    const norm = (s) => s.replace(/\s+/g, " ").trim();
-    const cd = ref.window.document;
-    assert.equal(norm(d.querySelector("#hud").textContent.replace(/此裝置.*$/, "")), norm(cd.querySelector("#hud").textContent));
-    // 新版面的一覽表都可點欄名排序，表頭多了 sortable 標記與 tabindex；比對時去掉這兩個屬性，內容與參考值逐字相同
-    const unSort = (h) => h.replace(/ tabindex="0"/g, "").replace(/ class="sortable"/g, "").replace(/ sortable"/g, '"');
-    assert.equal(unSort(d.querySelector("#boardDefTbl").innerHTML), cd.querySelector("#boardDefTbl").innerHTML, "本板不良表");
-    assert.ok(d.querySelector("#boardDefTbl th.sortable"), "本板不良表可排序");
-    assert.equal(d.querySelector("#boardDefSub").textContent, cd.querySelector("#boardDefSub").textContent);
-    const noHex = (h) => h.replace(/#[0-9a-fA-F]{6}\b/g, "#色"); // 主題色值兩版不同，只比項目與文字
-    assert.equal(noHex(d.querySelector("#leg3d").innerHTML), noHex(cd.querySelector("#leg3d").innerHTML), "圖例");
-    assert.equal(d.querySelector("#csPadTitle").textContent, cd.querySelector("#csPadTitle").textContent, "預設剖面焊墊");
+    await until(() => q("sim3d-def-n") && q("sim3d-def-n").textContent.startsWith(board), "單片不良清單");
+    const list = [...q("sim3d-def").querySelectorAll("tbody tr")].map((tr) => tr.children[0].textContent.trim());
+    const codes = hook.clsOf(hook.S), bad = [...rows].filter((r) => r.board === board && codes(r).length);
+    assert.ok(bad.length > 0, "最差板要有不良");
+    assert.deepEqual([...list].sort(), [...bad].map((r) => r.pad).sort(), "本板不良焊墊與參考值相同");
+    assert.equal(q("sim3d-def-n").textContent, `${board} · ${bad.length} 處`);
+    assert.match(d.querySelector("#view3d").textContent, /高度放大 20 倍/);
+    for (const t of ["規格內", "高度或偏移超出規格", "少錫、多錫或連錫風險"]) assert.ok(q("sim3d-legend").textContent.includes(t), "圖例：" + t);
+    // 點清單第一個（最嚴重）的焊墊：讀值與量測列相同；頂面形狀沒有資料要寫明
+    const first = bad.find((r) => r.pad === list[0]), hard = (r) => codes(r).some((c) => ["INS", "EXC", "BRG"].includes(c)), off = (r) => Math.abs(r.volume - 100);
+    for (const r of bad) assert.ok(hard(first) > hard(r) || (hard(first) === hard(r) && off(first) >= off(r)), "嚴重的排前面");
+    q("sim3d-def").querySelector("tbody button").click();
+    const read = await until(() => q("sim3d-read") && q("sim3d-read").textContent.includes(first.pad) && q("sim3d-read"), "量測值");
+    assert.ok(read.textContent.includes(fmt(first.volume, 1) + "%") && read.textContent.includes(fmt(first.height, 1) + " µm"), "讀值等於量測值：" + read.textContent);
+    assert.match(q("sim3d-profile").textContent, /頂面形狀沒有資料，畫成平頂/);
     // 本板 vs 全體：各群組全體與本板平均
     const m = hook.S.A.m, G = [...new Set(hook.S.rows.map((r) => r.group))];
     const avg = (f) => { const v = hook.S.rows.filter((r) => f(r) && r[m] != null).map((r) => r[m]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };

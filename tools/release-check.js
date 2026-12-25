@@ -110,7 +110,6 @@ try {
   const pkg = read("package.json");
   if (pkg) { const d = { ...(JSON.parse(pkg).devDependencies || {}), ...(JSON.parse(pkg).dependencies || {}) };
     const loose = Object.entries(d).filter(([, v]) => /[\^~*]|latest/.test(v)); if (loose.length) { st = "warn"; m.push(`FACT: package.json 未鎖版：${loose.map((x) => x.join("@")).join("、")}`); } else m.push("FACT: package.json 相依皆鎖定版本"); }
-  if (/three\.js\/r128/.test(html)) m.push("INFERENCE: three.js r128 為較舊版本（2021），功能足夠且穩定；升級需重新驗證 3D 頁");
 
   // 檢查 wrangler.jsonc 的 ratelimits 是否符合 9.5 / L-14 規範 (C-2)
   const w = read("wrangler.jsonc");

@@ -11,8 +11,8 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withPreservedCfg, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
-import type { LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, layoutShapes, layoutSummary, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withPreservedCfg, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
+import type { LayoutInfo, LayoutShape, LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -203,6 +203,15 @@ export function App() {
   /** 從「鋼板設定」改厚度：製程資料跟著改；雲端帶入的厚度改過後就不再是紀錄的值，解除鎖定 */
   function onStencilRun(next: Run) {
     setRuns((old) => old.map((r) => (r.id === next.id ? next : r)));
+    if (run && next.layout !== run.layout) {
+      // 面積比換了來源：舊開孔算出的 AI 結論不留，資料說明寫明目前用的圖檔
+      setAiMap(({ [next.id]: _old, ...rest }) => rest);
+      const L = next.layout ? layoutSummary(next.layout) : null;
+      setMeta((m) => {
+        const c = m[next.id] || NO_META;
+        return { ...m, [next.id]: { ...c, notes: [...c.notes.filter((n) => !n.startsWith("板面圖檔：")), ...(L ? [`板面圖檔：${L.text}`] : [])] } };
+      });
+    }
     if (run && next.cfg.stencil === run.cfg.stencil) return;
     setAiMap(({ [next.id]: _old, ...rest }) => rest);
     setMeta((m) => {
@@ -618,7 +627,7 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
+                <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
               {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
@@ -659,6 +668,7 @@ export function App() {
         <ErrorBoundary what="鋼板設定" onClose={() => setShowStencil(false)}>
           <StencilModal
             run={run}
+            board={{ part: trace.part, rev: trace.rev, side: trace.side }}
             onChange={onStencilRun}
             onClose={() => setShowStencil(false)}
           />
@@ -3236,6 +3246,7 @@ function GroupPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
 /* ── 第 3 層「細節」 ─────────────────────────────────────────── */
 
 function DetailPage(props: {
+  layout?: LayoutInfo;
   detail: DetailView;
   metrics: MetricSummary[];
   setMetric: (m: string) => void;
@@ -3283,11 +3294,11 @@ function DetailPage(props: {
       </div>
 
       <div className="two wide-first">
-        <BoardMap detail={d} onSpot={props.setSpot} mode={props.mode} setMode={props.setMode} />
+        <BoardMap detail={d} layout={props.layout} onSpot={props.setSpot} mode={props.mode} setMode={props.setMode} />
         <PadCard detail={d} />
       </div>
 
-      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} />
+      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} link={{ level: d.map.level, key: d.pad ? d.pad.key : null, onPick: props.setSpot }} />
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} spec={(props.metrics.find((m) => m.key === d.metric) || { spec: null }).spec} unit={d.unit} pfm={props.stats?.pfm ?? null} />}
       {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
 
@@ -3430,14 +3441,42 @@ function useMapView(W: number, H: number, key: string) {
   };
 }
 
-function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
+/** 實際焊墊的外形（SVG path）；座標換算由呼叫端提供 */
+function padPath(list: LayoutShape[], X: (x: number) => number, Y: (y: number) => number, k: number) {
+  const n = (v: number) => v.toFixed(2);
+  return list
+    .map((p) => {
+      if (p.c) { const r = n(p.c[2] * k), d = n(p.c[2] * 2 * k); return `M${n(X(p.c[0]) - p.c[2] * k)} ${n(Y(p.c[1]))}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 -${d} 0z`; }
+      return "M" + (p.q || []).map(([x, y]) => `${n(X(x))} ${n(Y(y))}`).join("L") + "z";
+    })
+    .join("");
+}
+/** 放大到這個倍率以上，元件改用實際焊墊外形上色；全板時焊墊太小，維持方塊才看得到、點得到 */
+const REAL_PAD_ZOOM = 2.5;
+
+function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
   const { detail: d } = props;
-  const { points, box, level } = d.map;
+  const { points, level } = d.map;
+  const [showPads, setShowPads] = useState(true);
+  const geo = useMemo(() => layoutShapes(props.layout), [props.layout]);
+  const shapes = showPads && level !== "none" ? geo : null;
+  const box = shapes ? [Math.min(d.map.box[0], shapes.box[0]), Math.min(d.map.box[1], shapes.box[1]), Math.max(d.map.box[2], shapes.box[2]), Math.max(d.map.box[3], shapes.box[3])] : d.map.box;
   const title = d.board ? `板面位置圖：${d.label}（${d.board}）` : `板面位置圖：${d.label}（各板平均）`;
   const W = 680, P = 14;
   const bw = Math.max(box[2] - box[0], 1), bh = Math.max(box[3] - box[1], 1);
   const H = Math.round(Math.min(460, Math.max(220, (W * bh) / bw)));
   const mv = useMapView(W, H, box.join(","));
+  const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
+  const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
+  const X = (x: number) => ox + (x - box[0]) * k;
+  const Y = (y: number) => oy + (box[3] - y) * k;
+  // 整塊板的焊墊只在圖檔或板面範圍改變時重畫
+  const bg = useMemo(
+    () => (shapes ? { pads: padPath(shapes.pads, X, Y, k), outline: shapes.outline.map((q) => `M${X(q[0]).toFixed(2)} ${Y(q[1]).toFixed(2)}L${X(q[2]).toFixed(2)} ${Y(q[3]).toFixed(2)}`).join("") } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shapes, box.join(","), k],
+  );
+  const real = shapes && level === "comp" && mv.view.s >= REAL_PAD_ZOOM ? shapes : null;
   if (level === "none" || !points.length) {
     return (
       <div className="card">
@@ -3450,10 +3489,6 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
       </div>
     );
   }
-  const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
-  const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
-  const X = (x: number) => ox + (x - box[0]) * k;
-  const Y = (y: number) => oy + (box[3] - y) * k;
   const fill = (p: MapPoint) => (p.t < 0 ? `color-mix(in srgb, var(--lo) ${Math.round(-p.t * 100)}%, var(--panel))` : `color-mix(in srgb, var(--hi) ${Math.round(p.t * 100)}%, var(--panel))`);
   const sel = d.pad ? d.pad.key : null;
   const nBad = points.filter((p) => p.bad).length;
@@ -3496,13 +3531,24 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
         <button type="button" className="btn sm" onClick={mv.zoomIn} disabled={mv.view.s >= 12} aria-label="放大">＋</button>
         <button type="button" className="btn sm" onClick={mv.zoomOut} disabled={mv.view.s <= 1} aria-label="縮小">－</button>
         <button type="button" className="btn sm" onClick={mv.reset} disabled={mv.view.s <= 1}>全板</button>
+        {geo && (
+          <label>
+            <input type="checkbox" checked={showPads} onChange={(e) => setShowPads(e.target.checked)} data-testid="bmap-pads" /> 顯示實際焊墊
+          </label>
+        )}
         <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
       </div>
       <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
+        {bg && shapes && (
+          <g className="gerber" data-testid="bmap-gerber" data-pads={shapes.pads.length} aria-hidden="true">
+            {bg.outline && <path className="edge" d={bg.outline} />}
+            <path className="pads" d={bg.pads} />
+          </g>
+        )}
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
-          const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
+          const cls = "spot" + (shapes ? " geo" : "") + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
           // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）
           const a11y = {
@@ -3517,6 +3563,19 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
               }
             },
           } as const;
+          const own = real ? real.refs[p.key] : undefined;
+          if (real && own) {
+            // 點選範圍仍是整顆元件的方塊，焊墊之間的空隙也點得到
+            const xs = own.flatMap((i) => { const s = real.pads[i]; return s.c ? [s.c[0] - s.c[2], s.c[0] + s.c[2]] : (s.q || []).map((q) => q[0]); });
+            const ys = own.flatMap((i) => { const s = real.pads[i]; return s.c ? [s.c[1] - s.c[2], s.c[1] + s.c[2]] : (s.q || []).map((q) => q[1]); });
+            const x0 = X(Math.min(...xs)), x1 = X(Math.max(...xs)), y0 = Y(Math.max(...ys)), y1 = Y(Math.min(...ys));
+            return (
+              <g key={p.key} className={cls} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y}>
+                <rect className="grab" x={x0 - 2} y={y0 - 2} width={x1 - x0 + 4} height={y1 - y0 + 4} />
+                <path d={padPath(own.map((i) => real.pads[i]), X, Y, k)} />
+              </g>
+            );
+          }
           return p.round ? (
             <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           ) : (
@@ -3527,6 +3586,7 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
       <p className="small" data-testid="bmap-how">
         每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
         紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
+        {shapes && `底圖是板面圖檔的 ${shapes.pads.length.toLocaleString("zh-Hant")} 個焊墊${level === "comp" ? `；放大到 ${REAL_PAD_ZOOM} 倍以上，元件改以自己的實際焊墊上色，同一顆元件的焊墊同色（座標檔只有元件位置，分不出是哪一腳）` : ""}。`}
       </p>
       <p className="legend">
         <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}

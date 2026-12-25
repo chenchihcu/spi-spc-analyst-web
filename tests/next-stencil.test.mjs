@@ -91,7 +91,7 @@ test("鋼板設定：開孔表、改厚度、改群組開孔、階梯鋼板、�
     const p = core.parseGeometryPadListCsv(csv);
     assert.ok(p.ok, p.error);
     const want = core.computePadCoverage(p.pads, pads);
-    const inp = modal.querySelector("input[type=file]");
+    const inp = modal.querySelector('input[aria-label="匯入幾何焊墊清單 CSV"]');
     const buf = new TextEncoder().encode(csv);
     Object.defineProperty(inp, "files", { configurable: true, value: [{ name: "geo.csv", arrayBuffer: async () => buf.buffer }] });
     inp.dispatchEvent(new w.Event("change", { bubbles: true }));

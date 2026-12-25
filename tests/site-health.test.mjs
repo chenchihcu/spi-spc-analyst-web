@@ -107,10 +107,22 @@ test("排程檢查：正常、瞬斷後恢復算正常；連不上、非預期�
   assert.match((await checkSite("not a url")).message, /不是有效的網址/);
 });
 
-test("沒設定 SITE_URL 時只警告、不失敗（不會一直寄信）；排程檔不含網址", () => {
-  const r = spawnSync(process.execPath, ["tools/site-health.mjs"], { encoding: "utf8", env: { ...process.env, SITE_URL: "" } });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /::warning::尚未設定 SITE_URL/);
+test("命令列：沒有金鑰（fork 的 PR）只警告；有金鑰卻讀不到網址要失敗；排程只有讀取權限", () => {
+  const cli = (HAS_KEY, GITHUB_EVENT_NAME) => spawnSync(process.execPath, ["tools/site-health.mjs", "no-such-file"], { encoding: "utf8", env: { ...process.env, HAS_KEY, GITHUB_EVENT_NAME } });
+  const fork = cli("false", "pull_request");
+  assert.equal(fork.status, 0, fork.stderr);
+  assert.match(fork.stdout, /::warning::/);
+  const noKey = cli("false", "schedule");
+  assert.equal(noKey.status, 1, noKey.stderr);
+  assert.match(noKey.stdout, /::error::沒有讀取網址的金鑰/);
+  const lost = cli("true");
+  assert.equal(lost.status, 1);
+  assert.match(lost.stdout, /::error::site-url\.txt 不是有效的網址/);
   const yml = fs.readFileSync(".github/workflows/site-health.yml", "utf8");
-  assert.ok(!/workers\.dev/.test(yml) && /secrets\.SITE_URL/.test(yml) && /contents: read/.test(yml));
+  assert.ok(/secrets\.GOLDEN_DATA_TOKEN/.test(yml) && /contents: read/.test(yml) && !/: write/.test(yml));
+});
+
+test("公開文件與排程檔不寫出網站網址（網址含個人名稱）", () => {
+  const files = [".github/workflows/site-health.yml", "README.md", "CHANGELOG.md", ...fs.readdirSync("docs").filter((x) => x.endsWith(".md")).map((x) => `docs/${x}`)];
+  for (const f of files) assert.ok(!/https?:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/i.test(fs.readFileSync(f, "utf8")), `${f} 不可寫出網站網址`);
 });

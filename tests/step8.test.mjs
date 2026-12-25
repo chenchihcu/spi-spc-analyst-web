@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { wrapText } from "../src/render/sim3d-text.mjs";
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
@@ -26,7 +27,7 @@ function createPage(url = "https://spi.example/", extra = {}) {
     beforeParse(w) {
       // Mock Canvas 2D
       w.HTMLCanvasElement.prototype.getContext = (type) => {
-        if (type === "webgl" || type === "experimental-webgl") return null;
+        if (/webgl/.test(type)) return null;
         return new Proxy({
           measureText: () => ({ width: 8 }),
           fillText: () => {},
@@ -53,7 +54,8 @@ function createPage(url = "https://spi.example/", extra = {}) {
       w.fetch = async (reqUrl) => {
         const u = String(reqUrl);
         if (u.includes("NotoSansTC-400") || u.includes("NotoSansTC-700")) {
-          const fn = u.includes("400") ? "NotoSansTC-400.05938ae2.ttf" : "NotoSansTC-700.a3c0c50b.ttf";
+          const fn = path.basename(u);
+          (w.pdfFontReqs ||= []).push(fn);
           const buf = fs.readFileSync(path.join(ROOT, "vendor", fn));
           return {
             ok: true,
@@ -140,6 +142,39 @@ test("R-PDF 與 M-01：多頁 PDF、圖表資料正確、離線圖表用完即�
   assert.ok((await H.generateReportPdfBlob()).missingGlyphs.includes("𪚥"), "缺字清單應捕捉到 𪚥");
 });
 
+test("PDF 字型：一般內容只載精簡字型；其他常用字改載完整字型且不缺字；罕用字逐字補圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+  const dom = createPage();
+  await tick(80);
+  const w = dom.window, H = w.SPI_MODULES;
+  const kinds = () => (w.pdfFontReqs || []).map((f) => (/-core\./.test(f) ? "core" : "full"));
+
+  const base = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core"], "範例資料只載精簡字型");
+  // 組合符號與下標（如 ̂ ₁ ₂）兩套字型的來源都沒有，一向逐字補圖；這裡看文字
+  const words = (r) => Array.from(r.missingGlyphs).filter((c) => /\p{L}/u.test(c));
+  assert.deepEqual(words(base), [], "精簡字型缺字");
+
+  // 常見姓氏與廠商名稱在精簡字型內
+  H.S.source = "黃馬羅李王科技股份有限公司－東莞廠";
+  const names = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core"], "常見名稱不必載完整字型");
+  assert.deepEqual(words(names), []);
+
+  // 精簡字型以外的常用字：自動改用完整字型，版面與字都完整
+  H.S.source = "鸚鵡螺旋槳翡翠";
+  const more = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core", "full", "full"], "需要時才載完整字型");
+  assert.deepEqual(words(more), []);
+  assert.equal(more.doc.getNumberOfPages(), base.doc.getNumberOfPages(), "換字型不改變頁數");
+
+  // 兩套都沒有的字：保留文字、以圖補上並列入缺字紀錄（頁首的回合名稱也一樣）
+  H.S.source = "測試𪚥";
+  const rare = await H.generateReportPdfBlob();
+  assert.deepEqual(words(rare), ["𪚥"]);
+  assert.equal(kinds().length, 4, "字型不重複下載");
+  dom.window.close();
+});
+
 test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   await settled(dom.window);
@@ -179,7 +214,7 @@ test("3D 示意位置：受控座標只有元件中心時展開焊墊，不寫�
   assert.ok(rows.every(r => !("x" in r) || r.pad === "G1"), "不可把元件中心寫回 r.x/r.y（統計不使用）");
 });
 
-test("3D 座標優先順序與虛擬格狀警示：componentX/Y 優先於 gridPos，全板 gridPos 時 pos3DNote 明確提示", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+test("3D 座標優先順序與虛擬格狀警示：componentX/Y 優先於 gridPos", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.pos3D && w.SPI_MODULES);
   // 1. 同時具有 componentX/Y 與 gridPos 時，優先使用元件中心，不可被 gridPos 覆蓋
@@ -189,20 +224,6 @@ test("3D 座標優先順序與虛擬格狀警示：componentX/Y 優先於 gridPo
   assert.equal(P1.get(mixedRow).grid, false, "有 componentX/Y 時不可判定為網格");
   assert.equal(P1.get(mixedRow).x, 50, "有 componentX/Y 時優先使用元件中心 X");
   assert.equal(P1.get(mixedRow).y, 60, "有 componentX/Y 時優先使用元件中心 Y");
-
-  // 2. 全板僅有 gridPos 時，pos3DNote 明確提示無實際座標
-  const gridRows = [
-    { board: "B01", pad: "P1", x: 4, y: 4, gridPos: true, w: 0.7, d: 0.7 },
-    { board: "B01", pad: "P2", x: 8, y: 4, gridPos: true, w: 0.7, d: 0.7 }
-  ];
-  const S = H.S, saved = [S.rows, S.board, S.group];
-  try {
-    S.rows = gridRows; S.board = "B01"; S.group = "ALL"; H.T.pos = null;
-    const note = H.pos3DNote();
-    assert.match(note, /無實際座標，為排列示意網格（2 個焊墊）/, "全板為 gridPos 時必須明確警示無實際座標");
-  } finally {
-    [S.rows, S.board, S.group] = saved; H.T.pos = null;
-  }
 });
 
 test("受控座標匯入 → buildRows → 3D 示意位置皆為有限值（使用者實際資料路徑）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
@@ -225,63 +246,16 @@ test("受控座標匯入 → buildRows → 3D 示意位置皆為有限值（使�
     for (const p of P.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && p.est, `${label}：3D 座標必須是有限值且標為示意`);
     assert.equal(new Set([...P.values()].map(p => p.x + "," + p.y)).size, 6, `${label}：焊墊不可疊在同一點`);
     assert.ok(rows.every(r => !H.realXY(r)), `${label}：統計端不可把空白座標當成 (0,0)`);
-    // HUD 與匯出快照共用的註記
-    const S = H.S, saved = [S.rows, S.board, S.group];
-    try { S.rows = rows; S.board = rows[0].board; S.group = "ALL"; H.T.pos = null;
-      assert.equal(H.pos3DNote(), "元件中心示意，非焊墊實際位置（6 個焊墊） · 1 個焊墊無座標未繪出", label);
-    } finally { [S.rows, S.board, S.group] = saved; H.T.pos = null; }
   }
 });
 
-test("3D 鏡頭依板面大小對準：範例板不變、大板等比放大、超過 1 公尺提示單位", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.fit3D && w.SPI_MODULES);
-  // 範例板 60 mm：與原本固定值相同（不改既有畫面）
-  assert.deepEqual({ ...H.fit3D(60) }, { rad: 78, min: 20, max: 160, near: 0.1, far: 500 });
-  // 小板（單一元件約 8 mm）不拉近：放大後的錫膏高度不隨板面縮放，拉近會超出畫面（PR #74 審查）
-  assert.deepEqual({ ...H.fit3D(8) }, { ...H.fit3D(60) });
-  // 190 mm 實板：等比放大，整塊板仍在鏡頭內
-  const f = H.fit3D(190);
-  assert.ok(Math.abs(f.rad / 78 - 190 / 60) < 1e-12 && f.far > f.rad + 190, "距離與遠裁切面隨板面放大");
-  // 2026-10-28 正式站 B09：元件中心 55–7486 × 140–4740（疑似 mil 當 mm）
-  const mk = (x, y) => ({ x, y });
-  const P = new Map([[1, mk(55, 140)], [2, mk(7486.22, 4740)], [3, mk(3000, 2000)]]);
-  const E = H.ext3D(P);
-  assert.equal(Math.round(E.w), 7439); assert.equal(Math.round(E.d), 4608); assert.equal(E.span, E.w);
-  assert.match(H.size3DNote(E), /超過 1 公尺.*單位可能有誤/);
-  assert.equal(H.size3DNote(H.ext3D(new Map([[1, mk(0, 0)], [2, mk(190, 120)]]))), "", "正常大小不提示");
-  // pos3DNote（HUD 與匯出快照共用）帶出單位提示
-  const S = H.S, saved = [S.rows, S.board, S.group];
-  try {
-    S.rows = [{ board: "B1", pad: "U1-1", comp: "U1", componentX: 55, componentY: 140, w: 0.7, d: 0.7 },
-      { board: "B1", pad: "U2-1", comp: "U2", componentX: 7486.22, componentY: 4740, w: 0.7, d: 0.7 }];
-    S.board = "B1"; S.group = "ALL"; H.T.pos = null;
-    assert.match(H.pos3DNote(), /元件中心示意.*超過 1 公尺/);
-  } finally { [S.rows, S.board, S.group] = saved; H.T.pos = null; }
-  // 匯出快照的註記斷行：每行不超過寬度、文字不遺失（單位提示在最後，單行會被截掉）
+test("匯出圖的說明斷行：每行不超過寬度、文字不遺失", () => {
   const g = { measureText: (t) => ({ width: [...t].length * 18 }) };
-  const note = "⚠ 元件中心示意，非焊墊實際位置（1000 個焊墊） · " + H.size3DNote(E);
-  const lines = H.wrapCanvasText(g, note, 1076);
-  assert.ok(lines.length >= 2, "長註記要斷成多行");
-  assert.ok(lines.every(l => g.measureText(l).width <= 1076), "每行不超過畫布寬度");
+  const note = "板面 7439 × 4608 mm，超過 1 公尺，座標單位可能有誤（例如 mil 被當成 mm），請檢查座標檔的單位設定；1000 個焊墊沒有尺寸，以 0.7 mm 代替";
+  const lines = wrapText(g, note, 1076);
+  assert.ok(lines.length >= 2, "長說明要斷成多行");
+  assert.ok(lines.every((l) => g.measureText(l).width <= 1076), "每行不超過畫布寬度");
   assert.equal(lines.join("").replace(/\s/g, ""), note.replace(/\s/g, ""), "斷行不遺失文字");
-  assert.match(lines.at(-1), /單位設定/, "改正指引留在快照內");
-});
-
-test("3D 側欄出錯不擋 3D 初始化：safeBoard2D 標示錯誤並回傳 false", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  await settled(dom.window);
-  const w = dom.window, H = w.SPI_MODULES;
-  const errs = [];
-  w.console.error = (...a) => errs.push(a);
-  const S = H.S, saved = S.A;
-  S.A = { byBoard: null, defRows: [] };  // 讓 renderBoard2D 在寫完 HUD 前後拋錯
-  S.board = S.board || "B01";
-  let r;
-  try { r = H.safeBoard2D(); } finally { S.A = saved; }
-  assert.equal(r, false, "renderBoard2D 拋錯時回傳 false 而非往上拋");
-  assert.ok(errs.length >= 1, "錯誤寫入 console.error，不吞錯");
-  assert.match(w.document.querySelector("#hud").innerHTML, /側欄圖表更新失敗/);
 });
 
 test("前端座標檔登錄守衛 placeSizeErr 與伺服器 placementSizeError 門檻一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {

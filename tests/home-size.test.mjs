@@ -11,7 +11,7 @@ test("部署用首頁 gzip 小於上限，且不內嵌 three.js／jsPDF", async 
   const html = await renderNextHtml();
   const gz = gzipSync(html).length;
   assert.ok(gz < LIMIT_GZIP, `首頁 gzip ${gz} 需小於 ${LIMIT_GZIP}`);
-  assert.match(html, /loadScript\("vendor\/three-r128\.min\.js"\)/, "three.js 需依需要載入");
+  assert.match(html, /loadScript\("vendor\/three-r188\.min\.js",/, "three.js 需依需要載入");
   assert.match(html, /loadScript\("vendor\/jspdf-4\.2\.1\.umd\.min\.js"\)/, "jsPDF 需依需要載入");
   assert.doesNotMatch(html, /<script[^>]*src="vendor\/(three|jspdf)/, "首頁不得以 script 標籤載入 three.js／jsPDF");
   assert.ok(!html.includes("THREE.REVISION=") && !html.includes("jsPDF 4.2.1"), "函式庫本體不得內嵌");

@@ -1,115 +1,24 @@
 /* render/problem-map.mjs */
-import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, aperture, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, specTgtFallback, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
 import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
-import { T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, statusCol } from "./view3d.mjs";
+import { simImage } from "./sim3d-view.mjs";
+import { loadScript } from "./view3d.mjs";
 import { curRun } from "../ui/data-import.mjs";
 import { runSrc } from "../ui/records-db.mjs";
 import { APP, getExtStats, zoneCounts } from "../next/shell.mjs";
 
-function wrapCanvasText(g,text,maxW){
-  const tokens=text.match(/[A-Za-z0-9.,%×()（）\-]+|\s+|./gu)||[],lines=[];let cur="";
-  for(const t of tokens){const next=cur+t;if(cur&&g.measureText(next).width>maxW){lines.push(cur.trimEnd());cur=t.trimStart()}else cur=next}
-  if(cur.trim())lines.push(cur.trimEnd());return lines;
-}
-/* 匯出快照（PNG、列印、PDF）把示意註記畫進圖內，不只留在互動 HUD */
-async function capture3DImage(){
-  const res=await capture3DRaw();
-  const note=res.ok&&S.rows&&S.rows.length?pos3DNote():"";
-  if(!note)return res;
-  try{
-    const img=await new Promise((ok,no)=>{const im=new Image();const tm=setTimeout(()=>no(new Error("timeout")),3000);im.onload=()=>{clearTimeout(tm);ok(im)};im.onerror=()=>{clearTimeout(tm);no(new Error("image"))};im.src=res.dataUrl});
-    const cv=document.createElement("canvas"),font="bold 18px 'Microsoft JhengHei','Noto Sans TC',sans-serif",lh=26,pad=8;
-    const mg=cv.getContext("2d");mg.font=font;const lines=wrapCanvasText(mg,"⚠ "+note,img.width-24),bar=lines.length*lh+pad*2;
-    cv.width=img.width;cv.height=img.height+bar;
-    const g=cv.getContext("2d");g.fillStyle="#ffffff";g.fillRect(0,0,cv.width,cv.height);g.drawImage(img,0,0);
-    g.fillStyle="#7a2e0e";g.font=font;g.textBaseline="middle";lines.forEach((ln,i)=>g.fillText(ln,12,img.height+pad+lh*i+lh/2));
-    return{ok:true,dataUrl:cv.toDataURL("image/png"),note};
-  }catch(e){return{...res,note}}
-}
-async function capture3DRaw(){
-  if(T.ok&&T.renderer&&T.scene&&T.cam){
-    const curSize=new THREE.Vector2();
-    T.renderer.getSize(curSize);
-    const origAspect=T.cam.aspect;
-    const origPixelRatio=T.renderer.getPixelRatio?T.renderer.getPixelRatio():1;
-    try{
-      T.renderer.setPixelRatio(1);
-      T.renderer.setSize(1100,620,false);
-      T.cam.aspect=1100/620;
-      T.cam.updateProjectionMatrix();
-      T.renderer.render(T.scene,T.cam);
-      const dataUrl=T.renderer.domElement.toDataURL("image/png");
-      return{ok:true,dataUrl};
-    }catch(err){
-      return{ok:false,reason:err.message||String(err)};
-    }finally{
-      T.renderer.setPixelRatio(origPixelRatio);
-      T.renderer.setSize(curSize.x,curSize.y,false);
-      T.cam.aspect=origAspect;
-      T.cam.updateProjectionMatrix();
-      draw3();
-    }
-  }
-  const testCv=document.createElement("canvas");
-  const hasGl=!!(testCv.getContext&&(testCv.getContext("webgl")||testCv.getContext("experimental-webgl")));
-  if(!hasGl)return{ok:false,reason:"環境不支援 WebGL"};
-
-  if(!window.THREE){try{await ensureThree()}catch(e){}}
-  if(!window.THREE)return{ok:false,reason:"three.js 未載入"};
-
-  let offCv=null,offRenderer=null;
-  try{
-    offCv=document.createElement("canvas");
-    offCv.width=1100;offCv.height=620;
-    offRenderer=new THREE.WebGLRenderer({canvas:offCv,antialias:true,alpha:true});
-    offRenderer.setSize(1100,620,false);
-    const offScene=new THREE.Scene();
-    const offCam=new THREE.PerspectiveCamera(38,1100/620,0.1,500);let offFit=fit3D(60);
-    offScene.add(new THREE.HemisphereLight(0xffffff,0x334433,0.85));
-    const dl=new THREE.DirectionalLight(0xffffff,0.85);dl.position.set(-30,60,40);offScene.add(dl);
-    const root=new THREE.Group();offScene.add(root);
-    const all=S.rows,P=all&&all.length?pos3D(all):new Map();
-    if(P.size){
-      const E=ext3D(P),{x0,x1,y0,y1}=E,cx=(x0+x1)/2,cy=(y0+y1)/2;offFit=fit3D(E.span);
-      const brd=new THREE.Mesh(new THREE.BoxGeometry(x1-x0,1.2,y1-y0),new THREE.MeshStandardMaterial({color:0x1f4a3a,roughness:.75}));
-      brd.position.y=-0.6;root.add(brd);
-      const brdId=S.board||(all[0]&&all[0].board);
-      const rows=all.filter(r=>r.board===brdId&&inScopeS(r)&&P.has(r));
-      const ex=(S.exag||20)/1000;
-      const cuMat=new THREE.MeshStandardMaterial({color:0xb87333,metalness:.6,roughness:.35});
-      const hs=S.specs.height;
-      for(const r of rows){
-        const p3=P.get(r),ap=aperture(r,S),k=Math.sqrt(Math.max((r.area??100)/100,.05)),w=ap.L*k,d=ap.W*k,h=Math.max((r.height??specTgtFallback(hs,S.stencil))*ex,0.05),x=p3.x-cx,z=cy-p3.y,dx=(r.offx||0)/1000,dz=-(r.offy||0)/1000;
-        const cuW=p3.w??r.w,cuD=p3.d??r.d,cuShape=p3.shape||r.shape;
-        const cu=new THREE.Mesh(cuShape==="round"?new THREE.CylinderGeometry(cuW/2,cuW/2,0.06,16):new THREE.BoxGeometry(cuW,0.06,cuD),cuMat);
-        cu.position.set(x,0.03,z);root.add(cu);
-        let col=statusCol(r);
-        const geo=ap.shape==="round"?new THREE.CylinderGeometry(w/2*.92,w/2,h,16):new THREE.BoxGeometry(w,h,d);
-        const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(col),roughness:.55,metalness:.15}));
-        m.position.set(x+dx,0.06+h/2,z+dz);root.add(m);
-      }
-    }
-    const theta=-0.6,phi=0.95,rad=offFit.rad,tx=0,tz=0;offCam.near=offFit.near;offCam.far=offFit.far;offCam.updateProjectionMatrix();
-    offCam.position.set(tx+rad*Math.sin(phi)*Math.sin(theta),rad*Math.cos(phi),tz+rad*Math.sin(phi)*Math.cos(theta));
-    offCam.lookAt(tx,0,tz);
-    offRenderer.render(offScene,offCam);
-    const dataUrl=offCv.toDataURL("image/png");
-    while(root.children.length){const o=root.children.pop();if(o.geometry&&o.geometry.dispose)o.geometry.dispose();if(o.material&&o.material.dispose)o.material.dispose()}
-    if(offRenderer.dispose)offRenderer.dispose();
-    if(offRenderer.forceContextLoss)offRenderer.forceContextLoss();
-    return{ok:true,dataUrl};
-  }catch(err){
-    if(offRenderer){try{if(offRenderer.dispose)offRenderer.dispose();if(offRenderer.forceContextLoss)offRenderer.forceContextLoss()}catch(e){}}
-    return{ok:false,reason:err.message||String(err)};
-  }
+/* 匯出快照（PNG、PDF）：畫目前的板 S.board；場景、圖例與「非掃描影像」標示都由 sim3d-view 產生，和互動 3D 同一份資料 */
+async function capture3DImage(o={}){
+  if(!S.A||!S.rows||!S.rows.length)return{ok:false,reason:"沒有量測資料"};
+  return simImage(S,S.A,S.board,{run:curRun()?curRun().name:S.source||"",exag:S.exag||20,...o});
 }
 function safeFn(str){return String(str||"").replace(/[\\/:*?"<>|\s]+/g,"_").replace(/^_+|_+$/g,"")||"NA"}
 /* 3D 模擬快照（目前的板 S.board）；runName 為試產回合名稱 */
 async function snap3dFile(runName=curRun()?curRun().name:S.source||"回合"){
-  const res=await capture3DImage();
+  const res=await capture3DImage({run:runName});
   if(!res.ok)return res;
   const board=S.board||"板號";
   const ts=formatUtc8Date(new Date(),"YYYYMMDD-HHmm");
@@ -164,7 +73,13 @@ function ensureJsPdf(){
     .catch(e=>{jspdfP=null;throw e}));
 }
 
-let pdfFontRegB64=null,pdfFontBoldB64=null;
+/* PDF 中文字型兩套：精簡（系統用字與常見名稱，約 0.8 MB）先載；內容有精簡以外的字才載完整（約 6.3 MB）。字形同一來源，版面不變。
+   字集與建置方式見 tools/build-font.md */
+const PDF_FONTS={
+  core:["vendor/NotoSansTC-400-core.c90b27ac.ttf","vendor/NotoSansTC-700-core.4d2a974c.ttf"],
+  full:["vendor/NotoSansTC-400.5b3c86b4.ttf","vendor/NotoSansTC-700.8a7ba365.ttf"]
+};
+const pdfFontB64={};
 function arrayBufferToBase64(buffer){
   let binary="";
   const bytes=new Uint8Array(buffer),len=bytes.byteLength;
@@ -177,26 +92,52 @@ async function fetchFontAsBase64(url){
   const buf=await resp.arrayBuffer();
   return arrayBufferToBase64(buf);
 }
-async function ensurePdfFonts(doc){
-  /* 離線版的中文字型以 base64 內嵌在 window.SPI_PDF_FONTS */
-  const emb=window.SPI_PDF_FONTS;if(emb&&emb.reg&&emb.bold){pdfFontRegB64=pdfFontRegB64||emb.reg;pdfFontBoldB64=pdfFontBoldB64||emb.bold}
-  if(!pdfFontRegB64)pdfFontRegB64=await fetchFontAsBase64("vendor/NotoSansTC-400.05938ae2.ttf");
-  if(!pdfFontBoldB64)pdfFontBoldB64=await fetchFontAsBase64("vendor/NotoSansTC-700.a3c0c50b.ttf");
-  doc.addFileToVFS("NotoSansTC-Regular.ttf",pdfFontRegB64);
+/* 離線版的完整字型以 base64 內嵌在 window.SPI_PDF_FONTS */
+function embeddedPdfFonts(){const e=typeof window!=="undefined"&&window.SPI_PDF_FONTS;return e&&e.reg&&e.bold?[e.reg,e.bold]:null}
+async function ensurePdfFonts(doc,set="full"){
+  if(!pdfFontB64[set])pdfFontB64[set]=(set==="full"&&embeddedPdfFonts())||await Promise.all(PDF_FONTS[set].map(fetchFontAsBase64));
+  const [reg,bold]=pdfFontB64[set];
+  doc.addFileToVFS("NotoSansTC-Regular.ttf",reg);
   doc.addFont("NotoSansTC-Regular.ttf","NotoSansTC","normal");
-  doc.addFileToVFS("NotoSansTC-Bold.ttf",pdfFontBoldB64);
+  doc.addFileToVFS("NotoSansTC-Bold.ttf",bold);
   doc.addFont("NotoSansTC-Bold.ttf","NotoSansTC","bold");
   doc.setFont("NotoSansTC","normal");
 }
 
+/* 使用者自己的文字（回合、工單、座標檔、焊墊與元件名稱、AI 結果）；產生前先看有沒有精簡字型以外的字 */
+function* pdfUserTexts(ctx){
+  yield S.source;yield S.ai;
+  for(const o of [ctx.src,ctx.place])if(o)for(const v of Object.values(o))if(typeof v==="string"&&v.length<2000)yield v;
+  for(const z of (S.step&&S.step.zones)||[])yield z.name;
+  for(const r of S.rows||[]){yield r.board;yield r.pad;yield r.group;yield r.comp}
+}
+/* 精簡與完整字型只差在漢字與假名；缺的是其他符號時換完整字型也沒有，維持逐字補圖 */
+const CJK=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+function fontLacks(codeMap,text,cjkOnly){
+  if(!codeMap||typeof text!=="string")return false;
+  for(const ch of text){const cp=ch.codePointAt(0);if(cp>126&&!(String(cp) in codeMap)&&(!cjkOnly||CJK.test(ch)))return true}
+  return false;
+}
 async function generateReportPdfBlob(opts={}){
   const jsPDF=await ensureJsPdf();
-  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
-  await ensurePdfFonts(doc);
-
-  const missingGlyphs=new Set();
   /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒給時取現行版目前回合 */
   const ctx=opts.ctx||{src:runSrc(curRun()),place:null,sha:curRun()&&curRun().info&&curRun().info.sha256};
+  if(!embeddedPdfFonts()&&!pdfFontB64.full){
+    const res=await buildReportPdf(jsPDF,opts,ctx,"core");
+    if(res&&!res.missingGlyphs.some(ch=>CJK.test(ch)))return res;
+  }
+  return buildReportPdf(jsPDF,opts,ctx,"full");
+}
+/* 精簡字型缺字時回傳 null（產生前就看得出來）或 missingGlyphs 含漢字或假名，由上面改用完整字型重做 */
+async function buildReportPdf(jsPDF,opts,ctx,fontSet){
+  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
+  await ensurePdfFonts(doc,fontSet);
+  if(fontSet==="core"){
+    const cm=doc.getFont()?.metadata?.cmap?.unicode?.codeMap;
+    for(const t of pdfUserTexts(ctx))if(fontLacks(cm,t,true))return null;
+  }
+
+  const missingGlyphs=new Set();
   const A=S.A,F=scopedFindings(),res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,F),src=ctx.src;
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
@@ -438,11 +379,12 @@ async function generateReportPdfBlob(opts={}){
       drawTable(["失效模式","判定","支持面向","證據來源"],mRows,[50,24,45,63]);
     }
     try{
-      const snap=await capture3DImage();
+      const snap=await capture3DImage({w:1400,h:560});
       if(snap.ok&&snap.dataUrl){
-        checkBreak(68);
-        doc.addImage(snap.dataUrl,opts.lite?"JPEG":"PNG",14,curY,182,60);
-        curY+=64;
+        const ih=182*snap.h/snap.w; /* 依原圖比例，不壓扁 */
+        checkBreak(ih+8);
+        doc.addImage(snap.dataUrl,opts.lite?"JPEG":"PNG",14,curY,182,ih);
+        curY+=ih+4;
       }
     }catch(e){}
     printText("失效模式交叉比對規則庫：整合 R001–R030 規則，需 ≥2 個獨立面向佐證始判定為可能",14,curY,{size:8,color:[100,100,100]});
@@ -564,7 +506,10 @@ async function generateReportPdfBlob(opts={}){
     doc.setTextColor(130,130,130);
     if(i>1){
       doc.text("SPI·SPC 製程分析報告",14,10);
-      doc.text(`回合：${S.source}`,196,10,{align:"right"});
+      /* 有缺字時由 printText 逐字補圖（靠右位置以字數估算） */
+      const srcLine=`回合：${S.source}`;
+      if(fontLacks(doc.getFont()?.metadata?.cmap?.unicode?.codeMap,srcLine))printText(srcLine,Math.max(80,196-[...srcLine].length*8*0.352778),10,{size:8,color:[130,130,130]});
+      else doc.text(srcLine,196,10,{align:"right"});
       doc.setDrawColor(220,225,230);doc.line(14,12,196,12);
     }
     doc.setDrawColor(220,225,230);doc.line(14,287,196,287);
@@ -576,4 +521,4 @@ async function generateReportPdfBlob(opts={}){
   const blob=doc.output("blob");
   return{blob,doc,missingGlyphs:[...missingGlyphs]};
 }
-export { snap3dFile, capSummaryMetric, capSummaryValue, generateReportPdfBlob, repCapRows, safeFn, capture3DImage, renderOffscreenChart, wrapCanvasText };
+export { snap3dFile, capSummaryMetric, capSummaryValue, generateReportPdfBlob, repCapRows, safeFn, capture3DImage, renderOffscreenChart };
