@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
+import { FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -193,6 +193,29 @@ function computeCapExtRaw(run, scope, pick) {
   // 滑動視窗 Ppk
   const roll = calcRollingCpkByGroup(A.rows, A.boards, m, specOfRow, pick.win || 5);
   return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
+}
+
+/** 非常態製程能力（只供對照，不影響其他數字）：母體與「2 單項分析」的製程能力相同。
+ *  pick：{ metric, mode }，mode 為 auto／johnson／boxcox／iso；多個元件群組混合時不計算 */
+function computeNonNormalRaw(run, scope, pick) {
+  setScope(run, scope, { metric: pick.metric });
+  const A = analyze(S), m = A.m, base = { mode: pick.mode, unit: metricUnit(m, S), notes: [] };
+  if (A.mixed) return { ...base, valid: false, reason: "範圍內有多個元件群組，請先選單一元件群組" };
+  if (!A.hasSpec) return { ...base, valid: false, reason: "這個項目沒有規格界限" };
+  const vals = A.rows.map((r) => r[m]), nn = calcNonNormalCapability(vals, A.sp.lsl, A.sp.usl, pick.mode);
+  if (!nn.valid) return { ...base, valid: false, reason: nn.reason || "樣本不足" };
+  const num = (v) => (Number.isFinite(v) ? v : null), iso = nn.method === "ISO-Percentile", notes = [];
+  if (iso && pick.mode === "boxcox") notes.push(vals.some((v) => v <= 0) ? "資料含 0 或負值，Box-Cox 不適用，已改用百分位數法。" : "Box-Cox 無法套用在這批資料，已改用百分位數法。");
+  if (iso && pick.mode === "johnson") notes.push("Johnson 轉換找不到合適的分布，已改用百分位數法。");
+  if (iso && vals.length < 1000) notes.push(`百分位數法要看最外側 0.135% 的資料，建議 1000 筆以上；目前 ${vals.length} 筆，結果會受少數極端值影響。`);
+  if (!iso && nn.adP < 0.05) notes.push(`轉換後的資料仍偏離常態，這個 Ppk 只能參考${vals.length > 1000 ? "（資料筆數多時，很小的偏差也會被判為偏離）" : ""}；可以再選「百分位數法」對照。`);
+  if (!iso && vals.length > 4000) notes.push("資料超過 4000 筆，分布以隨機抽出的 4000 筆估計，Ppk 與 PPM 仍用全部資料計算。");
+  // 規格界限落在 Johnson 模型的範圍外時，轉換值固定為 ±8，算出的 Ppk 是下限
+  const capped = nn.method === "Johnson" && nn.ppk > 0 && ((nn.tUsl >= 8 && (nn.tUsl - nn.tMu) / nn.tSd / 3 <= nn.ppk + 1e-9) || (nn.tLsl <= -8 && (nn.tMu - nn.tLsl) / nn.tSd / 3 <= nn.ppk + 1e-9));
+  return {
+    ...base, valid: true, method: nn.method, family: nn.family || "", lambda: num(nn.lambda), adP: iso ? NaN : nn.adP, ppk: num(nn.ppk), normalPpk: A.cap ? num(A.cap.ppk) : null,
+    ppmExp: iso ? null : num(nn.ppmExp), ppmObs: num(nn.ppmObs), x00135: num(nn.x00135), x50: num(nn.x50), x99865: num(nn.x99865), n: vals.length, capped, notes,
+  };
 }
 
 /** 問題偵測的延伸：高度×面積散佈圖、X̄ 與 P′ 越界板對照、失效模式交叉比對、多視角診斷（板×實體不良矩陣、分層分布、製程因素關聯）。
@@ -401,6 +424,7 @@ export const computeRelations = isolated(computeRelationsRaw);
 export const computeCompare = isolated(computeCompareRaw);
 export const computeControlExt = isolated(computeControlExtRaw);
 export const computeCapExt = isolated(computeCapExtRaw);
+export const computeNonNormal = isolated(computeNonNormalRaw);
 export const computeIssueExt = isolated(computeIssueExtRaw);
 export const computeDeepExt = isolated(computeDeepExtRaw);
 export const computeStatsList = isolated(computeStatsListRaw);
