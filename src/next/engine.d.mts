@@ -23,7 +23,27 @@ export interface Run {
   placeCheck?: PlaceCheck | null;
   /** 讀檔時略過、覆蓋或推定了什麼；資料完整時是空陣列，範例與分享連結沒有 */
   readNotes?: string[];
+  /** 套用中的板面圖檔（Gerber）；沒有套用則無 */
+  layout?: LayoutInfo;
 }
+/** 板面圖檔套用結果：matched 的鍵為 JSON.stringify([子板,"comp",位號])、值為 geom.pads 的索引；align：座標檔 → 圖檔座標 */
+export interface LayoutInfo {
+  ids: { id: string; sha256: string; layer: string; name: string }[];
+  matched: Record<string, number[]>;
+  align: { o: number; tx: number; ty: number } | null;
+  [k: string]: unknown;
+}
+export interface LayoutItem { layer: string; name: string; parsed?: unknown; id?: string; sha256?: string }
+export interface LayoutSummary { text: string; ids: LayoutInfo["ids"]; parts: number; pads: number; apertures: number; mixed: string[]; unresolved: { ref: string; reason: string }[]; paste: boolean; onMap: boolean }
+export interface LayoutShape { c?: [number, number, number]; q?: [number, number][] }
+/** 焊墊與板框，已換回座標檔的座標系（mm） */
+export interface LayoutShapes { pads: LayoutShape[]; outline: [number, number, number, number][]; box: [number, number, number, number]; refs: Record<string, number[]> }
+export function layoutRecordsFor(part: string, rev: string, side: string): Promise<DbRecord[]>;
+export function layoutItemsOf(recs: DbRecord[]): Promise<LayoutItem[]>;
+export function withGerber(run: Run, items: LayoutItem[], source: "lookup" | "file"): Run;
+export function withoutGerber(run: Run): Run;
+export function layoutSummary(L: LayoutInfo): LayoutSummary;
+export function layoutShapes(L: LayoutInfo | undefined | null): LayoutShapes | null;
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
 export interface View { result: AnalysisResult; overview: Overview; boardRange: [number, number]; boardsTotal: number }
