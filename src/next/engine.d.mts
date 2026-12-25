@@ -68,12 +68,10 @@ export interface RecDb {
   me: string;
   isAdmin: boolean;
   ready: Promise<void> | null;
-  list(): Promise<DbRecord[]>;
   del(id: string): Promise<unknown>;
   batchDelete(ids: string[]): Promise<{ deleted?: string[]; failed?: { id: string; error: string }[]; [k: string]: unknown }>;
   updateMeta(id: string, patch: Record<string, unknown>): Promise<unknown>;
   manage(id: string, action: string, targetId?: string | null, details?: Record<string, unknown>): Promise<unknown>;
-  setDefaultPlace(id: string): Promise<unknown>;
   audit(before?: number | null): Promise<AuditEntry[] & { hasMore?: boolean; next?: number | null }>;
   auditDel(seq: number): Promise<unknown>;
 }

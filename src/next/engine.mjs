@@ -588,9 +588,10 @@ export function viewFromShare(d, run) {
   const comp = part ? part.key : null;
   return { metric: run && run.metrics.includes(v.metric) ? v.metric : null, group, comp };
 }
-/** 分享連結內容 → Run 陣列 */
+/** 分享連結內容 → Run 陣列。內容來自別人：文字與欄位名稱先過濾（和匯入檔案同一個 safeId），數值必須有限 */
 export function runsFromShare(d) {
-  return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((r0) => {
+  return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((raw) => {
+    const r0 = deepClean(raw) || {};
     const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => BASE_METRICS.includes(m));
     // 舊連結的量測列可能是修正前的板序
     const rows = orderRows(Array.isArray(r0.rows) ? r0.rows : [], mets);

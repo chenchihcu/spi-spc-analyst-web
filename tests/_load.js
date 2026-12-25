@@ -52,18 +52,4 @@ function withIdb(w) {
   if (!w.TextDecoder) w.TextDecoder = TextDecoder;
 }
 
-// 規格一律由使用者定義：匯入流程測試先替料號存一版料號規格並設為預設（數值等同內建起始值、鋼板 120 µm），
-// 匯入同料號時就會自動套用並帶入鋼板厚度，分析結果與改版前相同
-async function seedPartSpec(w, part, { stencil = 120, specs = null, groups = {} } = {}) {
-  const M = w.SPI_MODULES;
-  const sp = { schema: "spi-part-spec/1", part, stencilRef: stencil, specs: {}, groups: JSON.parse(JSON.stringify(groups)), note: "測試" };
-  const src = specs ? JSON.parse(JSON.stringify(specs)) : M.DEF_SPECS;
-  for (const k of M.PART_SPEC_METRICS) sp.specs[k] = { ...src[k] };
-  const e = M.partSpecEncode(sp);
-  if (e.error) throw new Error(e.error);
-  // Historical fixture only: product RecDB.create remains cloud-only.
-  try { return await M.LocalRec.create({ kind: "spec", part: sp.part, makeDefault: true }, e.bytes, "fixture@example.test"); }
-  catch (er) { if (er.existing) return null; throw er; }
-}
-
-module.exports = { loadCore, baseState, HTML, withIdb, seedPartSpec };
+module.exports = { loadCore, baseState, HTML, withIdb };
