@@ -1,10 +1,11 @@
 // 圖表精修標準（docs/chart-standard.md）可自動驗的條目：字級、色票對比、分類色盤、量寬後座標寬＝容器寬、
 // 橫軸標籤不重疊不出界、參考線樣式。同一頁走完第 2、3、4 層，避免重複開頁（每開一頁約 2.5–5 秒）。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { textWidth, xLabels } from "../src/app/ticks.mts";
 
 const html = fs.readFileSync(new URL("../src/next/index.html", import.meta.url), "utf8");
@@ -134,11 +135,11 @@ test("標準 S1：圖的座標寬＝容器寬（手機 340px），字不縮放�
     await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
     step("2 ").click();
     await until(() => d.querySelector("[data-testid=ctl-second]") && d.querySelector("[data-testid=t2-chart]"), "第 2 層");
-    await sleep(300);
+    await settled(d.defaultView);
     check("第 2 層");
     step("4 ").click();
     await until(() => d.querySelector("[data-testid=multivari]") && d.querySelector("[data-testid=bull-chart]"), "第 4 層");
-    await sleep(300);
+    await settled(d.defaultView);
     check("第 4 層");
     for (const id of ["ctl-main", "ctl-second", "hist", "box-chart", "padcpk-chart", "roll-chart", "t2-chart", "multivari", "bull-chart", "scatter-ha-chart"]) assert.ok(checked.has(id), `檢查到 ${id}`);
   } finally {
