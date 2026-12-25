@@ -32,6 +32,7 @@ import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
 import { RecordsModal } from "./records.tsx";
+import { ErrorBoundary, ErrorCard, useCalc } from "./error-boundary.tsx";
 import { fmt, fmtInt, fmtP, fmtPEq, fmtPv, errText } from "../app/format.mts";
 import { downloadBlob } from "./download.mts";
 
@@ -116,46 +117,49 @@ export function App() {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detectKey]);
-  const view = useMemo<View | null>(() => (run && started && !detectPending ? computeView(run, scope) : null), [run, started, scope, detectPending]);
-  const item = useMemo<ItemView | null>(
+  /** 計算失敗後按「重試」時加一 */
+  const [calcRetry, setCalcRetry] = useState(0);
+  const [view, viewErr] = useCalc<View>(() => (run && started && !detectPending ? computeView(run, scope) : null), [run, started, scope, detectPending], calcRetry);
+  const [item, itemErr] = useCalc<ItemView>(
     () => (run && started && !detectPending && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
-    [run, started, layer, scope, metric, chart, pad, detectPending],
+    [run, started, layer, scope, metric, chart, pad, detectPending], calcRetry,
   );
   // 直方圖點長條時才算該區間的量測列（同一份分箱）
   const binRows = useMemo(() => (run && started && !detectPending ? (i: number) => computeBinRows(run, scope, { metric, chart, pad }, i) : undefined), [run, started, scope, metric, chart, pad, detectPending]);
   const [dims, setDims] = useState("area,height");
-  const ext = useMemo<ControlExt | null>(
+  const [ext, extErr] = useCalc<ControlExt>(
     () => (run && started && !detectPending && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
-    [run, started, layer, scope, metric, dims, detectPending],
+    [run, started, layer, scope, metric, dims, detectPending], calcRetry,
   );
   const [diagSel, setDiagSel] = useState<DiagSel>({ matrixBy: "comp", boxBy: "group", factor: "pressure" });
-  const issx = useMemo<IssueExt | null>(
+  const [issx, issxErr] = useCalc<IssueExt>(
     () => (run && started && !detectPending && (layer === "l2" || layer === "l3" || layer === "l4") ? computeIssueExt(run, scope, { metric, ...diagSel }) : null),
-    [run, started, layer, scope, metric, diagSel, detectPending],
+    [run, started, layer, scope, metric, diagSel, detectPending], calcRetry,
   );
   const [boxBy, setBoxBy] = useState("board");
   const [win, setWin] = useState(5);
-  const capx = useMemo<CapExt | null>(
+  const [capx, capxErr] = useCalc<CapExt>(
     () => (run && started && !detectPending && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
-    [run, started, layer, scope, metric, boxBy, win, detectPending],
+    [run, started, layer, scope, metric, boxBy, win, detectPending], calcRetry,
   );
-  const detail = useMemo<DetailView | null>(
+  const [detail, detailErr] = useCalc<DetailView>(
     () => (run && started && !detectPending && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
-    [run, started, layer, scope, metric, board, spot, detectPending],
+    [run, started, layer, scope, metric, board, spot, detectPending], calcRetry,
   );
   const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
-  const deep = useMemo<DeepExt | null>(
+  const [deep, deepErr] = useCalc<DeepExt>(
     () => (run && started && !detectPending && layer === "l4" ? computeDeepExt(run, scope, { metric, ...deepSel }) : null),
-    [run, started, layer, scope, metric, deepSel, detectPending],
+    [run, started, layer, scope, metric, deepSel, detectPending], calcRetry,
   );
-  const stats = useMemo<StatsList | null>(
+  const [stats, statsErr] = useCalc<StatsList>(
     () => (run && started && !detectPending && layer === "l3" ? computeStatsList(run, scope, { metric }) : null),
-    [run, started, layer, scope, metric, detectPending],
+    [run, started, layer, scope, metric, detectPending], calcRetry,
   );
-  const relations = useMemo<RelationsView | null>(
+  const [relations, relationsErr] = useCalc<RelationsView>(
     () => (run && started && !detectPending && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
-    [run, started, layer, scope, metric, detectPending],
+    [run, started, layer, scope, metric, detectPending], calcRetry,
   );
+  const calcErr = viewErr || itemErr || extErr || issxErr || capxErr || detailErr || deepErr || statsErr || relationsErr;
 
   /** 製程資料寫在目前回合；範例的兩個回合是同一批試產，一起更新 */
   function setTrace(t: TraceInfo) {
@@ -452,6 +456,7 @@ export function App() {
         </aside>
 
         <main className="main">
+          <ErrorBoundary what={LAYERS.find((l) => l.key === layer)?.label || "分析"} resetKey={`${layer}|${runId}|${JSON.stringify(scope)}|${metric}`}>
           {layer === "load" && (
             <LoadPage
               run={run}
@@ -492,6 +497,9 @@ export function App() {
             <div className="card" role="status" aria-live="polite">
               <p>正在偵測問題（{run.rows.length.toLocaleString("zh-Hant")} 筆，背景計算）{detectStage ? ` ${detectStage}` : ""}…</p>
             </div>
+          )}
+          {layer !== "load" && run && calcErr != null && (
+            <ErrorCard what={LAYERS.find((l) => l.key === layer)?.label || "分析"} error={calcErr} keep="已載入的資料仍保留，可以重試、換頁或回到「載入資料」。" onRetry={() => setCalcRetry((n) => n + 1)} />
           )}
           {layer !== "load" && run && view && (
             <>
@@ -553,42 +561,55 @@ export function App() {
               )}
             </>
           )}
+          </ErrorBoundary>
         </main>
       </div>
       {showUpload && (
-        <UploadModal
-          onClose={() => setShowUpload(false)}
-          onUploaded={() => {
-            setShowUpload(false);
-            setCloudGen((g) => g + 1);
-          }}
-        />
+        <ErrorBoundary what="上傳量測紀錄" onClose={() => setShowUpload(false)}>
+          <UploadModal
+            onClose={() => setShowUpload(false)}
+            onUploaded={() => {
+              setShowUpload(false);
+              setCloudGen((g) => g + 1);
+            }}
+          />
+        </ErrorBoundary>
       )}
       {showSpec && (
-        <SpecModal
-          initialPart={trace.part || ""}
-          groupNames={run ? [...new Set(run.rows.map((r) => String(r.group)))] : []}
-          onClose={() => setShowSpec(false)}
-          onSaved={() => setCloudGen((g) => g + 1)}
-        />
+        <ErrorBoundary what="料號規格" onClose={() => setShowSpec(false)}>
+          <SpecModal
+            initialPart={trace.part || ""}
+            groupNames={run ? [...new Set(run.rows.map((r) => String(r.group)))] : []}
+            onClose={() => setShowSpec(false)}
+            onSaved={() => setCloudGen((g) => g + 1)}
+          />
+        </ErrorBoundary>
       )}
-      {showRecords && <RecordsModal initialTab={showRecords} onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />}
+      {showRecords && (
+        <ErrorBoundary what="記錄庫" onClose={() => setShowRecords(false)}>
+          <RecordsModal initialTab={showRecords} onClose={() => setShowRecords(false)} onChanged={() => setCloudGen((g) => g + 1)} />
+        </ErrorBoundary>
+      )}
       {showStencil && run && (
-        <StencilModal
-          run={run}
-          onChange={(next) => setRuns((old) => old.map((r) => (r.id === next.id ? next : r)))}
-          onClose={() => setShowStencil(false)}
-        />
+        <ErrorBoundary what="鋼板設定" onClose={() => setShowStencil(false)}>
+          <StencilModal
+            run={run}
+            onChange={(next) => setRuns((old) => old.map((r) => (r.id === next.id ? next : r)))}
+            onClose={() => setShowStencil(false)}
+          />
+        </ErrorBoundary>
       )}
       {showSettings && (
-        <SettingsModal
-          wipe={Number(run?.cfg.wipe) || 5}
-          onWipeChange={(w) => {
-            if (run) setRuns((old) => old.map((r) => (r.id === run.id ? { ...r, cfg: { ...r.cfg, wipe: w } } : r)));
-          }}
-          onClose={() => setShowSettings(false)}
-          onSaved={() => setAiSel(aiSetup())}
-        />
+        <ErrorBoundary what="設定" onClose={() => setShowSettings(false)}>
+          <SettingsModal
+            wipe={Number(run?.cfg.wipe) || 5}
+            onWipeChange={(w) => {
+              if (run) setRuns((old) => old.map((r) => (r.id === run.id ? { ...r, cfg: { ...r.cfg, wipe: w } } : r)));
+            }}
+            onClose={() => setShowSettings(false)}
+            onSaved={() => setAiSel(aiSetup())}
+          />
+        </ErrorBoundary>
       )}
     </div>
   );

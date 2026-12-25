@@ -5,7 +5,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import type { AuditEntry, DbRecord, PageRecord, PlaceRef } from "./engine.mjs";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement } from "./engine.mjs";
-import { errText } from "../app/format.mts";
+import { cellText, errText } from "../app/format.mts";
 
 type Tab = "spi" | "place" | "layout" | "audit";
 const TABS: [Tab, string][] = [
@@ -670,13 +670,13 @@ function AuditPane(props: { admin: boolean }) {
               {rows.map((e, i) => (
                 <tr key={e.seq ?? "i" + i}>
                   <td>{when(e.at)}</td>
-                  <td>{ACT[e.action] || e.action}</td>
+                  <td>{ACT[e.action] || cellText(e.action)}</td>
                   <td>{e.kind === "place" ? "座標檔" : e.kind === "spec" ? "料號規格" : e.kind === "layout" ? "板面圖檔" : "量測紀錄"}</td>
-                  <td>{e.lot || "—"}</td>
-                  <td>{e.part || ""}</td>
-                  <td>{e.name || ""}</td>
-                  <td>{e.by || "—"}</td>
-                  <td className="mono">{e.sha256 ? String(e.sha256).slice(0, 10) + "…" : "舊紀錄未記錄"}</td>
+                  <td>{cellText(e.lot) || "—"}</td>
+                  <td>{cellText(e.part)}</td>
+                  <td>{cellText(e.name)}</td>
+                  <td>{cellText(e.by) || "—"}</td>
+                  <td className="mono">{typeof e.sha256 === "string" && e.sha256 ? e.sha256.slice(0, 10) + "…" : "舊紀錄未記錄"}</td>
                   {props.admin && (
                     <td>
                       {e.seq != null && e.action !== "audit_delete" && (
