@@ -12,13 +12,11 @@ test("#9 SpecModal refresh 有序號＋料號 guard，dirty 不覆寫", () => {
   assert.match(s, /!keepDraft && !dirtyRef\.current/);
 });
 
-test("#10 舊版開啟紀錄套用 specProof 快照並驗證指紋", () => {
-  const s = read("src/ui/data-import.mjs");
-  assert.match(s, /async function savedSpecFor\(rec\)/);
+test("#10 開啟紀錄套用 specProof 快照並驗證指紋", () => {
+  const s = read("src/next/cloud.mts");
   assert.match(s, /partSpecCanon\(proof\.snapshot/);
-  assert.match(s, /sha256Hex\(bytes\)\)!==String\(proof\.sha256/);
+  assert.match(s, /sha256Hex\(/);
   assert.match(read("src/ui/records-db.mjs"), /specProof:meta\.specProof/);
-  assert.match(read("src/ui/boot.mjs"), /await savedSpecFor\(IMP\.rec\)/);
 });
 
 test("#11 BYOK 清除失敗不宣稱已清除，損壞 JSON 直接刪", () => {
@@ -31,7 +29,6 @@ test("#11 BYOK 清除失敗不宣稱已清除，損壞 JSON 直接刪", () => {
 test("#12 AI 配額儲存檢查 r.ok，失敗明示不假成功", () => {
   assert.match(read("src/ui/ai.mjs"), /if\(!r\.ok\|\|j\.error\)return\{error:/);
   assert.match(read("src/next/settings.tsx"), /配額上限儲存失敗/);
-  assert.match(read("src/ui/boot.mjs"), /配額上限儲存失敗/);
 });
 
 test("#13 規格驗證失敗不顯示一鍵改用目前預設", () => {

@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import path from 'node:path';
+import { refPage } from './_ref-page.mjs';
 
 const require = createRequire(import.meta.url);
-const { loadCore, baseState, HTML, withIdb } = require('./_load.js');
-const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
+const { loadCore, baseState } = require('./_load.js');
 const c = loadCore();
 
 function mulberry32(a) {
@@ -125,38 +124,8 @@ test('detectIssues 孤立極端焊墊中 Poisson 門檻小於 0.0001 時採用�
   }
 });
 
-test('reportMd 包含一至九完整標準章節，且與 renderReport 標題完全對齊', { skip: !JSDOM && '未安裝 jsdom' }, async () => {
-  const html = fs.readFileSync(HTML, 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
-  const dom = new JSDOM(html, {
-    runScripts: 'dangerously',
-    url: 'https://example.test/',
-    beforeParse(w) {
-      w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
-        get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})),
-        set: (t, k, v) => { t[k] = v; return true; }
-      });
-      Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', {
-        get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; }
-      });
-      w.Element.prototype.scrollIntoView = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {} });
-      w.ResizeObserver = class { observe() {} };
-      w.scrollTo = () => {};
-      w.Chart = class { constructor() {} destroy() {} static register() {} };
-      Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_MODULES = { bootSample: true };
-      withIdb(w);
-    }
-  });
-
-  const w = dom.window;
-  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-  for (let i = 0; i < 200; i++) {
-    if ((w.SPI_MODULES.S.F&&w.SPI_MODULES.S.F.meta&&w.SPI_MODULES.S.F.meta.modes)) break;
-    await tick(20);
-  }
-
-  const md = w.SPI_MODULES.reportMd();
+test('reportMd 包含一至九完整標準章節，順序正確', () => {
+  const md = refPage().window.SPI_MODULES.reportMd();
   // Check that all 9 chapters are present in exact order
   const chapters = [
     '## 一、執行摘要',

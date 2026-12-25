@@ -3,13 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
+import { CLASSIC } from "./_ref-page.mjs";
 import * as core from "../src/core/core.mjs";
 import { buildCompare, issueKey } from "../src/app/compare.mts";
-const require = createRequire(import.meta.url);
-const { HTML, withIdb } = require("./_load.js");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 10000) {
@@ -34,32 +32,13 @@ test("compare：判定、群組列與問題比對直接取 compareRuns() 與 det
   assert.equal(v.cats.reduce((s, c) => s + c.b[0], 0), FB.filter((x) => x.lv === "ng").length);
 });
 
-test("預覽頁：比較與報告的數字與現行版試產比較相同；報告主數字＝第 1 層；本機檔案加成新回合", async () => {
-  // 現行版：範例資料開局（兩個回合），到「試產比較」
-  const classic = new JSDOM(fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, ""), {
-    runScripts: "dangerously", url: "https://example.test/",
-    beforeParse(cw) {
-      cw.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => { t[k] = v; return true; } });
-      cw.Element.prototype.scrollIntoView = () => {};
-      cw.matchMedia = () => ({ matches: false, addEventListener() {} });
-      cw.ResizeObserver = class { observe() {} disconnect() {} };
-      cw.scrollTo = () => {};
-      cw.Chart = class { constructor() {} destroy() {} static register() {} };
-      withIdb(cw);
-      cw.SPI_MODULES = { bootSample: true };
-    },
-  });
+test("預覽頁：比較與報告的數字與舊版試產比較的凍結結果相同；報告主數字＝第 1 層；本機檔案加成新回合", async () => {
   const html = await renderNextHtml({ minify: false });
   const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true, beforeParse(nw) { Object.assign(nw, { TextDecoder }); } });
   const w = dom.window, d = w.document;
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "現行版範例兩個回合");
-    hook.renderCompare();
-    const cd = classic.window.document;
-    const cTitle = cd.querySelector("#cmpTitle").textContent, cText = cd.querySelector("#cmpText").textContent;
-    const cRows = [...cd.querySelectorAll("#cmpTbl tbody tr")].map((tr) => tr.querySelector("td").textContent);
-
+    // 舊版「試產比較」對同兩個範例回合顯示的結果（退役前凍結）
+    const { title: cTitle, text: cText, groups: cRows } = CLASSIC.compare;
     (await until(() => btn(d, "載入範例資料"), "新版面載入頁")).click();
     await until(() => btn(d, "填入範例值"), "範例");
     btn(d, "填入範例值").click();
@@ -69,10 +48,10 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     const l1 = head.textContent;
     btn(d, "比較與報告").click();
     const verdict = await until(() => d.querySelector("[data-testid=cmp-verdict]"), "回合比較");
-    assert.equal(verdict.querySelector("h2").textContent, cTitle, "判定句＝現行版");
-    assert.equal(verdict.querySelector("p").textContent, cText, "摘要句（群組數、不良率、p 值、問題數）＝現行版");
+    assert.equal(verdict.querySelector("h2").textContent, cTitle, "判定句＝凍結結果");
+    assert.equal(verdict.querySelector("p").textContent, cText, "摘要句（群組數、不良率、p 值、問題數）＝凍結結果");
     const nRows = [...d.querySelectorAll("[data-testid=cmp-table] tbody tr")].map((tr) => tr.querySelector("th").textContent);
-    assert.deepEqual(nRows, cRows, "群組列＝現行版");
+    assert.deepEqual(nRows, cRows, "群組列＝凍結結果");
     assert.match(d.body.textContent, /全板比較，不隨分析範圍變動/);
     assert.equal(d.querySelectorAll("svg.bars").length, 2);
 
@@ -88,14 +67,6 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     assert.match(rep.textContent, /範例料號，A1，TOP，工單 W-0001/);
     assert.ok(btn(d, "列印或存成 PDF"));
     assert.ok(selB);
-
-    // 現行版：只改 B 套用的規格，摘要與列不得再顯示整體方向。
-    hook.S.runs[1].cfg.specs.volume = { lsl: 90, usl: 110, tgt: 100 };
-    hook.renderCompare();
-    assert.match(cd.querySelector("#cmpTitle").textContent, /不可直接比較/);
-    assert.match(cd.querySelector("#cmpIss").textContent, /A 套用規格.*B 套用規格/s);
-    assert.match(cd.querySelector("#cmpIss").textContent, /90–110/);
-    assert.doesNotMatch(cd.querySelector("#cmpTbl tbody tr").textContent, /p [<=]/);
 
     // 本機檔案：加成新回合（範例回合移除），兩個檔案後可比較、可移除
     const csv = fs.readFileSync(new URL("./fixtures/stable-25.csv", import.meta.url), "utf8").replace("高度,", "高度 µm,");
@@ -117,6 +88,5 @@ test("預覽頁：比較與報告的數字與現行版試產比較相同；報�
     await until(() => /已載入 1 個回合/.test(d.querySelector("[data-testid=runs]").textContent), "移除後剩 1 個");
   } finally {
     dom.window.close();
-    classic.window.close();
   }
 });

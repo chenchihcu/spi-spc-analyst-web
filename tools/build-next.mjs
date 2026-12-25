@@ -1,12 +1,12 @@
-// 新版面預覽：把 src/next/main.tsx（React＋TypeScript）打包成單一離線 HTML。
+// 把 src/next/main.tsx（React＋TypeScript）打包成單一離線 HTML；正式站、離線版與測試共用。
 // 用法：node tools/build-next.mjs                 → 寫入 .build/spi-spc-next.html
 //       node tools/build-next.mjs --out <path>    → 寫到指定位置
-// 預覽頁和正式首頁（spi-spc.html、dist/）分開，不影響正式站。
+// 只寫到 .build/，不影響正式站（部署產物由 tools/build-cloudflare.mjs 產生）。
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
-import { aiProvidersMetaPlugin } from "./build-spa.mjs";
+import { aiProvidersMetaPlugin } from "./ai-meta-plugin.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -15,7 +15,7 @@ export async function renderNextHtml(opts = {}) {
 }
 
 /** 新版面首頁與打包進去的模組清單（發布檢查用 modules 掃本專案自己的原始碼，不掃第三方套件） */
-export async function renderNextBundle({ minify = true } = {}) {
+export async function renderNextBundle({ minify = true, entry = join(root, "src", "next", "main.tsx") } = {}) {
   const out = await build({
     root,
     configFile: false,
@@ -27,7 +27,7 @@ export async function renderNextBundle({ minify = true } = {}) {
       write: false,
       minify: minify ? "esbuild" : false,
       target: "es2022",
-      lib: { entry: join(root, "src", "next", "main.tsx"), formats: ["iife"], name: "SPI_NEXT", fileName: "next" },
+      lib: { entry, formats: ["iife"], name: "SPI_NEXT", fileName: "next" },
     },
   });
   const res = Array.isArray(out) ? out[0] : out;

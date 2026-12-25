@@ -1,4 +1,4 @@
-/* render/view3d.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+/* render/view3d.mjs */
 import { DEFECTS, GERBER, HIGH_DENSITY_3D_THRESHOLD, METRICS, S, aperture, classify, clsOf, computeLocalOosDensity, densityColor, f, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, mean, padThk, realXY, scopeIsNarrow, specTgtFallback, zoneOf } from "../core/core.mjs";
 import { divColor } from "./pareto-cross.mjs";
 import { curRun, esc } from "../ui/data-import.mjs";
@@ -451,20 +451,6 @@ function highlightSelectedPad3D(padRow){
   }
 }
 
-function focusPad3D(padOrRow){
-  if(!T.ok||!T.cam||!T.root)return;
-  const all=S.rows,P=pos3D(all);
-  const r=typeof padOrRow==="string"?all.find(x=>x.pad===padOrRow&&(x.board===S.board||!S.board)):padOrRow;
-  if(!r)return;
-  const pos=P.get(r);
-  if(!pos)return;
-  const E=ext3D(P),cx=(E.x0+E.x1)/2,cy=(E.y0+E.y1)/2;
-  T.tx=pos.x-cx;
-  T.tz=cy-pos.y;
-  highlightSelectedPad3D(r);
-  if(typeof draw3==="function")draw3();
-}
-
 function createSolderPasteGeometry(w,h,d,r,ex,shape){
   const pkMicron=(r&&r.peaking!=null)?Math.max(0,r.peaking):0;
   const hPeak=(pkMicron*ex)/1000;
@@ -885,7 +871,7 @@ function pos3DNote(){
     P.size?size3DNote(ext3D(P)):""
   ].filter(Boolean).join(" · ");
 }
-function build3D(){safeBoard2D();updateGrid3dWarn(S.rows?pos3D(S.rows):null);if(!T.ok||!window.THREE||!T||!T.root||!T.root.children)return;const A=S.A;while(T.root.children.length){dispose3DNode(T.root.children.pop())}
+function build3D(){safeBoard2D();updateGrid3dWarn(S.rows?pos3D(S.rows):null);if(!T.ok||!window.THREE||!T||!T.root||!T.root.children)return;while(T.root.children.length){dispose3DNode(T.root.children.pop())}
   const all=S.rows,P=pos3D(all);
   if(!P.size){T.meshes=[];draw3();show3DFallback("此回合沒有焊墊座標，也沒有可對應的元件中心座標，無法繪製 3D。請改看下方「本板 vs 全體」。");$("#view3d .webgl-fallback").dataset.diag="1";return}
   const curLayout=(typeof curRun==="function"&&curRun()?.info?.layout)||null;
@@ -1093,8 +1079,4 @@ function clear3DEmpty(){updateGrid3dWarn(null);
   $$("#p-sim3d canvas").forEach(c=>{const x=c.getContext&&c.getContext("2d");if(x)x.clearRect(0,0,c.width,c.height)});
   const h=$("#hud");if(h)h.textContent="尚未載入量測資料"}
 async function render3D(){if(!(S.rows&&S.rows.length)){clear3DEmpty();return}safeBoard2D();updateGrid3dWarn(S.rows?pos3D(S.rows):null);if(!window.THREE){$("#hud").textContent="載入 3D 元件中…";try{await ensureThree()}catch(e){}if(S.tab!=="sim3d")return}if(!init3D()){safeBoard2D();return}size3();build3D()}
-
-
-let playT=0;function stopPlay(){clearInterval(playT);playT=0;$("#btnPlay").setAttribute("aria-pressed","false");$("#btnPlay").textContent="逐板播放"}
-function __set_playT(v){playT=v;return v}
-export { DIAG3D_TIP, T, __set_playT, build3D, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, check3DRender, clear3DEmpty, clear3DFallback, createSolderPasteGeometry, diag3D, dispose3D, dispose3DNode, draw3, drawCrossSectionProfile, ensureThree, ext3D, ext3DWithLayout, fit3D, focusPad3D, fwdLayoutTransform, gerberPadToBoard, getRealDefectMat, getRealPasteMat, getSolderGrainTexture, highlightSelectedPad3D, init3D, invLayoutTransform, loadScript, padAperture3D, pick, playT, pos3D, pos3DNote, realDefectMats, realPasteMat, render3D, renderBoard2D, resolveComponentSpec, safeBoard2D, selectPadForProfile, selectedHighlightMesh, set3DCtrls, show3DFallback, size3, size3DNote, solderGrainTex, spreadOffset, statusCol, stopPlay, threeP, updateGrid3dWarn };
+export { T, build3D, dispose3D, draw3, drawCrossSectionProfile, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, renderBoard2D, statusCol, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, createSolderPasteGeometry, diag3D, getRealPasteMat, getSolderGrainTexture, pick, resolveComponentSpec, safeBoard2D, selectPadForProfile, size3DNote };

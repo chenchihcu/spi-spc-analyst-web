@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
+import { refPage } from "./_ref-page.mjs";
 const require = createRequire(import.meta.url);
-const { HTML, withIdb } = require("./_load.js");
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,12 +48,6 @@ function stubs(w, calls) {
   };
 }
 
-function classicPage(calls) {
-  return new JSDOM(fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, ""), {
-    runScripts: "dangerously", url: "https://example.test/",
-    beforeParse(cw) { stubs(cw, calls); withIdb(cw); cw.SPI_MODULES = { bootSample: true }; },
-  });
-}
 async function nextPage(calls) {
   const dom = new JSDOM(await renderNextHtml({ minify: false }), { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true, beforeParse(w) { stubs(w, calls); } });
   const d = dom.window.document;
@@ -73,37 +67,37 @@ function captureDownloads(w) {
   return got;
 }
 
-test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容與現行版相同，結果進入報告", async () => {
+test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容與共用函式相同，結果進入報告", async () => {
   const cCalls = [], nCalls = [];
-  const classic = classicPage(cCalls);
+  const ref = refPage({ stubs: (rw) => stubs(rw, cCalls) });
   const dom = await nextPage(nCalls);
   const w = dom.window, d = w.document;
   const q = (id) => d.querySelector(`[data-testid=${id}]`);
   const tab = (label) => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === label);
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     const runName = hook.curRun().name;
     const got = captureDownloads(w);
 
     btn(d, "比較與報告").click();
     (await until(() => tab("AI 診斷"), "AI 診斷分頁")).click();
     await until(() => q("ai"), "AI 卡");
-    // 預覽送出內容＝現行版同一回合的統計摘要
+    // 預覽送出內容＝同一回合直接用 apiPayload() 算出的統計摘要
     const det = q("ai").querySelector("details");
     det.open = true;
     det.dispatchEvent(new w.Event("toggle"));
     const pre = await until(() => q("ai").querySelector("pre"), "送出內容預覽");
-    const ref = JSON.parse(JSON.stringify(hook.apiPayload(false, runName)));
-    assert.deepEqual(JSON.parse(pre.textContent), ref, "送出內容與現行版相同");
+    const want = JSON.parse(JSON.stringify(hook.apiPayload(false, runName)));
+    assert.deepEqual(JSON.parse(pre.textContent), want, "送出內容與共用函式相同");
 
     q("ai-run").click();
     await until(() => /^完成 · /.test(q("ai-state").textContent), "AI 完成");
     assert.equal(nCalls.length, 1);
-    assert.deepEqual(nCalls[0].body.payload, ref, "實際送出的內容");
+    assert.deepEqual(nCalls[0].body.payload, want, "實際送出的內容");
     assert.equal(nCalls[0].headers["X-AI-Provider"], hook.loadAiCfg().activeProvider);
     assert.match(q("ai-state").textContent, /模型 test-model/);
-    assert.equal(q("ai-out").querySelector("div").innerHTML, hook.mdLite(AI_TEXT), "結果的呈現與現行版相同");
+    assert.equal(q("ai-out").querySelector("div").innerHTML, hook.mdLite(AI_TEXT), "結果的呈現與共用函式相同");
 
     // 匯出：AI 報告與含 AI 段落的分析報告
     tab("匯出與分享").click();
@@ -122,7 +116,7 @@ test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容�
     const rep = await (await fresh("rep-md")).blob.text();
     assert.ok(rep.includes("### AI 品質工程診斷摘要") && rep.includes(AI_TEXT), "分析報告含 AI 段落");
 
-    // PDF：檔名規則與現行版相同（時間戳記除外），內容是多頁 PDF
+    // PDF：檔名規則與共用函式相同（時間戳記除外），內容是多頁 PDF
     const pdf = await fresh("rep-pdf");
     const stamp = (n) => n.replace(/_\d{8}-\d{4}(_lite)?\.pdf$/, "");
     assert.equal(stamp(pdf.name), stamp(hook.pdfFileName()), "PDF 檔名");
@@ -135,11 +129,11 @@ test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容�
     const lite = await fresh("rep-pdf-lite");
     assert.match(lite.name, /_lite\.pdf$/);
 
-    // 3D 快照：沒有 WebGL 時照實說明（與現行版訊息相同）
+    // 3D 快照：沒有 WebGL 時照實說明
     (await exportBtn("snap-3d")).click();
     await until(() => /無法匯出 3D 快照：環境不支援 WebGL/.test(q("exp-msg").textContent), "3D 快照說明");
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });

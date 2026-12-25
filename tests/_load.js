@@ -4,7 +4,7 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 // 頁面測試用的建置：入口為 tests/_entry.mjs（攤平成 window.SPI_MODULES），來源比輸出新時才重建
-const HTML = path.join(ROOT, ".build", process.env.SPI_TEST_MINIFY === "1" ? "spi-spc.test.min.html" : "spi-spc.test.html");
+const HTML = path.join(ROOT, ".build", "spi-spc.test.html");
 function newestMtime(dir) {
   let t = 0;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -15,7 +15,7 @@ function newestMtime(dir) {
 }
 function ensureTestHtml() {
   const inputs = [path.join(ROOT, "src"), path.join(ROOT, "lib")];
-  const files = ["tools/build-spa.mjs", "tests/_entry.mjs", "tests/_entry-options.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
+  const files = ["tools/build-next.mjs", "tools/ai-meta-plugin.mjs", "tests/_entry.mjs", "tests/_build-test-html.mjs"].map((f) => path.join(ROOT, f));
   const newest = Math.max(...inputs.map(newestMtime), ...files.map((f) => fs.statSync(f).mtimeMs));
   const built = fs.existsSync(HTML) ? fs.statSync(HTML).mtimeMs : 0;
   if (built < newest) {

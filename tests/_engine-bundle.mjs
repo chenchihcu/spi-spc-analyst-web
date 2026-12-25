@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
-import { aiProvidersMetaPlugin } from "../tools/build-spa.mjs";
+import { aiProvidersMetaPlugin } from "../tools/ai-meta-plugin.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 let ENGINE = null;

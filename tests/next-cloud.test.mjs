@@ -1,5 +1,5 @@
 // 新版面的雲端紀錄：用真的 Worker＋D1 測試台（_cloud-harness）存一筆立榮橫排量測紀錄、受控座標檔與料號預設規格，
-// 在新版面列出、搜尋、開啟，確認製程資料帶入且鎖住、座標檔與規格的說明，以及主數字與現行版開啟同一筆紀錄時相同。
+// 在新版面列出、搜尋、開啟，確認製程資料帶入且鎖住、座標檔與規格的說明，以及主數字與舊版開啟同一筆紀錄時的凍結結果相同。
 // 另測：指紋不符停止開啟、高度欄沒標單位時讓使用者選、沒有座標檔與規格時照實說明。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,11 +8,9 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
+import { CLASSIC } from "./_ref-page.mjs";
 import * as core from "../src/core/core.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const { HTML, withIdb } = require("./_load.js");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 10000) {
@@ -74,11 +72,10 @@ function setVal(w, input, v) {
   input.dispatchEvent(new w.Event("input", { bubbles: true }));
 }
 
-test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字與現行版開啟同一筆相同", async () => {
+test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字與舊版開啟同一筆的凍結結果相同", async () => {
   const { h, spi } = await seed();
   const dom = await nextPage(h);
   const w = dom.window, d = w.document;
-  let classic;
   try {
     const panel = await until(() => d.querySelector("[data-testid=cloud-panel]"), "雲端紀錄區");
     await until(() => panel.querySelectorAll(".recs li").length === 1, "清單 1 筆");
@@ -114,45 +111,23 @@ test("雲端紀錄：列出、搜尋、開啟後帶入製程資料，主數字�
     const head = await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
     assert.match(d.querySelector(".trace").textContent, /PW.*V1.*TOP.*工單 WO-9.*量測 2026-12-01.*8 片/);
 
-    // 現行版開啟同一筆紀錄（自動套用）→ 量測列、規格與主數字要一樣
-    classic = new JSDOM(fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, ""), {
-      runScripts: "dangerously", url: "https://example.test/",
-      beforeParse(cw) {
-        cw.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => { t[k] = v; return true; } });
-        cw.Element.prototype.scrollIntoView = () => {};
-        cw.matchMedia = () => ({ matches: false, addEventListener() {} });
-        cw.ResizeObserver = class { observe() {} disconnect() {} };
-        cw.scrollTo = () => {};
-        Object.assign(cw, { Response, DecompressionStream, TextDecoder });
-        withIdb(cw);
-        installBrowserCloud(cw, h);
-        cw.SPI_MODULES = { bootSample: true };
-      },
-    });
-    const hook = classic.window.SPI_MODULES;
-    await hook.RecDB.ready;
-    const rec = (await hook.RecDB.list()).find((r) => r.id === spi.id);
-    await hook.openRecord(rec, { autoApply: true });
-    await until(() => hook.S.rows.length === 64 && hook.S.partSpec, "現行版套用完成");
-    const res = hook.currentAnalysisResult();
-    assert.equal(head.textContent, res.headline, "焦點問題句與現行版相同");
+    // 舊版開啟同一筆紀錄時的主數字、6 項平均與 Cpk、元件群組（退役前凍結）
+    const res = CLASSIC.cloud;
+    assert.equal(head.textContent, res.headline, "焦點問題句與凍結結果相同");
     const ppm = [...d.querySelectorAll(".tile")].find((t) => t.textContent.startsWith("實際不良 PPM"));
     assert.equal(ppm.textContent.replace("實際不良 PPM", ""), res.defectPpm == null ? "—" : Math.round(res.defectPpm).toLocaleString("zh-Hant"));
-    assert.equal(hook.S.specSrc, "part");
-    // 6 項總表的平均與 Cpk、熱圖的元件群組＝現行版同一份量測列與規格算出的值
+    // 6 項總表的平均與 Cpk、熱圖的元件群組＝凍結的值
     const f = (v, dd) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: dd, maximumFractionDigits: dd }) : "—");
     for (const tr of d.querySelectorAll("table.mt tbody tr")) {
-      const A = hook.analyze({ ...hook.S, metric: tr.dataset.metric });
+      const A = res.metrics[tr.dataset.metric] || { mean: null, cpk: null }; // 這筆紀錄沒有偏移量，應顯示「—」
       const cells = tr.querySelectorAll("td");
-      assert.equal(cells[1].textContent, f(A.gMean, 1), tr.dataset.metric + " 平均");
-      assert.ok(cells[3].textContent.startsWith(f(A.cap.cpk, 2)), tr.dataset.metric + " Cpk");
+      assert.equal(cells[1].textContent, f(A.mean, 1), tr.dataset.metric + " 平均");
+      assert.ok(cells[3].textContent.startsWith(f(A.cpk, 2)), tr.dataset.metric + " Cpk");
     }
     const groups = [...d.querySelectorAll(".heat thead th[scope=col]")].map((th) => th.textContent.trim()).sort();
-    assert.deepEqual(groups, [...new Set(hook.S.rows.map((r) => r.group))].sort(), "元件群組（來自座標檔封裝）相同");
-    await sleep(500); // 現行版套用後還會非同步讀板面圖檔；等它結束再關頁
+    assert.deepEqual(groups, res.groups, "元件群組（來自座標檔封裝）相同");
   } finally {
     dom.window.close();
-    if (classic) classic.window.close();
     h.close();
   }
 });

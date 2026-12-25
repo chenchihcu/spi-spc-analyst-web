@@ -15,8 +15,7 @@ const read = (f) => (fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.jo
 const out = {};
 const put = (k, status, messages) => (out[k] = { status, messages });
 // 掃描對象是實際部署的首頁：tools/release-home.mjs 用 build:cloudflare 同一個 renderNextHtml 建置 .build/release-home.html，
-// 並列出打包進首頁的本專案原始碼（除錯殘留只掃這些，不掃 React 等第三方套件）。舊版 spi-spc.html 已不部署，
-// 只用於下方 sync 關卡與共用模組測試（健檢 H4：以前版本、除錯殘留、CDN 鎖版都在掃 spi-spc.html）。
+// 並列出打包進首頁的本專案原始碼（除錯殘留只掃這些，不掃 React 等第三方套件）。
 let html = "", homeSrc = "", homeErr = "";
 try {
   const j = JSON.parse(String(execSync("node tools/release-home.mjs", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 })).trim().split("\n").pop());
@@ -57,12 +56,10 @@ try {
 // 3. 除錯殘留
 {
   const pats = { "console 輸出": /console\.(log|debug|warn|error)\(/g, debugger: /\bdebugger\s*;/g, "alert()": /\balert\(/g, "TODO/FIXME": /\b(TODO|FIXME|HACK|XXX)\b/g, "本機位址": /localhost|127\.0\.0\.1|0\.0\.0\.0/g };
-  // 下列五條是故障時的可見診斷／防呆紀錄；只允許這些精確呼叫，其他 console 輸出仍須審查。
+  // 下列是故障時的可見診斷／防呆紀錄；只允許這些精確呼叫，其他 console 輸出仍須審查。
   const approvedDiagnostics = [
     'console.warn("3D 錫膏模擬未繪出畫面：",why,d)',
     'console.error("3D 頁側欄更新失敗：",e)',
-    'console.warn("未知匯出項目：",type)',
-    'console.warn("Export item error:", t, e)',
     'console.warn("問題偵測進度回報失敗：",e)'
   ];
   // 判斷是否有後端的那一行（HAS_API）刻意列出本機位址，供本機測試分享功能，不算殘留
@@ -93,17 +90,7 @@ try {
     put("docs", st, m);
   }
 }
-// 4b. spi-spc.html 必須等於 src/ 的建置結果（lib 正本改由建置直接匯入，不再有內嵌副本）
-{
-  try {
-    const r = execSync("node tools/build-spa.mjs --check", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    put("sync", "pass", [`FACT: ${String(r).trim()}`]);
-  } catch (e) {
-    const detail = String(e.stdout || e.stderr || e.message || "").trim().split("\n")[0].slice(0, 200);
-    put("sync", "fail", [`FACT: spi-spc.html 與 src/ 建置結果不一致 ${detail}`, "NEXT: 執行 node tools/build-spa.mjs 重新建置並一併提交"]);
-  }
-}
-// 4c. 統計輸出必須與基準檔逐位元一致（基準檔隨統計變更一併更新並說明原因）
+// 4b. 統計輸出必須與基準檔逐位元一致（基準檔隨統計變更一併更新並說明原因）
 {
   try {
     const r = execSync("node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

@@ -36,14 +36,14 @@
 ## 統計方法重點
 
 - **製程能力**：Cp／Cpk 用組內 σ（同板、同元件群組內的合併標準差），Pp／Ppk 用長期 σ（扣除群組平均）。全部元件模式下逐群組計算並以最差群組為代表，預估 PPM 為各群組加權；Cpk 附 95% 信賴區間（NIST 公式）；製程未穩定時標示「僅供參考」。
-- **非常態能力分析 (RFC-SPI-2026-001)**：結合 Anderson-Darling 檢定，偏態或厚尾數據可自動或手動切換 Box-Cox 冪次轉換、Johnson SB/SU/SL 體系轉換，或採 ISO 21747 經驗百分位數法，客觀評估非常態 PPM 與能力指標。
+- **常態檢定**：Anderson-Darling 與 Shapiro-Wilk 並列；資料不符常態時在製程能力旁揭露。
 - **3D 微觀形貌指標 (RFC-SPI-2026-001)**：擴充五大幾何指標——相鄰焊墊橋接間距餘裕（Bridge Margin）、脫模拉尖（Peaking）、頂部平整度/共面性（Coplanarity）、孔壁覆蓋率（Coverage）與坍塌（Slump），連動 3D 沉積幾何拉尖渲染。
 - **停線時效衰退模型 (RFC-SPI-2026-001)**：以時間戳記差分模型自動標定「停線首片（First Print After Pause）」，迴歸停線靜置時間（Dwell Time）與體積衰退曲線，推算產線安全靜置上限。
 - **印刷機閉環補償 (RFC-SPI-2026-001)**：滾動阻尼濾波計算印刷機台即時補償向量（Offset X/Y 與角度 Theta），設置 Clamp 上限防護，並提供動態 AGI 鋼板擦拭觸發指標。
 - **空間自相關分析 (RFC-SPI-2026-001)**：實作空間統計自相關引擎，以全局 Moran's I 與局部 LISA 聚類熱圖（High-High/Low-Low）精準標定頂針懸空與載具局部塌陷熱區。
 - **管制圖體系**：S 圖中心線 c4(n)·σ̂、界限 ±3σ̂√(1−c4²)；不良率採 Laney P′ 圖（板間過度離散時放寬界限，揭露 σz）；判異規則依圖別套用；擴充 Xbar-R 管制圖（AIAG 常數）與 Hotelling T² 多變量管制圖；以 FastMCD 2D 雙變數離群值演算法進行卡方門檻保護。
 - **失效模式交叉比對**（交叉驗證頁）：12 種錫膏印刷失效模式，各列支持與矛盾證據，證據分屬形狀、時間、空間、設計、對位、量測六個獨立面向；至少兩個面向支持、含必要面向且無矛盾才判「可能」；連動 SPI 製程知識庫 R001–R030。
-- **結構化報告與分享**：支援多頁整頁結構化 PDF 報告輸出，嵌入 Noto Sans TC TrueType 子集中文字型（無豆腐字）；提供 Web Share 原生分享與整頁安全轉寄（#mail，mailto 1800 字元截斷防護）。
+- **結構化報告與分享**：支援多頁整頁結構化 PDF 報告輸出，嵌入 Noto Sans TC TrueType 子集中文字型（無豆腐字）。
 
 ## 資料格式
 
@@ -65,7 +65,7 @@
 - **通用格式**：一列一筆量測，依欄名自動對應（也可存成機台格式設定檔）。
 - **立榮電子**：一列一個焊墊，各板量測橫向排列（`Component ID`、`PAD ID`、`Height(%)1`、`Volume(%)1`、`Area(%)1`、`Result1`…`Result20`）。系統轉成一列一筆；高度 % 依鋼板厚度換算成 µm，**匯入前請先確認鋼板厚度**。TOP、BOT 各匯入成一個回合（依檔名判斷，也可手動指定）。
 - **座標檔（選用）**：Layout 匯出的元件座標（`PartType`、`RefDes`、`X`、`Y`、`Layer`、`Orient.`），以位號對應補上板面位置並依封裝分群；單位 mil／mm／inch 可自動判斷。座標檔只有元件中心，同一元件的焊墊位置為近似。
-- 新增其他加工廠格式時，在 `spi-spc.html` 的「加工廠 SPI格式」選單加一個選項，並在 `convertImp` 加入對應的轉換。
+- 新增其他加工廠格式時，在 `src/domain/measure-file.mjs` 加入欄位判讀與轉換，伺服器端 `lib/controlled-import.mjs` 同步。
 
 ## 開發與測試
 
@@ -94,12 +94,11 @@ npm run release-check:scans # 僅發布掃描，不執行測試，不代表完�
 ## 發版流程（每次改版必做）
 
 1. **版本一致性**：依 SemVer 更新版本號，確保以下各處一致：
-   - `spi-spc.html` 內的 `#appVer`
    - `lib/version.mjs` 的 `APP_VERSION`
    - `CHANGELOG.md` 最上方條目
    - `package.json` 的 `version`
 
-   主頁 `#appBuilt` 與 `lib/version.mjs` 的 `APP_BUILT` 固定為預設值 `0000-00-00 00:00:00`，不要手改；`npm run build:cloudflare` 會把 build 當下的時間（UTC+8，`YYYY-MM-DD HH:mm:ss`）寫入 `dist/index.html` 與 `.build/build-info.mjs`，登入頁由後者讀取。
+   首頁的版本取自 `lib/version.mjs`；`APP_BUILT` 固定留空，不要手改。`npm run build:cloudflare` 會把 build 當下的時間（UTC+8，`YYYY-MM-DD HH:mm:ss`）寫入 `dist/index.html` 與 `.build/build-info.mjs`，登入頁由後者讀取。
 2. **本機驗證閘門**：
    - 執行 `npm run release-check`，內含完整測試，不先另跑 `npm test`。`BLOCKED` 停止發布；`NEEDS REVIEW` 須判讀並記錄各項警告，不得宣稱 `READY`。
    - 若同一份內容、相依與環境已有完整測試通過證據，可改跑 `npm run release-check:scans`；結果為 `SCAN ONLY`、測試為 `not-run`，須另附有效測試證據。掃描失敗仍回報 `BLOCKED` 並以非零碼退出；掃描警告仍須判讀。
@@ -111,8 +110,6 @@ npm run release-check:scans # 僅發布掃描，不執行測試，不代表完�
 4. **線上版本與功能核對**：
    - 開啟正式站點 URL，核對頁首顯示的版本號與更新時間與步驟 1 完全相符。
    - 檢查登入、`/__me`、`/api/records` 正常運作，且瀏覽器 Console 無任何未預期錯誤。
-5. **claude.ai 成品同步（選用）**：
-   - 若同步維護 claude.ai 成品，使用同一份 `spi-spc.html` 更新 claude.ai 成品「SPI·SPC 分析台」，核對頁首版本與更新時間一致。
 
 ## 已知限制
 

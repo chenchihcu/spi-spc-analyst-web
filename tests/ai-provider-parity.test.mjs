@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { AI_CHECK_MODELS_BTN, AI_PROVIDER_CATALOG } from '../lib/ai-providers.mjs';
 import { formatUpstreamFailureMessage } from '../cloudflare/ai.mjs';
 
-const html = readFileSync(new URL('../spi-spc.html', import.meta.url), 'utf8');
+const html = ['ui/ai.mjs', 'next/ai.tsx', 'next/settings.tsx', 'next/engine.mjs'].map((f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
 const server = readFileSync(new URL('../cloudflare/ai.mjs', import.meta.url), 'utf8');
 
 test('後端錯誤訊息不比對服務商名稱；三個服務商用同一個按鈕名稱', () => {
@@ -20,7 +20,7 @@ test('後端錯誤訊息不比對服務商名稱；三個服務商用同一個�
 });
 
 test('頁面 AI 設定不手寫各服務商欄位，按鈕名稱與型錄相同', () => {
-  assert.match(html, new RegExp(`const AI_CHECK_MODELS_BTN="${AI_CHECK_MODELS_BTN}"`));
+  assert.match(html, new RegExp(`AI_CHECK_MODELS_BTN\\s*=\\s*"${AI_CHECK_MODELS_BTN}"`));
   assert.doesNotMatch(html, /更新模型清單/);
   assert.doesNotMatch(html, /data-ai-prov="(?:openai|antigravity|nvidia)"/, '服務商切換鈕由型錄產生');
   // 金鑰只在伺服器（階段 1-5 拿掉 BYOK）：頁面不留金鑰輸入欄、清除入口，也不送金鑰標頭

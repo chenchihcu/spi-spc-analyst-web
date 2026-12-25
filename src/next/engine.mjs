@@ -10,7 +10,7 @@ import { getT2BoardsData } from "../render/advanced.mjs";
 import { arGroupVerdict, arPadLevel, relChartData } from "../render/advanced-data.mjs";
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../next/report-export.mjs";
-import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
+import { aiAnalyzeStream, aiModelOptions, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
 import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layoutQueueError, recCheck as checkMeta, recordView, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
 import { deepClean } from "../next/boot-share.mjs";
 import { saveControlledPlacement } from "../ui/data-import.mjs";
@@ -394,7 +394,7 @@ export async function savePlacement(file, part, rev, side, unit) {
   return (await saveControlledPlacement(file, part, rev, side, unit)).rec;
 }
 
-export { correctionChoices, LAYOUT_LAYER_NAME };
+export { LAYOUT_LAYER_NAME };
 
 /* ---------- 這台瀏覽器的舊資料（IndexedDB「spi-records」，v10.3.0 前本機存的紀錄；與現行版 LocalRec 同一份，只讀） ---------- */
 
@@ -1066,7 +1066,7 @@ export function runsFromShare(d) {
   });
 }
 
-export { adminUsersList, setAdminRole, partSpecBodyCheck, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified };
+export { adminUsersList, setAdminRole, partSpecBodyCheck, aiModelOptions, checkAiModels, saveAiLimitsToServer, aiServerInfo, mdLite, checkMeta, partSpecCheck, partSpecCanon, PART_SPEC_SCHEMA, PART_SPEC_METRICS, DEF_SPECS, loadAiCfg, saveAiCfg, AI_PROVIDERS_META, effectiveModelOf, aiEffortApplies, AI_EFFORT_OPTION_TEXT, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified };
 
 /* ---------- 共用狀態 S 的隔離（健檢 M9） ----------
  * 同步的計算函式（畫面 render 期間呼叫）借用 S 算完就還原，不留下改動；
