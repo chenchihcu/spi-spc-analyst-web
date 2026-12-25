@@ -2,7 +2,8 @@
    數字、顏色與說明來自 engine 的 sim3dTerrain／sim3dView／sim3dPart（和 3D 快照、PDF 同一份），場景由 render/sim3d-scene.mjs 畫。
    量到的照實畫，推估的寫明，沒有依據的不畫。 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boardVsAll, createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } from "./engine.mjs";
+import { createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } from "./engine.mjs";
+import { useCalc } from "./use-calc.tsx";
 import type { Run, Scope, Sim3dTerrain, Sim3dView, SimColor, SimViewer } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { SIM_STAMP } from "../app/sim3d.mts";
@@ -153,7 +154,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
 
   const part = useMemo(() => (on && t && comp != null && comp < t.model.comps.length ? sim3dPart(props.run, props.scope, { boards: t.use, comp, metric }) : null), [on, t, comp, metric]);
   const cur = src === "one" && view ? view.board : null;
-  const cmp = useMemo(() => (on && cur ? boardVsAll(props.run, props.scope, props.metric, cur) : null), [on, cur, props.run, props.scope, props.metric]);
+  const { value: cmp } = useCalc("boardVsAll", [props.run], on && cur ? [props.scope, props.metric, cur] : null, "3d");
   const sel = v && item != null ? v.model.items[item] : null, val = v && item != null ? v.vals[item] : null;
   const opts = all.map((b) => <option key={b}>{b}</option>);
 
