@@ -80,16 +80,16 @@ function unpivotWide(tab,o={}){const w=wideCols(tab.head),R={};
     return[apL,apW];
   };
   if(isZsf){
-    const missingApertures=[];
+    const missing=new Map();
     for(const c of tab.data){
-      const[ref]=split(c[iComp]),p=iPad>=0?safeId(c[iPad]):"";
-      const padKey=p?`${ref}-${p}`:ref;
+      const[ref]=split(c[iComp]);
       const it=P?byRef.get(ref):null;
       const[apL,apW]=resolveZsfAp(ref,it);
-      if(!apL||!apW||!(thk>0))missingApertures.push(padKey);
+      if(!apL||!apW||!(thk>0)){const pkg=(it&&it.pkg)||"";const key=pkg||ref;if(!missing.has(key))missing.set(key,{ref,pkg,key});}
     }
-    if(missingApertures.length>0){
-      throw new Error(`振順豐格式缺少開孔尺寸或鋼板厚度，拒絕換算（缺少焊墊：${[...new Set(missingApertures)].slice(0,10).join("、")}，缺少：開孔長／寬／厚度）`);
+    if(missing.size>0){
+      const list=[...missing.values()];
+      throw Object.assign(new Error(`振順豐格式缺少開孔尺寸，請提供開孔長／寬（缺少：${list.slice(0,10).map(x=>x.pkg?`${x.pkg}（${x.ref}）`:x.ref).join("、")}${list.length>10?` 等 ${list.length} 項`:""}）`),{code:"aperture",missing:list});
     }
   }
 

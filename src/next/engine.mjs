@@ -97,19 +97,68 @@ export function withPartSpec(run, ps) {
 }
 
 /**
+ * 換座標檔重讀同一本機檔、取代原回合時，保留原回合已編輯的設定：
+ * 開孔（cfg.aperture）、階梯鋼板（cfg.step）、幾何焊墊（cfg.geometryPads）與規格
+ * （specs／specSrc／partSpec／specsG／htol），以及刮刀方向與擦拭間隔。
+ * 這次重讀新補填的開孔（next.cfg.aperture.groups）併入，不被原設定蓋掉。
+ * stencilOpt 是這次讀檔實際用的厚度（使用者補填或原回合厚度）；有給且與原厚度不同時，
+ * 依新厚度重算高度規格（量測列已用新厚度換算，不再縮放）。沒給就保留原厚度。
+ */
+export function withPreservedCfg(next, prev, stencilOpt) {
+  const cfg = { ...clone(next.cfg) };
+  const pc = (prev && prev.cfg) || {};
+  for (const k of ["specs", "specSrc", "partSpec", "specsG", "htol", "step", "sqDir", "wipe"]) {
+    if (k in pc) cfg[k] = clone(pc[k]); else delete cfg[k];
+  }
+  const groups = { ...clone((pc.aperture && pc.aperture.groups) || {}), ...clone((next.cfg.aperture && next.cfg.aperture.groups) || {}) };
+  cfg.aperture = { ...clone(pc.aperture || {}), groups };
+  if (pc.geometryPads != null) cfg.geometryPads = clone(pc.geometryPads);
+  else if (next.cfg.geometryPads == null) delete cfg.geometryPads;
+  const prevThk = Number(pc.stencil), optThk = Number(stencilOpt);
+  cfg.stencil = thkOk(prevThk) ? prevThk : next.cfg.stencil;
+  const run = { ...next, cfg };
+  delete run._slices;
+  return thkOk(optThk) && optThk !== cfg.stencil ? withStencil(run, optThk) : run;
+}
+
+/**
  * 量測表格 → 量測列。換算順序與現行版「從資料庫開啟並套用」相同：
  * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
  * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，日期分不清日與月時拋出 code="date_order"，
  * 由畫面請使用者補填後重試，不自行決定。
  */
-function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder }) {
+/* 幾何焊墊清單裡帶尺寸的項目（物件）與使用者補填的開孔，整理成 unpivotWide 的 apertures 對照表（鍵：位號或封裝） */
+function apertureMapOf(geometryPads, apertures) {
+  const out = {};
+  if (Array.isArray(geometryPads)) for (const g of geometryPads) {
+    if (!g || typeof g !== "object") continue;
+    const key = g.pkg || g.package || g.group || g.ref || g.refdes || g.comp || g.pad;
+    const L = Number(g.apL ?? g.L ?? g.w), W = Number(g.apW ?? g.W ?? g.d);
+    if (key && L > 0 && W > 0) out[String(key)] = { L, W };
+  }
+  if (apertures && typeof apertures === "object") for (const [k, v] of Object.entries(apertures)) {
+    const L = Number(v && (v.L ?? v.apL ?? v.w)), W = Number(v && (v.W ?? v.apW ?? v.d));
+    if (L > 0 && W > 0) out[k] = { L, W };
+  }
+  return out;
+}
+/* 讀檔時帶入的開孔／幾何設定寫回回合 cfg；使用者補填的開孔併入 cfg.aperture.groups，換座標檔重讀時還能再用 */
+function apertureCfgOf(opt) {
+  const cfg = {};
+  const groups = { ...((opt.aperture && opt.aperture.groups) || {}) };
+  for (const [k, v] of Object.entries(apertureMapOf(null, opt.apertures))) groups[k] = { ...(groups[k] || {}), ...v };
+  if (opt.aperture || Object.keys(groups).length) cfg.aperture = { ...(opt.aperture || {}), groups: clone(groups) };
+  if (Array.isArray(opt.geometryPads)) cfg.geometryPads = clone(opt.geometryPads);
+  return cfg;
+}
+function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder, aperture, geometryPads, apertures }) {
   const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
   let tab = raw, conv = null;
   if (zsf || lirong) {
     if (!thkOk(thk)) throw Object.assign(new Error(`橫排格式要有鋼板厚度才能換算，請輸入鋼板厚度（${STENCIL_MIN_UM}–${STENCIL_MAX_UM} µm）`), { code: "stencil" });
-    const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: { groups: {} } } } : {}) });
+    const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: aperture || { groups: {} } }, apertures: apertureMapOf(geometryPads, apertures) } : {}) });
     tab = res.tab;
     conv = res.info;
   }
@@ -157,11 +206,11 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   if (!thkOk(thk) && ps && thkOk(Number(ps.spec.stencilRef))) thk = Number(ps.spec.stencilRef);
   if (!thkOk(thk) && thkOk(Number(opt.stencil))) thk = Number(opt.stencil);
   const raw = await tableOf(rec.name, bytes);
-  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder });
+  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder, aperture: opt.aperture, geometryPads: opt.geometryPads, apertures: opt.apertures });
   const stencil = thkOk(thk) ? thk : 120;
   const cfg = ps ? partSpecCfg(ps, stencil) : { specSrc: "none", partSpec: null, specsG: null };
   const name = [rec.part, rec.rev, rec.side, rec.lot || rec.workOrder].filter(Boolean).join(" ") || String(rec.name || "量測紀錄").replace(/\.(csv|txt|tsv|xlsx)$/i, "");
-  const run = makeRun(name, t.rows, t.metrics, { ...cfg, stencil }, false);
+  const run = makeRun(name, t.rows, t.metrics, { ...cfg, ...apertureCfgOf(opt), stencil }, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
   if (t.placeCheck) run.placeCheck = t.placeCheck;
@@ -179,8 +228,8 @@ export async function runFromFile(name, bytes, opt = {}) {
   const raw = await tableOf(name, bytes);
   const place = opt.place || null;
   const thk = Number(opt.stencil);
-  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder });
-  const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
+  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder, aperture: opt.aperture, geometryPads: opt.geometryPads, apertures: opt.apertures });
+  const run = makeRun(base, t.rows, t.metrics, { ...apertureCfgOf(opt), ...(thkOk(thk) ? { stencil: thk } : {}) }, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
   if (t.placeCheck) run.placeCheck = t.placeCheck;
