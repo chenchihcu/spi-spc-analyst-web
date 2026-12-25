@@ -14,6 +14,7 @@ export async function createCloudHarness() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(new URL('../cloudflare/migrations/0002_free_plan_schema.sql', import.meta.url), 'utf8'));
   db.exec(fs.readFileSync(new URL('../cloudflare/migrations/0007_controlled_coordinate_import.sql', import.meta.url), 'utf8'));
+  db.exec(fs.readFileSync(new URL('../cloudflare/migrations/0008_shares_token_hash.sql', import.meta.url), 'utf8'));
   const wrap = (sql, args = []) => ({
     bind(...values) { return wrap(sql, values); },
     first() { return db.prepare(sql).get(...args) || null; },
