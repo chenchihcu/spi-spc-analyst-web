@@ -1,10 +1,11 @@
 // 圖表文字不被切掉、不互相蓋住（docs/chart-standard.md T4）：以最窄的圖寬（240px）與桌機寬（1072px）開新版面，
 // 走過盤點時有問題的圖（製程能力四象限、直方圖、焊墊 Cpk 排行、雷達圖、面積比 × 轉移效率、開孔建議），
 // 檢查每段文字的估計外框都在圖框內，參考線名稱、數值標籤、刻度不互相重疊。盤點見 chart-review/圖表截斷盤點.md。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { scatterXTicks, textWidth } from "../src/app/ticks.mts";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -96,22 +97,22 @@ for (const SIM of [268, 1100]) {
       await until(() => q("ctl-main"), "第 2 層");
       for (const m of ["體積", "面積", "X 偏移", "Y 偏移"]) {
         tab(m).click();
-        await sleep(250);
+        await settled(d.defaultView);
         check(`2 單項·${m}`, ["hist", "padcpk-chart", "cacp-chart"]);
       }
       btn(d, "4 關聯分析").click();
       await until(() => q("ar-chart") && q("rel-chart"), "第 4 層");
-      await sleep(250);
+      await settled(d.defaultView);
       check("4 關聯", ["ar-chart"]);
       const kind = [...d.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "radar"));
       setSelect(kind, "radar");
       await until(() => q("rel-chart") && q("rel-chart").querySelector("polygon.refpoly"), "雷達圖");
-      await sleep(150);
+      await settled(d.defaultView);
       check("4 關聯·雷達圖", ["rel-chart"]);
       btn(d, "比較與報告").click();
       (await until(() => tab("開孔建議"), "開孔建議分頁")).click();
       await until(() => q("dfm-chart"), "開孔建議圖");
-      await sleep(150);
+      await settled(d.defaultView);
       check("開孔建議", ["dfm-chart"]);
       assert.deepEqual([...seen].sort(), ["ar-chart", "cacp-chart", "dfm-chart", "hist", "padcpk-chart", "rel-chart"]);
     } finally {

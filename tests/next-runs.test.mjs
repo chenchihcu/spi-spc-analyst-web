@@ -1,12 +1,13 @@
 // 新版面「載入」的回合清單與瀏覽器舊資料：回合改名與現行版「回合管理」相同（safeId），清單列出板數、筆數與鋼板厚度；
 // 這台瀏覽器的舊資料（IndexedDB spi-records，與現行版 LocalRec 同一份）可下載原始檔，量測檔可直接開啟分析；沒有舊資料時不顯示、也不新建資料庫。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import * as core from "../src/core/core.mjs";
 const require = createRequire(import.meta.url);
 const { withIdb } = require("./_load.js");
@@ -67,7 +68,7 @@ test("瀏覽器舊資料：沒有 spi-records 時不新建；有舊量測檔時�
     const { dom, idb } = await page();
     try {
       await until(() => btn(dom.window.document, "載入範例資料"), "載入頁");
-      await sleep(300);
+      await settled(dom.window);
       assert.equal(dom.window.document.querySelector("[data-testid=legacy]"), null);
       const names = (await idb().databases()).map((x) => x.name);
       assert.ok(!names.includes("spi-records"), "不新建舊資料庫");

@@ -1,5 +1,6 @@
 // 料號規格（kind:"spec"）資料層：本體驗證（頁面與伺服器同規則）、records 欄位、D1 版本號／預設版原子切換與稽核、Worker 路由、本機模式
 // 全部使用合成資料（不含客戶資料）
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -320,7 +321,7 @@ async function localPage() {
     w.addEventListener("error", (e) => errs.push(e.message));
   } });
   const w = dom.window;
-  await new Promise((r) => setTimeout(r, 50));
+  await settled(w);
   assert.deepEqual(errs, [], "頁面載入無錯誤");
   w.__spec = (o) => w.SPI_MODULES.partSpecEncode(o).bytes;
   w.__s1 = spec(); w.__s2 = spec(undefined, { note: "v2" }); w.__s3 = spec(undefined, { note: "v3" });

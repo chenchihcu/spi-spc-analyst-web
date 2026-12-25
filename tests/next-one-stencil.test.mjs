@@ -1,9 +1,10 @@
 // 驗收第 5 項：鋼板厚度只有一個來源。製程資料的欄位、「鋼板設定」、計算與報告都是同一個值；
 // 以前在製程資料改成 150，計算仍用 90，報告卻印「鋼板 150 µm」。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { checkTrace, EMPTY_TRACE } from "../src/app/trace.mts";
 import { loadEngine } from "./_engine-bundle.mjs";
 
@@ -77,7 +78,7 @@ test("直排檔：在製程資料填 90 µm，計算、鋼板設定與報告都�
     assert.equal(field(d, "鋼板厚度").value, "", "檔案沒有厚度，不可自行帶入");
     fillRest(w, d);
     setVal(w, field(d, "鋼板厚度"), "500");
-    await sleep(50);
+    await settled(w);
     assert.ok(btn(d, "③ 開始分析").disabled);
     assert.match(d.querySelector(".page.load").textContent, /鋼板厚度要在 30–300 µm/);
     setVal(w, field(d, "鋼板厚度"), "90", false);

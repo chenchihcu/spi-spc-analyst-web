@@ -1,4 +1,5 @@
 // 文字規則（docs/typography.md）：新版面與登入頁的字型、字級、字重、文字色都只引用同一套 token。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -163,9 +164,9 @@ test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁�
     for (const s of ["1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]) {
       await until(() => btn(s) && !btn(s).disabled, s);
       btn(s).click();
-      await sleep(300);
+      await settled(d.defaultView);
       sweep(s);
-      for (const t of [...d.querySelectorAll(".tab")]) { t.click(); await sleep(150); sweep(s + "／" + t.textContent.trim()); }
+      for (const t of [...d.querySelectorAll(".tab")]) { t.click(); await settled(d.defaultView); sweep(s + "／" + t.textContent.trim()); }
     }
     assert.ok(count > 1000, "掃描到的文字太少：" + count);
     assert.deepEqual([...new Set(bad)].slice(0, 20), [], "不符文字規則的文字");

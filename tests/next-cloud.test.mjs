@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { CLASSIC } from "./_ref-page.mjs";
 import * as core from "../src/core/core.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
