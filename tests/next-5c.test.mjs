@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { refPage } from "./_ref-page.mjs";
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { AI_PROVIDER_CATALOG } from "../lib/ai-providers.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

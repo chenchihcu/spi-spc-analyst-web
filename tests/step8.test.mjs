@@ -1,4 +1,5 @@
 // Step 8 驗證測試：D-31 PDF 檔名、D-65 3D 模擬快照、M-01 與 R-PDF 結構化 PDF 報告、3D 位置與鏡頭
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -175,7 +176,7 @@ test("PDF 字型：一般內容只載精簡字型；其他常用字改載完整�
 
 test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  await tick(80);
+  await settled(dom.window);
   const H = dom.window.SPI_MODULES;
   const ok = { connected: true, w: 800, h: 400, lost: false, calls: 12, alpha: 255, meshes: 100 };
   assert.equal(H.diag3D(ok), null, "正常畫面不報錯");
@@ -303,7 +304,7 @@ test("3D 鏡頭依板面大小對準：範例板不變、大板等比放大、�
 
 test("3D 側欄出錯不擋 3D 初始化：safeBoard2D 標示錯誤並回傳 false", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
-  await tick(80);
+  await settled(dom.window);
   const w = dom.window, H = w.SPI_MODULES;
   const errs = [];
   w.console.error = (...a) => errs.push(a);
@@ -320,7 +321,7 @@ test("3D 側欄出錯不擋 3D 初始化：safeBoard2D 標示錯誤並回傳 fal
 test("前端座標檔登錄守衛 placeSizeErr 與伺服器 placementSizeError 門檻一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { placementSizeError } = await import("../lib/controlled-import.mjs");
   const dom = createPage();
-  await tick(80);
+  await settled(dom.window);
   const H = dom.window.SPI_MODULES;
   const cases = [
     [[{ x: 0, y: 0 }, { x: 7431, y: 4761 }], "mm"],

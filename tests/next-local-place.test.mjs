@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
 import * as core from "../src/core/core.mjs";
 import { parsePlacement } from "../src/domain/measure-file.mjs";

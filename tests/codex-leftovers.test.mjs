@@ -1,11 +1,12 @@
 // Codex 審查遺留問題的回歸測試（v10.134.0）：單一元件範圍、AI 摘要的 DOE 範圍、分享連結還原檢視、
 // 切換回合後不留舊連結、比較報告確認 A／B 兩邊的紀錄狀態、AI 上限可填非整格數值。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import fs from "node:fs";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import * as core from "../src/core/core.mjs";
 import { loadEngine } from "./_engine-bundle.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
@@ -90,7 +91,7 @@ test("開啟分享連結：畫面回到分享時的項目、群組與元件；�
     for (const name of ["2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]) {
       btn(d, name).click();
       await until(() => btn(d, name).className.includes("on") || btn(d, name).getAttribute("aria-current"), name);
-      await sleep(0);
+      await settled(d.defaultView);
       assert.ok(d.querySelector("main").textContent.length > 200, name + " 有內容");
     }
     assert.deepEqual(errors, []);
