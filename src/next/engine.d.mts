@@ -30,7 +30,8 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 export function sampleRuns(): Run[];
 export type DecimalSep = "comma" | "dot";
 /** 讀檔分不清時使用者選的答案 */
-export interface ReadOpt { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; dateOrder?: "DMY" | "MDY" }
+export interface ApertureSize { L: number; W: number }
+export interface ReadOpt { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; dateOrder?: "DMY" | "MDY"; aperture?: { groups?: Record<string, { shape?: string; red?: number; L?: number; W?: number }> }; geometryPads?: unknown[]; apertures?: Record<string, ApertureSize> }
 export function runFacts(run: Run): RunFacts;
 export function renameRun(run: Run, name: string): Run;
 export interface LegacyRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; stencil: number | null; created: number; bytes: number; sha256: string }
@@ -118,6 +119,8 @@ export function tableOf(name: string, bytes: Uint8Array): Promise<{ head: string
 export function placeFromRecord(rec: { name: string; unit: string; side: string }, bytes: Uint8Array): Promise<PlaceRes>;
 export function specFromRecord(rec: { part: string }, bytes: Uint8Array): SpecPick["spec"];
 export function withPartSpec(run: Run, ps: SpecPick): Run;
+/** 換座標檔取代回合：保留原 cfg 的開孔／階梯／幾何／規格；stencilOpt 為這次讀檔實際用的厚度 */
+export function withPreservedCfg(next: Run, prev: Run, stencilOpt?: number): Run;
 export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null } & ReadOpt): Promise<Run>;
 /** 本機 CSV／TXT／TSV／XLSX；橫排缺鋼板厚度拋 code="stencil"，高度欄沒標單位拋 code="height_unit" */
 export function runFromFile(name: string, bytes: Uint8Array, opt?: ReadOpt & { place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;
