@@ -25,6 +25,7 @@ import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
 import { STENCIL_MAX_UM, STENCIL_MIN_UM } from "../app/trace.mts";
+import { orderRows } from "../domain/board-order.mjs";
 import { specTgtFallback } from "../domain/scope.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
 import { loadSpiKbRules } from "../infra/kb-rules.mjs";
@@ -137,6 +138,7 @@ function readNotesOf(info, head) {
     out.push(`略過：${n(bad.length)} 格不是數字，當作沒有量到（欄位 ${cols}；例：「${String(bad[0].val).trim().slice(0, 20)}」）`);
   }
   if (info.duplicates) out.push(info.noPadRows ? `覆蓋：沒有焊墊編號，同一元件的多個焊墊分不開，只留最後一筆，${n(info.duplicates)} 筆沒有使用` : `覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.duplicates)} 筆沒有使用`);
+  if (info.midnight) out.push("推定：只有時間沒有日期，依最長的停頓判斷跨過午夜，之後的板排在後面");
   if (info.noBoardCol) out.push(`推定：沒有板號欄，依焊墊重複的順序推定為 ${n(info.boards)} 片板，板間比較與趨勢只能參考`);
   if (info.guessedVolume != null) out.push(`推定：找不到體積、高度、面積的欄名，把「${info.guessedVolume}」欄當成體積；共 ${head.length} 欄`);
   return out;
@@ -1058,8 +1060,9 @@ export function viewFromShare(d, run) {
 /** 分享連結內容 → Run 陣列 */
 export function runsFromShare(d) {
   return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((r0) => {
-    const rows = Array.isArray(r0.rows) ? r0.rows : [];
     const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => BASE_METRICS.includes(m));
+    // 舊連結的量測列可能是修正前的板序
+    const rows = orderRows(Array.isArray(r0.rows) ? r0.rows : [], mets);
     const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
     return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, Boolean(cfg.specSrc === "sample"));
   });
