@@ -75,6 +75,7 @@ export function loadGolden(dir, lock) {
   };
   const mk = (k) => read(k, lock.files[k], " tests/golden-data.lock.json ");
   const out = { manifest: mk("manifest"), baseline: mk("baseline") };
+  if (lock.files.sim3d) out.sim3d = mk("sim3d");
   const raw = JSON.parse(out.manifest.toString("utf8")).files;
   for (const k of ["measure", "place"]) out[k] = read(k, raw[k], " manifest ");
   return out;
@@ -225,6 +226,57 @@ async function compute(files) {
     const A = core.analyze({ ...core.S, ...run.cfg, rows: run.rows, metrics: run.metrics, metric: m, heightUnit: run.heightUnit, group: "ALL", comp: null });
     eq("量測值與板面座標相關係數", m + " X", A.rX, base.corrXY[m + "~x"]);
     eq("量測值與板面座標相關係數", m + " Y", A.rY, base.corrXY[m + "~y"]);
+  }
+
+  // 7) 3D 錫膏模擬：畫出來的錫膏（底面積 × 高度）逐焊墊、逐板等於量測值；整顆零件的平均與範圍；體積對不上的焊墊
+  if (!files.sim3d) throw new Error("未驗證：鎖檔沒有列出 3D 模擬的核對值");
+  const W = JSON.parse(files.sim3d.toString("utf8")), { pasteShape } = await import(pathToFileURL(join(root, "src", "app", "sim3d.mts")).href);
+  const paste = (it, v) => { const s = pasteShape(it, v); return (s.vol * 1000) / it.apArea; }; // 錫膏體積 ÷ 開孔面積，µm
+  const sum = new Map(), bySum = [], M = E.sim3dView(run, FULL, { metric: "volume", board: boards[0], color: "judge" }).model;
+  for (const b of boards) {
+    const v = E.sim3dView(run, FULL, { metric: "volume", board: b, color: "judge" });
+    let tot = 0;
+    v.model.items.forEach((it, i) => {
+      const val = v.vals[i], s = sum.get(it.key) || sum.set(it.key, { v: 0, h: 0, a: 0, ah: 0 }).get(it.key);
+      for (const k of ["v", "h", "a"]) s[k] += val[k] / boards.length;
+      if (it.kind === "pad") { const q = paste(it, val); s.ah += q / boards.length; tot += q; }
+      else for (const r of val.rows) tot += (r.area * r.height) / 100;
+    });
+    bySum.push(tot);
+  }
+  const drawn = M.items.reduce((n, it) => n + (it.kind === "pad" ? 1 : it.n), 0), oddN = M.items.reduce((n, it) => n + (it.kind === "pad" ? (it.odd != null ? 1 : 0) : it.nOdd), 0);
+  eq("3D 模擬：畫出的焊墊", "焊墊數", drawn, B.pads);
+  eq("3D 模擬：體積對不上的焊墊", "焊墊數", oddN, W.oddPads);
+  eq("3D 模擬：體積對不上的焊墊", "元件數", M.count.oddComps, W.oddComps);
+  list("3D 模擬：逐板錫膏量", "面積 × 高度 合計", bySum, W.boardSum);
+  for (const it of M.items) {
+    const s = sum.get(it.key), w = it.kind === "pad" ? W.pads[it.key] : W.comps[it.key];
+    if (!w) { eq("3D 模擬：畫出的焊墊", it.key, "不在核對值", "在核對值"); continue; }
+    for (const k of ["v", "h", "a"]) eq("3D 模擬：各板平均", `${it.key} ${k}`, s[k], w[k]);
+    if (it.kind === "pad") { eq("3D 模擬：錫膏體積＝面積 × 高度", it.key, s.ah, w.ah); eq("3D 模擬：體積對不上的焊墊", it.key, it.odd, w.odd); }
+    else eq("3D 模擬：畫出的焊墊", it.key + " 焊墊數", it.n, w.n);
+  }
+  // 全板地形：全部板、一段板序、單片；每根柱子的平均、各板最低最高、同封裝平均與差值
+  const compAt = new Map(M.comps.map((q, i) => [q.comp, i])), KM = { v: "volume", h: "height", a: "area" };
+  eq("3D 地形：柱子數", "零件", M.comps.length, Object.keys(W.comps).length);
+  for (const [name, w] of Object.entries(W.terrain)) {
+    const use = boards.slice(w.from - 1, w.to), T = E.sim3dTerrain(run, FULL, { boards: use, metric: "volume", base: "peer" });
+    for (const [ref, q] of Object.entries(w.comps)) {
+      const col = T.cols[compAt.get(ref)];
+      if (!col) { eq("3D 地形：柱子數", ref, "沒有柱子", "有柱子"); continue; }
+      for (const k of ["v", "h", "a"]) {
+        const s = col.stats[KM[k]];
+        list(`3D 地形：${name}`, `${ref} ${KM[k]} 平均、最低、最高`, [s.mean, s.min, s.max], q[k].slice(0, 3));
+        eq(`3D 地形：${name}`, `${ref} ${KM[k]} 同封裝平均`, s.peer, q[k][3]);
+      }
+      eq(`3D 地形：${name}`, `${ref} 柱高`, col.diff, q.v[3] == null ? null : q.v[0] - q.v[3]);
+    }
+  }
+  // 零件特寫：每個焊墊的最低、最高
+  for (const [ref] of Object.entries(W.comps)) for (const k of ["v", "h", "a"]) {
+    const P = E.sim3dPart(run, FULL, { boards: null, comp: compAt.get(ref), metric: KM[k] });
+    for (const q of P.pads) list("3D 特寫：各焊墊平均、最低、最高", `${q.pad} ${k}`, [q.mean, q.min, q.max], [W.pads[q.pad]?.[k], ...(W.pads[q.pad]?.[k + "R"] || [NaN, NaN])]);
+    eq("3D 特寫：焊墊數", ref, P.pads.length, W.comps[ref].n);
   }
   return c.items;
 }

@@ -9,6 +9,10 @@
     "baseline": {
       "name": "baseline.json",
       "sha256": "18c1f1081b9c290fc9cfcfec1090d5344ed44c68ace1304eee2ac1f47b5009ae"
+    },
+    "sim3d": {
+      "name": "sim3d.json",
+      "sha256": "96411e0f48752a0488e0fcdd5d41d06b7b340345d7a1fc9638aa1da4a46acd15"
     }
   },
   "knownMismatch": []

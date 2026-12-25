@@ -95,12 +95,10 @@ test("新版面元件不寫行內字型、字級、字重", () => {
   }
 });
 
-test("3D 與截面圖的 canvas 文字用介面字型 token", () => {
-  const src = fs.readFileSync(new URL("../src/render/view3d.mjs", import.meta.url), "utf8");
-  for (const m of src.matchAll(/ctx\.font=([^;]+);/g)) {
-    assert.doesNotMatch(m[1], /sans-serif"|IBM Plex|monospace"/, "canvas 字型寫死：" + m[1]);
-    assert.match(m[1], /font(Body|Mono)\(\)/);
-  }
+test("3D 匯出圖的 canvas 文字用介面字型 token", () => {
+  const src = fs.readFileSync(new URL("../src/render/sim3d-view.mjs", import.meta.url), "utf8");
+  assert.match(src, /tok\("--f-body"/);
+  for (const m of src.matchAll(/g\.font = ([^;]+);/g)) assert.match(m[1], /^font\(/, "canvas 字型寫死：" + m[1]);
 });
 
 test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁籤，畫面上每段文字的字級、字重、字型都在規則內", async () => {
