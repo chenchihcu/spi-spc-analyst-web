@@ -136,13 +136,26 @@ export function SettingsModal(props: {
 
   async function check() {
     // 先存下尚未儲存的模型設定；模型檢查讀的是存檔
-    saveAiCfg(normalized());
+    const base = normalized();
+    const startCfg = cfg;
+    saveAiCfg(base);
     setChecking(true);
     setMsg("檢查中…");
     try {
       setMsg(await checkAiModels((n) => setMsg(n)));
     } finally {
-      setCfg(loadAiCfg());
+      // 檢查期間改的欄位不能被存檔蓋掉：沒改過才整份換成存檔（含檢查改選的模型）；
+      // 改過就保留畫面上的值，只有模型欄位沒動時才套用檢查改選的模型
+      setCfg((cur) => {
+        const saved = loadAiCfg();
+        if (cur === startCfg) return saved;
+        const id = base.activeProvider;
+        const curP = cur.providers[id] || {}, baseP = base.providers[id] || {}, savedP = saved.providers[id] || {};
+        if (curP.model === baseP.model && curP.customModel === baseP.customModel && (savedP.model !== baseP.model || savedP.customModel !== baseP.customModel)) {
+          return { ...cur, providers: { ...cur.providers, [id]: { ...curP, model: savedP.model, customModel: savedP.customModel } } };
+        }
+        return cur;
+      });
       setChecking(false);
     }
   }

@@ -222,6 +222,7 @@ export function App() {
   function loadRuns(list: Run[], sample: boolean, m?: RunMeta | ((r: Run) => RunMeta)) {
     const keep = sample ? [] : runs.filter((r) => !r.sample);
     const next = [...keep, ...list].slice(-MAX_RUNS);
+    pruneLocalSrc(next);
     setRuns(next);
     setRunId(list[0] ? list[0].id : null);
     setMeta((old) => {
@@ -270,6 +271,11 @@ export function App() {
   const [localPlace, setLocalPlace] = useState<LocalPlace | null>(null);
   /** 本機檔案開的回合留著原始位元組，換座標檔時可以重新讀取 */
   const localSrc = useRef(new Map<number, { name: string; bytes: Uint8Array; opt: FileOpt }>());
+  /** 回合被逐出（超過 MAX_RUNS 或範例取代）時一併釋放原始位元組，不讓快取無上限成長 */
+  function pruneLocalSrc(next: Run[]) {
+    const ids = new Set(next.map((r) => r.id));
+    for (const id of localSrc.current.keys()) if (!ids.has(id)) localSrc.current.delete(id);
+  }
   const [showSettings, setShowSettings] = useState(false);
   const [cloudGen, setCloudGen] = useState(0);
   // 目前的 AI 服務商與模型：設定存檔後更新這個狀態，AI 面板跟著重繪（取代以前只為了強制重繪的計數器）
@@ -310,6 +316,7 @@ export function App() {
       return;
     }
     const doe = doeSampleRun();
+    pruneLocalSrc([...runs, doe].slice(-MAX_RUNS));
     setRuns((old) => [...old, doe].slice(-MAX_RUNS));
     setMeta((m) => ({ ...m, [doe.id]: { ...NO_META, trace: { ...trace, stencil: String(doe.cfg.stencil) } } }));
     setRunId(doe.id);
@@ -1082,9 +1089,15 @@ function LocalPlacePanel(props: { value: LocalPlace | null; onPick: (p: LocalPla
                 {p.isDefault && <span className="pill ok">預設</span>}
                 <span className="mute small"> · {p.name}</span>
               </div>
-              <button type="button" className="btn" disabled={!!busy || (v ? v.rec.id === p.id : false)} onClick={() => use(p)}>
-                {busy === p.id ? "取回中…" : v && v.rec.id === p.id ? "使用中" : "使用"}
-              </button>
+              {(() => {
+                // 雙面座標檔選了 TOP 後切到 BOT，同一份檔案還能再選一次換面別，不能擋
+                const inUse = Boolean(v && v.rec.id === p.id && (p.side !== "BOTH" || v.side === side));
+                return (
+                  <button type="button" className="btn" disabled={!!busy || inUse} onClick={() => use(p)}>
+                    {busy === p.id ? "取回中…" : inUse ? "使用中" : "使用"}
+                  </button>
+                );
+              })()}
             </li>
           ))}
         </ul>
@@ -3447,7 +3460,7 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
         })}
       </svg>
       <p className="small" data-testid="bmap-how">
-        怎麼看：每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
+        每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
         紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
       </p>
       <p className="legend">
