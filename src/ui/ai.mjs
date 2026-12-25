@@ -1,15 +1,11 @@
-/* ui/ai.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+/* ui/ai.mjs */
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { DEFECTS, FACT, METRICS, RESP, S, advAnalyze, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, scopeLabel, specOfGroup, specSrcText, stabilityText } from "../core/core.mjs";
 import { caCpScopeSpec } from "../render/capability.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
-import { curRun, esc, toast } from "./data-import.mjs";
-import { $, $$ } from "../next/dom.mjs";
-import { save } from "../next/report-export.mjs";
+import { curRun } from "./data-import.mjs";
 import { getExtStats } from "../next/shell.mjs";
-/* ---------- AI ---------- */
-let aiAbort=null;
 function mdLite(t){const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));let html="",inList=false;
   for(let l of t.split("\n")){l=esc(l).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");if(/^#{1,4}\s/.test(l)){if(inList){html+="</ul>";inList=false}html+="<h4>"+l.replace(/^#+\s/,"")+"</h4>"}else if(/^\s*([-*]|\d+\.)\s/.test(l)){if(!inList){html+="<ul>";inList=true}html+="<li>"+l.replace(/^\s*([-*]|\d+\.)\s/,"")+"</li>"}else if(l.trim()){if(inList){html+="</ul>";inList=false}html+="<p>"+l+"</p>"}}
   return html+(inList?"</ul>":"")}
@@ -61,7 +57,6 @@ function advSummary(A){const W=advAnalyze(S,A);return{EWMA越界:A.ewma.filter(p
   對位異常板:W.align.filter(a=>Math.max(Math.abs(a.tx),Math.abs(a.ty))>25||a.rotEdge>20||a.strEdge>20).map(a=>({板:a.board,平移X:+f(a.tx,1),平移Y:+f(a.ty,1),旋轉度:+f(a.thDeg,3),伸縮ppm:[+f(a.ex*1000,0),+f(a.ey*1000,0)]})),
   刮刀前後:W.stroke&&{差值:+f(W.stroke.ma-W.stroke.mb,2),p:+f(W.stroke.p,4)},擦拭週期:{每幾片:W.wipe.N,每片斜率:+f(W.wipe.slope,3),r:+f(W.wipe.r,2),p:+f(W.wipe.p,4)}}}
 
-
 let AI_ANON_MAP=null;
 function anonymizePayload(p){
   const boardMap=new Map(),padMap=new Map();
@@ -104,12 +99,9 @@ function deAnonymizeText(text){
   return s;
 }
 const AI_CFG_KEY="spi-ai-config";
-/* ai-providers-meta：建置時由 lib/ai-providers.mjs 產生（virtual:ai-providers-meta） */
-const AI_EFFORT_LABELS={high:"高",medium:"中",low:"低"};
-let AI_SERVER_HAS_KEY=false,AI_LAST_USAGE=null;
 const AI_SERVER_META=Object.fromEntries(Object.keys(AI_PROVIDERS_META).map(p=>[p,{hasServerKey:false,usage:null,limits:null,availableModels:null}]));
 /* 即時模型清單（liveModels 服務商）：只存模型 id 與更新時間，不存金鑰 */
-const AI_LIVE_MODELS_KEY="spi-ai-models",AI_LIVE_MODELS_MAX_AGE_MS=24*3600*1000;
+const AI_LIVE_MODELS_KEY="spi-ai-models";
 function loadAiLiveModels(provId){
   try{
     const all=JSON.parse(localStorage.getItem(AI_LIVE_MODELS_KEY)||"{}")||{};
@@ -306,54 +298,6 @@ function effectiveModelOf(pCfg,provId){
   if(pCfg.model==="custom")return(pCfg.customModel||"").trim()||meta.defaultModel;
   return pCfg.model||meta.defaultModel;
 }
-function snapshotAiInputsToCfg(cfg){
-  const c=cfg||loadAiCfg();
-  const p=c.activeProvider;
-  const pCfg=c.providers[p];
-  if($("#selAiModel"))pCfg.model=$("#selAiModel").value;
-  if($("#inAiCustomModel"))pCfg.customModel=$("#inAiCustomModel").value.trim();
-  if($("#selAiEffort")&&["high","medium","low"].includes($("#selAiEffort").value))pCfg.effort=$("#selAiEffort").value;
-  if($("#inAiCustomEndpoint"))pCfg.endpoint=$("#inAiCustomEndpoint").value.trim();
-  if($("#inAiDailyLim"))pCfg.dailyReqLimit=Math.min(Math.max(Math.round(+$("#inAiDailyLim").value||20),1),500);
-  if($("#inAiTokenLim"))pCfg.monthlyTokenLimit=Math.min(Math.max(Math.round(+$("#inAiTokenLim").value||500000),1000),10000000);
-  if($("#inAiUsdLim"))pCfg.monthlyUsdLimit=Math.min(Math.max(Math.round((+$("#inAiUsdLim").value||5)*100)/100,0.5),500);
-  return c;
-}
-function updateAiKeyBadge(){
-  const cfg=loadAiCfg();
-  let configuredCount=0;
-  for(const [pId,meta] of Object.entries(AI_PROVIDERS_META)){
-    const srvHas=AI_SERVER_META[pId]&&AI_SERVER_META[pId].hasServerKey;
-    const badgeEl=$("#"+meta.badgeId);
-    if(srvHas){
-      configuredCount++;
-      if(badgeEl){badgeEl.className="pill ok";badgeEl.textContent="伺服器金鑰";}
-    }else{
-      if(badgeEl){badgeEl.className="pill warn";badgeEl.textContent="伺服器未設定";}
-    }
-  }
-  const b=$("#aiKeyBadge");if(!b)return;
-  const act=cfg.activeProvider,actMeta=AI_PROVIDERS_META[act];
-  const actSrv=AI_SERVER_META[act]&&AI_SERVER_META[act].hasServerKey;
-  if(actSrv||AI_SERVER_HAS_KEY){
-    b.innerHTML=`<span class="pill ok">${esc(actMeta.label)} 使用伺服器金鑰</span>`;
-  }else if(configuredCount>0){
-    b.innerHTML=`<span class="pill warn">${esc(actMeta.label)} 伺服器未設定金鑰（將自動備援其他已設定服務商）</span>`;
-  }else{
-    b.innerHTML=`<span class="pill warn">伺服器尚未設定任何 AI 金鑰</span>`;
-  }
-}
-/* 使用量摘要一行（現行版快速列與新版面設定抽屜共用）：usage 為伺服器回傳的用量，lim 為該服務商的上限設定 */
-function aiUsageSummary(usage,lim,act){
-  const meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai;
-  const dLim=Math.max(1,(lim&&lim.dailyReqLimit)||20);
-  const uLim=Math.max(0.5,(lim&&lim.monthlyUsdLimit)||5.0);
-  const dUsed=(usage&&usage.dailyRequests)||0;
-  const tUsed=(usage&&usage.monthlyTotalTokens)||0;
-  const uUsed=(usage&&usage.monthlyUsd)||0;
-  const dPct=Math.min(100,Math.round((dUsed/dLim)*100));
-  return meta.free?`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 ${tUsed.toLocaleString()} tokens · 免費`:`今日 ${dUsed} / ${dLim} 次 (${dPct}%) · 本月 $${uUsed.toFixed(2)} / $${uLim.toFixed(2)} USD`;
-}
 /* 把各服務商的使用量上限存到伺服器（現行版與新版面共用）；回傳伺服器回應，無法連線時回 null */
 async function saveAiLimitsToServer(cfg){
   if(typeof fetch!=="function")return null;
@@ -372,167 +316,17 @@ async function saveAiLimitsToServer(cfg){
         if(AI_SERVER_META[pId]&&pInfo.usage)AI_SERVER_META[pId].usage=pInfo.usage;
       }
     }
-    if(j.usage)AI_LAST_USAGE=j.usage;
     return j;
   }catch(e){return null}
 }
-function renderAiUsageUI(usageArg,limitsArg,provArg){
-  const cfg=loadAiCfg();
-  const act=provArg||cfg.activeProvider;
-  const meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai;
-  const pCfg=cfg.providers[act]||cfg.providers.openai;
-  const srvMeta=AI_SERVER_META[act]||{};
-  const usage=usageArg||srvMeta.usage||(act==="openai"?AI_LAST_USAGE:null);
-  const lim=limitsArg||pCfg;
-  const dLim=Math.max(1,lim.dailyReqLimit||pCfg.dailyReqLimit||20);
-  const tLim=Math.max(1000,lim.monthlyTokenLimit||pCfg.monthlyTokenLimit||500000);
-  const uLim=Math.max(0.5,lim.monthlyUsdLimit||pCfg.monthlyUsdLimit||5.0);
-  const dUsed=(usage&&usage.dailyRequests)||0;
-  const tUsed=(usage&&usage.monthlyTotalTokens)||0;
-  const uUsed=(usage&&usage.monthlyUsd)||0;
-  const dPct=Math.min(100,Math.round((dUsed/dLim)*100));
-  const mPct=Math.min(100,Math.round(Math.max(tUsed/tLim,uUsed/uLim)*100));
-  if($("#aiDailyBarProv"))$("#aiDailyBarProv").textContent=meta.label;
-  if($("#aiMonthlyBarProv"))$("#aiMonthlyBarProv").textContent=meta.label;
-  if($("#aiUsageDayLabel")&&usage&&usage.day)$("#aiUsageDayLabel").textContent=usage.day;
-  if($("#aiUsageMonthLabel")&&usage&&usage.month)$("#aiUsageMonthLabel").textContent=usage.month;
-  if($("#aiDailyUsageText"))$("#aiDailyUsageText").textContent=`${dUsed} / ${dLim} 次 (${dPct}%)`;
-  if($("#aiMonthlyUsageText"))$("#aiMonthlyUsageText").textContent=meta.free?`${tUsed.toLocaleString()} / ${tLim.toLocaleString()} tokens · 免費`:`${tUsed.toLocaleString()} / ${tLim.toLocaleString()} tokens · 預估 $${uUsed.toFixed(2)} / $${uLim.toFixed(2)} USD`;
-  if($("#aiQuickUsage"))$("#aiQuickUsage").textContent=aiUsageSummary(usage,{dailyReqLimit:dLim,monthlyUsdLimit:uLim},act);
-  const barCol=p=>p>=100?"var(--ng)":p>=80?"var(--warn)":"var(--ok)";
-  if($("#aiDailyBar")){$("#aiDailyBar").style.width=dPct+"%";$("#aiDailyBar").style.background=barCol(dPct)}
-  if($("#aiMonthlyBar")){$("#aiMonthlyBar").style.width=mPct+"%";$("#aiMonthlyBar").style.background=barCol(mPct)}
-  const sumEl=$("#aiAllProvidersSummary");
-  if(sumEl){
-    sumEl.innerHTML=Object.entries(AI_PROVIDERS_META).map(([pId,m])=>{
-      const pc=cfg.providers[pId];
-      const u=(AI_SERVER_META[pId]&&AI_SERVER_META[pId].usage)||null;
-      const du=(u&&u.dailyRequests)||0;
-      const dl=pc?pc.dailyReqLimit:20;
-      const isAct=pId===act;
-      return `<span class="chip" style="${isAct?"border-color:var(--accent);font-weight:700":""}">${esc(m.label)}: <b class="mono">${du}/${dl}</b> 次/日</span>`;
-    }).join("");
-  }
-}
-function updateAiStatusLabels(cfgArg){
-  const cfg=cfgArg||loadAiCfg();
-  const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
-  const effModel=effectiveModelOf(pCfg,act);
-  const effOn=aiEffortApplies(act,effModel);
-  const effLabel=effOn?(AI_EFFORT_LABELS[pCfg.effort]||"高"):"模型預設";
-  if($("#selAiEffort")){$("#selAiEffort").disabled=!effOn;$("#selAiEffort").title=effOn?"":"此模型不接受推理強度設定，依模型預設"}
-  if($("#inAiUsdLim")){$("#inAiUsdLim").disabled=Boolean(meta.free);$("#inAiUsdLim").title=meta.free?"免費服務商不計費":""}
-  if($("#btnAiCheckModels")&&!$("#btnAiCheckModels").disabled)$("#btnAiCheckModels").textContent=aiCheckBtnText();
-  const listNote=$("#aiModelListNote");
-  if(listNote){
-    listNote.hidden=false;
-    const lv=meta.liveModels?loadAiLiveModels(act):null;
-    if(lv){const ver=loadAiVerified(act);listNote.textContent=`模型清單更新於 ${fmtAiListTime(lv.at)} · ${lv.models.length} 個模型`+(ver?` · 驗證可用 ${ver.models.length} 個`:" · 尚未驗證")}
-    else{
-      const presets=meta.models.map(x=>x[0]).filter(v=>v!=="custom");
-      const av=AI_SERVER_META[act]&&AI_SERVER_META[act].availableModels;
-      const avail=av&&av.sig===aiModelSig(act,pCfg)?presets.filter(v=>av.models.includes(v)).length:null;
-      listNote.textContent=`推薦型錄 ${presets.length} 個模型`+(avail==null?" · 尚未檢查":` · 伺服器金鑰可用 ${avail} 個`);
-    }
-  }
-  if($("#aiProviderLabel"))$("#aiProviderLabel").textContent=meta.label;
-  if($("#aiQuickProv"))$("#aiQuickProv").textContent=meta.label;
-  if($("#aiModelProvName"))$("#aiModelProvName").textContent=meta.label;
-  if($("#aiLimitProvTitle"))$("#aiLimitProvTitle").textContent=meta.label+" 配額上限";
-  if($("#aiModelLabel"))$("#aiModelLabel").textContent=effModel;
-  if($("#aiQuickModel"))$("#aiQuickModel").textContent=effModel;
-  if($("#aiEffortLabel"))$("#aiEffortLabel").textContent=effLabel;
-  if($("#aiQuickEffort"))$("#aiQuickEffort").textContent=effLabel;
-  if($("#aiPriceLabel"))$("#aiPriceLabel").textContent=aiPricingLabel(act,effModel);
-  const noticePath=$("#aiNoticeServicePath");
-  if(noticePath)noticePath.innerHTML=`由本站後端以 API Key 安全轉發至 ${esc(meta.label)}。`;
-}
-function syncAiCfgInputs(){
-  const cfg=loadAiCfg();
-  const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
-  renderAiKeyCards();
-  $$("#aiProviderSeg [data-ai-prov]").forEach(btn=>{
-    const on=btn.dataset.aiProv===act;
-    btn.setAttribute("aria-pressed",on?"true":"false");
-    btn.classList.toggle("active",on);
-  });
-  const selM=$("#selAiModel");
-  if(selM){
-    const av=AI_SERVER_META[act]&&AI_SERVER_META[act].availableModels;
-    const avail=av&&av.sig===aiModelSig(act,pCfg)?av.models:null;
-    const isAvail=v=>v==="custom"||!Array.isArray(avail)||avail.includes(v);
-    const opts=aiModelOptions(act);
-    selM.innerHTML=opts.map(([val,txt])=>isAvail(val)?`<option value="${esc(val)}">${esc(txt)}</option>`:`<option value="${esc(val)}" disabled>${esc(txt)}（伺服器金鑰不可用）</option>`).join("");
-    const validVals=opts.map(x=>x[0]);
-    selM.value=validVals.includes(pCfg.model)?pCfg.model:meta.defaultModel;
-  }
-  if($("#aiCustomModelField"))$("#aiCustomModelField").hidden=(pCfg.model!=="custom");
-  if($("#inAiCustomModel"))$("#inAiCustomModel").value=pCfg.customModel||"";
-  if($("#selAiEffort")){
-    const recEff=meta.defaultEffort||"high";
-    $("#selAiEffort").innerHTML=["high","medium","low"].map(v=>`<option value="${v}">${AI_EFFORT_OPTION_TEXT[v]}${v===recEff?"（推薦）":""}</option>`).join("");
-    $("#selAiEffort").value=pCfg.effort||recEff;
-  }
-  if($("#inAiCustomEndpoint")){
-    $("#inAiCustomEndpoint").value=pCfg.endpoint||"";
-    $("#inAiCustomEndpoint").placeholder="預設："+meta.defaultEndpoint;
-  }
-  if($("#inAiDailyLim"))$("#inAiDailyLim").value=pCfg.dailyReqLimit;
-  if($("#inAiTokenLim"))$("#inAiTokenLim").value=pCfg.monthlyTokenLimit;
-  if($("#inAiUsdLim"))$("#inAiUsdLim").value=pCfg.monthlyUsdLimit;
-  updateAiKeyBadge();
-  updateAiStatusLabels(cfg);
-  const mig=cfg.migrationNotice||AI_CFG_MIGRATION_NOTICE;
-  if(mig&&$("#aiCfgMsg"))$("#aiCfgMsg").textContent=mig;
-  renderAiUsageUI(null,pCfg,act);
-}
 /* 三個服務商共用同一套控制項與文字（與 lib/ai-providers.mjs 的 AI_CHECK_MODELS_BTN 相同，測試核對）；差異只來自型錄能力欄位（liveModels、free、defaultEffort） */
 const AI_CHECK_MODELS_BTN="檢查可用模型";
-function aiCheckBtnText(){return AI_CHECK_MODELS_BTN}
-/* 服務商切換鈕與金鑰狀態卡由 AI_PROVIDERS_META 產生：金鑰只在伺服器，卡片只顯示站方是否已設定，不提供輸入欄 */
-function renderAiKeyCards(){
-  const seg=$("#aiProviderSeg");
-  if(seg&&!seg.childElementCount)seg.innerHTML=Object.values(AI_PROVIDERS_META).map(m=>`<button type="button" data-ai-prov="${esc(m.id)}" aria-pressed="false">${esc(m.label)}</button>`).join("");
-  const box=$("#aiKeyCards");
-  if(!box||box.childElementCount)return;
-  box.innerHTML=Object.values(AI_PROVIDERS_META).map(m=>`<div class="field ai-key-card" data-ai-key-card="${esc(m.id)}" style="margin:0;padding:10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px"><div style="display:flex;justify-content:space-between;align-items:center;gap:4px"><span><b>${esc(m.label)} API Key</b></span><span id="${esc(m.badgeId)}" class="pill warn" style="font-size:var(--fs-caption);padding:1px 6px">伺服器未設定</span></div><div style="font-size:var(--fs-caption);color:var(--muted);margin-top:4px">由站方金鑰提供，費用站方負擔、受配額限制</div></div>`).join("");
-}
 const AI_EFFORT_OPTION_TEXT={high:"高 — 深度工程根因推理",medium:"中 — 均衡推理深度與速度",low:"低 — 快速重點摘要"};
-/* liveModels 服務商：伺服器已設定金鑰且清單超過 24 小時（或尚未取得）時，進入頁面自動更新一次 */
-let AI_LIVE_AUTO_TRIED={};
-function maybeAutoRefreshAiModels(){
-  const cfg=loadAiCfg(),act=cfg.activeProvider,meta=AI_PROVIDERS_META[act];
-  if(!meta||!meta.liveModels||typeof fetch!=="function")return;
-  const pCfg=cfg.providers[act];
-  if(!(AI_SERVER_META[act]&&AI_SERVER_META[act].hasServerKey))return;
-  const lv=loadAiLiveModels(act);
-  if(lv&&Date.now()-lv.at<AI_LIVE_MODELS_MAX_AGE_MS)return;
-  const sig=aiModelSig(act,pCfg);
-  if(AI_LIVE_AUTO_TRIED[sig])return;
-  AI_LIVE_AUTO_TRIED[sig]=true;
-  refreshAiModels({silent:true});
-}
-function initAiPage(){
-  syncAiCfgInputs();
-  updateAiPreview();
-  if($("#aiResultTools"))$("#aiResultTools").hidden=!S.ai;
-  if(typeof fetch==="function"){
-    aiServerInfo().then(j=>{
-      if(!j.ok&&j.error){$("#aiState").textContent=j.error;$("#btnAI").disabled=true;return}
-      $("#btnAI").disabled=false;
-      syncAiCfgInputs();
-      maybeAutoRefreshAiModels();
-      if(j.logPayload){$("#aiGatewayLogNotice").innerHTML="<b>注意：</b>伺服器已啟用 AI 記錄保存。"}
-      else{$("#aiGatewayLogNotice").innerHTML="預設不保存提示詞與回應內容（已帶 <code>cf-aig-collect-log-payload: false</code>，僅統計呼叫次數與 token 用量）。"}
-    }).catch(()=>{});
-  }
-}
 /* 讀伺服器的 AI 服務狀態（各服務商是否有伺服器金鑰、用量與上限），更新 AI_SERVER_META；回傳伺服器的回應 */
 async function aiServerInfo(){
   const cfg=loadAiCfg();
   const j=await (await fetch("/api/analyze?provider="+encodeURIComponent(cfg.activeProvider))).json();
   if(!j.ok&&j.error)return j;
-  AI_SERVER_HAS_KEY=Boolean(j.hasServerKey);
   if(j.providers&&typeof j.providers==="object"){
     const hasLocal=Boolean(localStorage.getItem(AI_CFG_KEY));
     const curCfg=loadAiCfg();
@@ -550,15 +344,10 @@ async function aiServerInfo(){
     if(!hasLocal)saveAiCfg(curCfg);
   }
   if(j.usage){
-    AI_LAST_USAGE=j.usage;
     const act=loadAiCfg().activeProvider;
     if(AI_SERVER_META[act])AI_SERVER_META[act].usage=j.usage;
   }
   return j;
-}
-function updateAiPreview(){
-  const el=$("#aiPayloadPre");
-  if(el)try{el.textContent=JSON.stringify(apiPayload(),null,2)}catch(e){}
 }
 /* 與 lib/analyze-core.mjs 的 LIMITS 對齊。40 KB 檢查發生在伺服器截斷之前，超長的群組／各板摘要要先收斂再送出。 */
 let AI_PAYLOAD_NOTE="",AI_PAYLOAD_FIT=null;
@@ -635,19 +424,13 @@ function fitAiPayload(p){
   window.AI_PAYLOAD_FIT=AI_PAYLOAD_FIT;
   return out;
 }
-/* anon：是否去識別化（預設讀頁面的勾選）；runName：試產回合名稱 */
-function apiPayload(anon=Boolean($("#aiAnon")&&$("#aiAnon").checked),runName){
+/* anon：是否去識別化；runName：試產回合名稱 */
+function apiPayload(anon=false,runName){
   const p=aiPayload(runName);delete p["前15不良焊墊"];
   if(anon)return fitAiPayload(anonymizePayload(p));
   AI_ANON_MAP=null;
   return fitAiPayload(p);
 }
-
-
-
-
-
-
 
 /* 以極短請求實測清單中的對話模型，能開始產出 token 的才算可用；所選模型未通過時改選最快的可用模型 */
 async function probeAiModels(act,headers,sig){
@@ -664,7 +447,7 @@ async function probeAiModels(act,headers,sig){
   saveAiVerified(act,avail);
   if(!avail.length)return`驗證 ${cands.length} 個模型，目前沒有可用模型（${AI_PROVIDERS_META[act].label}${AI_PROVIDERS_META[act].free?" 免費帳號":""}排隊或過載），分析可能失敗，請稍後再按「${AI_CHECK_MODELS_BTN}」`;
   let note=`驗證 ${cands.length} 個模型，可用 ${avail.length} 個：${avail.slice(0,5).join("、")}${avail.length>5?" 等":""}`;
-  const cur=snapshotAiInputsToCfg(loadAiCfg()),curP=cur.providers[act];
+  const cur=loadAiCfg(),curP=cur.providers[act];
   if(cur.activeProvider!==act||aiModelSig(act,curP)!==sig)return note+"；設定在驗證期間已變更，未改選模型";
   const now=effectiveModelOf(curP,act);
   if(!avail.includes(now)){
@@ -678,7 +461,7 @@ async function probeAiModels(act,headers,sig){
 /* 模型檢查（現行版「設定 → AI」與新版面設定抽屜共用同一份）：查詢清單 → liveModels 服務商存即時清單、必要時改選並實測可用模型；
    其他服務商核對預設模型。onStep(note, phase)：改選並存檔後通知一次（phase "verify" 表示開始實測）。回傳最後的說明文字，不拋錯。 */
 async function checkAiModels(onStep=()=>{}){
-  const cfg=snapshotAiInputsToCfg(loadAiCfg());saveAiCfg(cfg);
+  const cfg=loadAiCfg();saveAiCfg(cfg);
   const act=cfg.activeProvider,meta=AI_PROVIDERS_META[act]||AI_PROVIDERS_META.openai,pCfg=cfg.providers[act];
   const sig=aiModelSig(act,pCfg);
   const headers={"X-AI-Provider":act};
@@ -700,7 +483,7 @@ async function checkAiModels(onStep=()=>{}){
       saveAiLiveModels(act,j.models);
       const added=j.models.filter(m=>!prevSet.has(m)).length,gone=[...prevSet].filter(m=>!j.models.includes(m)).length;
       let note=`${meta.label}：模型清單已更新，共 ${j.models.length} 個`+(prev?`（新增 ${added}、移除 ${gone}）`:"");
-      const cur=snapshotAiInputsToCfg(loadAiCfg()),curP=cur.providers[act];
+      const cur=loadAiCfg(),curP=cur.providers[act];
       if(cur.activeProvider!==act||aiModelSig(act,curP)!==sig){
         note+="；設定在更新期間已變更，未改選模型";
       }else if(curP.model==="custom"){
@@ -717,7 +500,7 @@ async function checkAiModels(onStep=()=>{}){
     const ok=presets.filter(v=>j.models.includes(v)),bad=presets.filter(v=>!j.models.includes(v));
     let note=`${meta.label}：預設模型 ${ok.length}/${presets.length} 個可用`+(bad.length?`，不可用：${bad.join("、")}`:"");
     // 查詢期間使用者可能已切換服務商或端點：以最新設定為準，沒變才改選模型
-    const cur=snapshotAiInputsToCfg(loadAiCfg()),curP=cur.providers[act];
+    const cur=loadAiCfg(),curP=cur.providers[act];
     if(cur.activeProvider!==act||aiModelSig(act,curP)!==sig){
       note=`${meta.label} 的設定在檢查期間已變更，本次結果不套用，請重新檢查`;
     }else if(curP.model==="custom"){
@@ -732,29 +515,12 @@ async function checkAiModels(onStep=()=>{}){
     return `${meta.label} ${verb}失敗：${e&&e.message||e}`;
   }
 }
-async function refreshAiModels(opt){
-  const silent=Boolean(opt&&opt.silent);
-  const btn=$("#btnAiCheckModels"),msg=$("#aiCfgMsg");
-  if(!btn||btn.disabled)return;
-  const say=note=>{if(msg)msg.textContent=note;if(!silent)toast(note)};
-  btn.disabled=true;btn.textContent="檢查中…";
-  try{
-    const note=await checkAiModels((n)=>{syncAiCfgInputs();say(n);btn.textContent="驗證中…"});
-    syncAiCfgInputs();
-    say(note);
-  }finally{btn.disabled=false;btn.textContent=aiCheckBtnText()}
-}
-
 
 /* AI 診斷報告 Markdown；runName 為試產回合名稱（沒有時用資料來源） */
 function aiMdFile(runName=curRun()?curRun().name:S.source){
   if(!S.ai)return null;
   const cfg=loadAiCfg(),act=cfg.activeProvider,effM=effectiveModelOf(cfg.providers[act],act);
   return{filename:"spi-ai-analysis.md",data:`# SPI·SPC AI 品質工程診斷報告（${effM}）\n\n- 產生時間：${fmtNowUtc8()}\n- 試產回合：${runName}\n\n${S.ai}\n`};
-}
-function exportAiMd(){
-  const x=aiMdFile();if(!x)return;
-  save(x.filename,x.data);
 }
 /* 在 claude.ai 頁面內直接請 Claude 分析時用的提示詞（含統計摘要） */
 function aiSamplePrompt(runName){return `你是資深 SQE／SMT 製程工程師，熟悉錫膏印刷（SPI）、SPC 與 8D。以下是 SPI 統計分析結果（JSON，全部為計算出的事實）。請用繁體中文、條列式回覆，總長約 600–900 字，並嚴格區分「事實」（直接來自數據）與「推論」（需驗證，標註信心 高/中/低）。
@@ -774,8 +540,8 @@ ${JSON.stringify(aiPayload(runName))}`}
    o：{ anon, runName, signal, onStatus(文字), onText(已還原代號的全文), onUsage(usage, pCfg, prov) }；回傳 { text }（S.ai 同步更新） */
 async function aiAnalyzeStream(o){
   const say=o.onStatus||(()=>{}),show=o.onText||(()=>{}),useU=o.onUsage||(()=>{});
-  const cfg=snapshotAiInputsToCfg(loadAiCfg());
-  saveAiCfg(cfg);updateAiKeyBadge();
+  const cfg=loadAiCfg();
+  saveAiCfg(cfg);
   let usedProv=cfg.activeProvider;
   let fallbackNotice="";
   const hasKeyFor=p=>Boolean(AI_SERVER_META[p]&&AI_SERVER_META[p].hasServerKey);
@@ -809,7 +575,7 @@ async function aiAnalyzeStream(o){
   /* 等待上游時顯示經過秒數；收到正文後停止 */
   const tick=setInterval(()=>{if(!text)say(`分析中… ${Math.round((Date.now()-t0)/1000)} 秒`+stBase)},1000);
   try{const res=await fetch("/api/analyze",{method:"POST",headers,body,signal:o.signal});
-    if(!res.ok){let msg=res.status===404?"此網站沒有啟用 AI 分析服務":`伺服器回應 ${res.status}`;try{const j=await res.json();if(j.error)msg=j.error;if(j.usage){AI_LAST_USAGE=j.usage;if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=j.usage;useU(j.usage,pCfg,usedProv)}}catch(e){}say("AI 分析無法使用："+msg);return{text:S.ai||""}}
+    if(!res.ok){let msg=res.status===404?"此網站沒有啟用 AI 分析服務":`伺服器回應 ${res.status}`;try{const j=await res.json();if(j.error)msg=j.error;if(j.usage){if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=j.usage;useU(j.usage,pCfg,usedProv)}}catch(e){}say("AI 分析無法使用："+msg);return{text:S.ai||""}}
     const rd=res.body.getReader(),dec=new TextDecoder();
     for(;;){const{done,value}=await rd.read();if(done)break;text+=dec.decode(value,{stream:true});show(deAnonymizeText(text))}
     const failMarker="［AI 分析失敗：";
@@ -831,15 +597,8 @@ async function aiAnalyzeStream(o){
     const usedEffortHdr=effFallback?effFallback[1]:(res.headers.get("X-AI-Reasoning-Effort")||effEffort);
     const usedEffortText=usedEffortHdr==="none"?"模型預設":usedEffortHdr;
     say(`完成 · ${meta.label} · 模型 ${usedModelHdr}（推理強度 ${usedEffortText}）${fallbackNotice} · 可至「分析報告」或「匯出」匯出含 AI 段落的報告`);
-    try{const uHdr=res.headers.get("X-AI-Usage");if(uHdr){const uObj=JSON.parse(uHdr);uObj.dailyRequests=(uObj.dailyRequests||0)+1;AI_LAST_USAGE=uObj;if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=uObj;useU(uObj,pCfg,usedProv)}}catch(e){}
+    try{const uHdr=res.headers.get("X-AI-Usage");if(uHdr){const uObj=JSON.parse(uHdr);uObj.dailyRequests=(uObj.dailyRequests||0)+1;if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=uObj;useU(uObj,pCfg,usedProv)}}catch(e){}
     return{text:S.ai}}
   catch(e){say(e&&e.name==="AbortError"?"已停止":"AI 分析失敗："+(e&&e.message||e));if(text){S.ai=deAnonymizeText(text);show(S.ai)}return{text:S.ai||""}}
   finally{clearInterval(tick)}}
-async function analyzeViaApi(out,st){
-  aiAbort=new AbortController();$("#btnAI").disabled=true;$("#btnAIStop").hidden=false;
-  const tools=()=>{if($("#aiResultTools"))$("#aiResultTools").hidden=!S.ai};
-  try{await aiAnalyzeStream({signal:aiAbort.signal,onStatus:t=>{st.textContent=t},onText:t=>{out.innerHTML=t?mdLite(t):""},onUsage:renderAiUsageUI});tools()}
-  finally{$("#btnAI").disabled=false;$("#btnAIStop").hidden=true;aiAbort=null}}
-function __set_aiAbort(v){aiAbort=v;return v}
-function __set_AI_LAST_USAGE(v){AI_LAST_USAGE=v;return v}
-export { aiAnalyzeStream, checkAiModels, aiUsageSummary, saveAiLimitsToServer, aiMdFile, aiSamplePrompt, aiServerInfo, AI_ANON_MAP, AI_CFG_KEY, AI_CFG_MIGRATION_NOTICE, AI_CHECK_MODELS_BTN, AI_EFFORT_LABELS, AI_EFFORT_OPTION_TEXT, AI_EVIDENCE_RULE, AI_FIT_LIMITS, AI_LAST_USAGE, AI_LIVE_AUTO_TRIED, AI_LIVE_MODELS_KEY, AI_LIVE_MODELS_MAX_AGE_MS, AI_NON_CHAT_RE, AI_PAYLOAD_FIT, AI_PAYLOAD_NOTE, AI_SERVER_HAS_KEY, AI_SERVER_META, AI_SMALL_MODEL_RE, __set_AI_LAST_USAGE, __set_aiAbort, advSummary, aiAbort, aiCheckBtnText, aiClip, aiEffectivePricingRates, aiEffortApplies, aiEvenTake, aiFallbackModels, aiModelOptions, aiModelSig, aiPayload, aiPricingLabel, aiProbeCandidates, aiShapeForFit, analyzeViaApi, anonymizePayload, apiPayload, capInfo, ctrlInfo, deAnonymizeText, effectiveModelOf, exportAiMd, extDiagnosticsSummary, fitAiPayload, fmInfo, fmtAiListTime, initAiPage, loadAiCfg, loadAiGoodModels, loadAiLiveModels, loadAiVerified, maybeAutoRefreshAiModels, mcInfo, mdLite, normAiProvCfg, probeAiModels, refreshAiModels, renderAiKeyCards, renderAiUsageUI, saveAiCfg, saveAiGoodModel, saveAiLiveModels, saveAiVerified, snapshotAiInputsToCfg, syncAiCfgInputs, updateAiKeyBadge, updateAiPreview, updateAiStatusLabels };
+export { aiAnalyzeStream, checkAiModels, saveAiLimitsToServer, aiMdFile, aiSamplePrompt, aiServerInfo, AI_CHECK_MODELS_BTN, AI_EFFORT_OPTION_TEXT, AI_SERVER_META, aiEffortApplies, aiModelOptions, aiModelSig, aiPricingLabel, apiPayload, effectiveModelOf, fmtAiListTime, loadAiCfg, loadAiLiveModels, loadAiVerified, mdLite, saveAiCfg, AI_CFG_KEY, AI_EVIDENCE_RULE, AI_SMALL_MODEL_RE, aiPayload };

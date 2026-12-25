@@ -1,6 +1,6 @@
 {
   "name": "spi-spc-analyst",
-  "version": "10.154.0",
+  "version": "10.156.0",
   "private": true,
   "description": "SPI·SPC 分析台：錫膏印刷檢測數據的問題偵測與試產分析",
   "imports": {
@@ -16,9 +16,7 @@
     "golden:check": "node tools/golden-check.mjs",
     "release-check": "node tools/release-check.js",
     "release-check:scans": "node tools/release-check.js --scans-only",
-    "build:spa": "node tools/build-spa.mjs",
     "build:next": "node tools/build-next.mjs",
-    "check:spa": "node tools/build-spa.mjs --check",
     "build:cloudflare": "node tools/build-cloudflare.mjs",
     "build:offline": "node tools/build-offline.mjs",
     "verify:ui": "node tools/ui-gate-run.mjs",

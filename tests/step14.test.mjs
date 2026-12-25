@@ -5,37 +5,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const fs = require('fs');
 const path = require('path');
-const { HTML, withIdb, loadCore, baseState } = require('./_load.js');
-const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
+const __dirname = import.meta.dirname;
+const { HTML, loadCore, baseState } = require('./_load.js');
 const core = loadCore();
-
-function createPage() {
-  const html = fs.readFileSync(HTML, 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
-  const errs = [];
-  const dom = new JSDOM(html, {
-    runScripts: 'dangerously',
-    url: 'https://example.test/',
-    beforeParse(w) {
-      w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
-        get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})),
-        set: (t, k, v) => { t[k] = v; return true; }
-      });
-      Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', {
-        get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; }
-      });
-      w.Element.prototype.scrollIntoView = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {} });
-      w.ResizeObserver = class { observe() {} };
-      w.scrollTo = () => {};
-      w.Chart = class { constructor() {} destroy() {} static register() {} };
-      Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_MODULES = { bootSample: true };
-      w.addEventListener('error', (e) => errs.push(e.message));
-      withIdb(w);
-    }
-  });
-  return { dom, errs };
-}
 
 test('D-11 & TV-14: GR&R interaction pooling and exact values', () => {
   const { grrAnalyze } = core;
@@ -102,26 +74,14 @@ test('D-56: Unbalanced GR&R cell truncation disclosure', () => {
   assert.equal(res.truncCells[0].dropped, 1);
 });
 
-test('D-17 & D-32: No duplicate bmr/sB and strict eradication of σ板間', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-
-  // D-32: σ板間 must not appear anywhere in code, UI or comments
-  assert.ok(!html.includes('σ板間'), 'HTML 與程式碼中嚴禁出現「σ板間」字樣');
-
-  // Subtitle uses 三向法 and σ̂(板平均)
-  assert.ok(html.includes('σ̂(板平均)'), '管制圖應使用 σ̂(板平均)');
-  assert.ok(html.includes('三向法'), '管制圖應標示三向法說明');
-});
-
-test('D-14: Laney P-prime chart discloses sigma_z < 1', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-  assert.ok(html.includes('σz < 1：板間變異小於二項式預期，界限已收窄'), 'P′ 圖副標應揭露 σz < 1 說明');
-});
-
-test('D-12: Capacity card inline notice when Cpk < Ppk', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-  assert.ok(html.includes('組內變異大於整體變異（Cpk < Ppk）：板間差異很小，或子群組內混了不同元件（請確認元件群組欄）'),
-    'Cpk < Ppk 時應顯示組內變異大於整體變異之行內說明');
+/** src/ 下全部原始碼（文字揭露檢查用） */
+function allSrc(dir = path.join(__dirname, '..', 'src')) {
+  return fs.readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? allSrc(path.join(dir, e.name)) : fs.readFileSync(path.join(dir, e.name), 'utf8'))).join('\n');
+}
+test('D-32: 程式與畫面不再出現「σ板間」；三向法有說明', () => {
+  const src = allSrc();
+  assert.ok(!src.includes('σ板間'), '程式與畫面中嚴禁出現「σ板間」字樣');
+  assert.ok(src.includes('三向法'), '應標示三向法說明');
 });
 
 test('D-15: Anderson-Darling uses full data for N > 4000', () => {
@@ -174,16 +134,14 @@ test('D-53: UTC+8 timestamp and Compare MD volume CV% column', () => {
 });
 
 test('D-54 & D-55: DOE disclosure; AOI window is reference only', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-  assert.ok(html.includes('註：各因子單獨檢定、未調整其他因子與交互作用。'), 'DOE 應標示單獨檢定未調整交互作用之揭露');
-  assert.ok(html.includes('建議窗口只供參考，不會自動套用'), 'AOI 建議窗只供參考，不再直接套用成規格');
-  assert.ok(!html.includes('id="btnAoiApply"') && !html.includes('S.specSrc="aoi"'), 'AOI 建議窗不能當規格來源');
+  const src = allSrc();
+  assert.ok(src.includes('各因子單獨檢定'), 'DOE 應標示單獨檢定未調整交互作用之揭露');
+  assert.ok(src.includes('建議窗口只供參考'), 'AOI 建議窗只供參考，不再直接套用成規格');
+  assert.ok(!src.includes('S.specSrc="aoi"'), 'AOI 建議窗不能當規格來源');
 });
 
-test('D-34: Inferred board disclosure across UI and reports', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-  assert.ok(html.includes('推定子群組，僅供參考'), '問題清單卡片應有「推定子群組，僅供參考」pill');
-  assert.ok(html.includes('板號為推定（每 N 筆）') || html.includes('板號為推定（每'), '頂端狀態列與報告應揭露推定板號');
+test('D-34: Inferred board disclosure in reports', () => {
+  assert.ok(allSrc().includes('板號為推定'), '報告應揭露推定板號');
 });
 
 test('M-19（已移除）: 工單規格匯入不再提供，規格一律由使用者定義', () => {

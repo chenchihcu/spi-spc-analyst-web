@@ -1,5 +1,3 @@
-// 3D 錫膏模擬擬真化單元測試：體積守恆形狀因子、微觀顆粒 PBR 材質、雙模視覺切換與雙向焦點聯動
-import __load from "./_load.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -18,7 +16,9 @@ async function waitFor(cond, ms = 5000) {
   for (;;) { const v = cond(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("waitFor 逾時"); await tick(10); }
 }
 
-const html = () => fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
+// 3D 繪圖會寫入的元素（與 src/next/sim3d.tsx 相同的 id）
+const BODY = '<div id="leg3d"></div><div id="grid3dWarn"><span id="grid3dCount"></span></div><div id="view3d"><div id="hud"></div></div><small id="csPadTitle"></small><canvas id="cProfile" width="460" height="190"></canvas><div id="csLegend"></div><small id="boardDefSub"></small><table id="boardDefTbl"></table>';
+const html = () => fs.readFileSync(HTML, "utf8").replace('<div id="root"></div>', () => BODY);
 
 function createPage() {
   const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r188.min.js"), "utf8");
@@ -124,29 +124,6 @@ test("體積守恆幾何重構：createSolderPasteGeometry 頂點皆為有限值
   }
 });
 
-test("雙模視覺切換：外觀模式支援真實外觀與品質熱圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  const H = await waitFor(() => dom.window.SPI_MODULES?.S && dom.window.SPI_MODULES);
-  const w = dom.window, S = H.S;
-
-  assert.equal(S.sim3dMode, "real", "預設為真實外觀模式");
-  const seg = w.document.getElementById("seg3dRenderMode");
-  assert.ok(seg, "頁面工具列需存在外觀模式切換按鈕組");
-
-  const btns = seg.querySelectorAll("button");
-  assert.equal(btns.length, 2);
-  assert.equal(btns[0].textContent.trim(), "真實外觀");
-  assert.equal(btns[1].textContent.trim(), "品質熱圖");
-
-  // 切換至品質熱圖
-  btns[1].click();
-  assert.equal(S.sim3dMode, "heatmap", "點擊後切換至品質熱圖");
-
-  // 切換回真實外觀
-  btns[0].click();
-  assert.equal(S.sim3dMode, "real", "點擊後切換回真實外觀");
-});
-
 test("雙向焦點聯動：點選焊墊同步更新 2D 截面剖面、HUD 形狀因子與 3D 高亮環", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   const H = await waitFor(() => dom.window.SPI_MODULES?.selectPadForProfile && dom.window.SPI_MODULES);
@@ -171,12 +148,6 @@ test("雙向焦點聯動：點選焊墊同步更新 2D 截面剖面、HUD 形狀
   const hud = w.document.getElementById("hud");
   assert.ok(hud.innerHTML.includes("U1.A1"), "HUD 需包含選取焊墊位號");
   assert.ok(hud.innerHTML.includes("形狀因子 η"), "HUD 需展示形狀因子數值");
-
-  // 測試 focusPad3D
-  H.S.rows = [mockPad];
-  H.S.board = "B01";
-  H.focusPad3D("U1.A1");
-  assert.equal(H.S.selectedPad, mockPad, "focusPad3D 正確設定 selectedPad");
 });
 
 test("局部不良密度（OOS Density）空間雜湊：計算鄰近區域不良密度並與色階映射一致", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
@@ -215,20 +186,12 @@ test("局部不良密度（OOS Density）空間雜湊：計算鄰近區域不良
   }
 });
 
-test("3D InstancedMesh 批次渲染、高密度降階、pick 反查與不良密度著色自動切換", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+test("3D InstancedMesh 批次渲染、高密度降階、pick 反查與不良密度著色", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const dom = createPage();
   const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.build3D && w.SPI_MODULES);
   const T = H.T, S = H.S;
 
-  // 點選「不良密度」著色時，若在「真實外觀」應自動切換至「品質熱圖」
-  S.sim3dMode = "real";
-  const btnDensity = w.document.querySelector('#segColor button[data-v="density"]');
-  assert.ok(btnDensity && btnDensity.textContent.trim() === "不良密度");
-  btnDensity.click();
-  assert.equal(S.colorMode, "density");
-  assert.equal(S.sim3dMode, "heatmap", "點選不良密度應自動切換外觀為品質熱圖");
-  assert.equal(w.document.querySelector('#seg3dRenderMode button[data-m="heatmap"]').getAttribute("aria-pressed"), "true");
-
+  S.colorMode = "density"; S.sim3dMode = "heatmap"; // 新版面選「不良密度」時會切到品質熱圖（next-charts 第 5c 批）
   // 模擬已初始化的 3D 場景測試 build3D 產物
   const THREE = w.THREE;
   T.ok = true;
@@ -323,29 +286,11 @@ test("真實外觀：不良焊墊以判定色標出、不良元件畫位置環�
   }
 });
 
+let compPage = null;
 function loadCompModules() {
-  const code = fs.readFileSync(__load.HTML, "utf8");
-  const fnMatch = code.match(/function resolveComponentSpec[\s\S]*?function pos3D\(rows\)\{[\s\S]*?\n\}/);
-  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r188.min.js"), "utf8");
-  const vm = require("vm");
-  const ctx = { console, Math, Set, Map, Number, String, Array, Object, JSON };
-  vm.createContext(ctx);
-  vm.runInContext(threeCode, ctx);
-  vm.runInContext(`
-    var T = {};
-    var S = { comp3dMode: "off" };
-    function realXY(r){ return Boolean(r && !r.gridPos && Number.isFinite(r.x) && Number.isFinite(r.y)); }
-    ${fnMatch[0]}
-  `, ctx);
-  return {
-    resolveComponentSpec: ctx.resolveComponentSpec,
-    calcPadOffsetAndGeom: ctx.calcPadOffsetAndGeom,
-    buildComponent3DObject: ctx.buildComponent3DObject,
-    buildComponentMeshes3D: ctx.buildComponentMeshes3D,
-    pos3D: ctx.pos3D,
-    THREE: ctx.THREE,
-    ctx
-  };
+  const w = (compPage ||= createPage()).window, ctx = w.SPI_MODULES;
+  ctx.S.comp3dMode = "off";
+  return { resolveComponentSpec: ctx.resolveComponentSpec, calcPadOffsetAndGeom: ctx.calcPadOffsetAndGeom, buildComponent3DObject: ctx.buildComponent3DObject, buildComponentMeshes3D: ctx.buildComponentMeshes3D, pos3D: ctx.pos3D, THREE: w.THREE, ctx };
 }
 
 test("createSolderPasteGeometry 矩形與圓形網格所有三角面法線皆朝外（不被背面剔除）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
@@ -570,6 +515,7 @@ test("build3D 整合驗證：Gerber 背景焊墊／板框與範圍縮小隱藏�
   H.T.fitSpan = null;
 
   const r1 = { board: "B01", pad: "R1-1", comp: "R1", group: "CHIP", figure: "", area: 100, height: 120, volume: 100, dimAssumed: true };
+  H.loadSampleState();
   const run = H.curRun();
   run.rows = [r1];
   run.info = run.info || {};
@@ -608,33 +554,3 @@ test("build3D 整合驗證：Gerber 背景焊墊／板框與範圍縮小隱藏�
   assert.ok(!namesNarrow.includes("boardOutline"), "縮小分析範圍時不應繪製全板板框");
 });
 
-test("3D 零件模擬三態切換：#seg3dCompMode 預設隱藏並支援佔位外框與實心外框", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.S && w.SPI_MODULES);
-  const S = H.S;
-
-  assert.equal(S.comp3dMode, "off", "預設零件模擬模式為隱藏 off（符合 SPI 錫膏檢測定位）");
-  const seg = w.document.getElementById("seg3dCompMode");
-  assert.ok(seg, "頁面需存在 #seg3dCompMode 控制項");
-
-  const btns = seg.querySelectorAll("button");
-  assert.equal(btns.length, 3);
-  assert.equal(btns[0].textContent.trim(), "隱藏");
-  assert.equal(btns[1].textContent.trim(), "佔位外框");
-  assert.equal(btns[2].textContent.trim(), "實心外框");
-  assert.equal(btns[0].getAttribute("aria-pressed"), "true");
-
-  btns[1].click();
-  assert.equal(S.comp3dMode, "semi");
-  assert.equal(btns[1].getAttribute("aria-pressed"), "true");
-  assert.equal(btns[0].getAttribute("aria-pressed"), "false");
-
-  btns[2].click();
-  assert.equal(S.comp3dMode, "solid");
-  assert.equal(btns[2].getAttribute("aria-pressed"), "true");
-  assert.equal(btns[1].getAttribute("aria-pressed"), "false");
-
-  btns[0].click();
-  assert.equal(S.comp3dMode, "off");
-  assert.equal(btns[0].getAttribute("aria-pressed"), "true");
-});

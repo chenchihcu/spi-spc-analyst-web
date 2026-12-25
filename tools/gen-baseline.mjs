@@ -1,5 +1,5 @@
 // P1-2 改前／改後行為基準：對固定樣本跑統計核心並輸出 JSON（數值以 JSON 往返，雙精度逐位元保留）
-// 產生基準：node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json   （以 3092870 的 spi-spc.html）
+// 產生基準：node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json   （起始基準為 3092870）
 // 驗證新版：node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json （與基準逐項比對，有差異即非零退出）
 // 核心取得方式由 tests/_load.js 的 loadCore() 決定（拆分後改為模組匯入，此腳本與樣本不變）
 import { readFileSync, writeFileSync } from "node:fs";

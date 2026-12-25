@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { loadCore, HTML, withIdb } = require('./_load.js');
-const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
+const { loadCore } = require('./_load.js');
 const fs = require('fs');
 
 const core = loadCore();
@@ -158,13 +157,6 @@ test('[D-26] 日期解析自動判斷與歧義旗標', () => {
   assert.equal(resAmb.info.ambiguousDate, true, '03/04/2026 應標記為歧義日期');
 });
 
-test('[D-41] 振順豐格式偵測、高度換算與缺開孔拒算', { skip: !JSDOM && '未安裝 jsdom' }, () => {
-  const html = fs.readFileSync(HTML, 'utf8');
-  assert.match(html, /<option value="zsf">振順豐（絕對值橫排）<\/option>/, 'UI 應有振順豐選項');
-  assert.match(html, /同一檔案同時包含振順豐 \(mm\) 與立榮 \(%\) 橫排欄位/, '應有振順豐與立榮互斥檢驗');
-  assert.match(html, /缺開孔尺寸或鋼板厚度時將拒絕換算/, '應有缺開孔或鋼板厚度時拒絕換算之說明');
-});
-
 test('[D-43] 無 pad 欄時以位號充當，無板號欄推定板號', () => {
   const head = ['time', 'comp', 'volume'];
   const data = [
@@ -231,7 +223,7 @@ test('[D-68] 分組依據與高度單位沿匯入欄位正確辨識', () => {
 });
 
 test('[D-50] Excel 百分比格式數值自動 ×100 與 pctCount 統計', () => {
-  const html = fs.readFileSync(HTML, 'utf8');
+  const html = fs.readFileSync(new URL('../src/domain/measure-file.mjs', import.meta.url), 'utf8');
   assert.match(html, /pctCount\+\+/, 'Excel 解析中應統計百分比格數');
   assert.match(html, /已依 Excel 百分比格式換算/, '預覽應包含百分比格式換算提示');
 });

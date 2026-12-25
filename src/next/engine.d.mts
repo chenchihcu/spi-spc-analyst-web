@@ -73,7 +73,6 @@ export interface GerberParse { error?: string; parsed?: { padCount: number; draw
 export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
 export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;
 export function savePlacement(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }, part: string, rev: string, side: string, unit: string): Promise<DbRecord>;
-export function correctionChoices(all: DbRecord[], rec: DbRecord): DbRecord[];
 export const LAYOUT_LAYER_NAME: Record<string, string>;
 export interface ApertureRow {
   g: string;
@@ -268,8 +267,6 @@ export const AI_PROVIDERS_META: Record<string, { label: string; models: [string,
 export function aiModelOptions(provider: string): [string, string][];
 /** 模型檢查（與現行版「設定 → AI」同一份）：回傳說明文字；onStep 在開始實測可用模型前呼叫 */
 export function checkAiModels(onStep?: (note: string, phase: string) => void): Promise<string>;
-/** 使用量摘要一行（與現行版快速列同一份） */
-export function aiUsageSummary(usage: unknown, lim: { dailyReqLimit?: number; monthlyUsdLimit?: number }, provider: string): string;
 /** 把使用量上限存到伺服器（與現行版同一份）；無法連線時回 null */
 export function saveAiLimitsToServer(cfg: { activeProvider: string; providers: Record<string, Record<string, unknown>> }): Promise<{ usage?: unknown; error?: string; providers?: Record<string, { usage?: unknown }> } | null>;
 export function effectiveModelOf(p: Record<string, unknown> | undefined, provider: string): string;

@@ -13,7 +13,7 @@ const { APP_VERSION } = { APP_VERSION: (fs.readFileSync(path.join(root, 'lib/ver
 const HOME_FILE = '.build/release-home-fixture.html';
 const HOME_HTML = `<!doctype html><html><body><p class="ver">版本 <b id="appVer">${APP_VERSION}</b><span class="built"> · 更新 <b id="appBuilt"></b></span></p><div id="root"></div><script>loadScript("vendor/chart-4.4.1.umd.min.js")</script></body></html>`;
 const HOME_MODULES = ['src/render/problem-map.mjs', 'src/render/view3d.mjs', 'src/next/boot-share.mjs', 'src/next/App.tsx'];
-function run(args, { testFailure = false, secret = false, htmlOverride = null, srcExtra = null, homeFail = false, uiGate = null, readmeOverride = null, drift = false, baselineDiff = false } = {}) {
+function run(args, { testFailure = false, secret = false, htmlOverride = null, srcExtra = null, homeFail = false, uiGate = null, readmeOverride = null, baselineDiff = false } = {}) {
   let tests = 0, scans = 0, result, exit;
   const fakeFs = Object.create(fs);
   const isHome = (file) => String(file).replace(/\\/g, '/').endsWith(HOME_FILE);
@@ -36,10 +36,6 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null, s
         if (command === 'node tools/release-home.mjs') {
           if (homeFail) throw Object.assign(new Error('build'), { status: 1, stderr: 'vite build failed' });
           return JSON.stringify({ file: HOME_FILE, modules: srcExtra !== null ? [...HOME_MODULES, 'release-extra.mjs'] : HOME_MODULES }) + '\n';
-        }
-        if (command === 'node tools/build-spa.mjs --check') {
-          if (drift) throw Object.assign(new Error('drift'), { status: 1, stdout: 'DRIFT: windows-parity' });
-          return 'OK';
         }
         if (command === 'node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json') {
           if (baselineDiff) throw Object.assign(new Error('baseline'), { status: 1, stdout: 'BASELINE DIFF at:\n/compareRuns/x/specA' });
@@ -69,7 +65,7 @@ test('release scans do not launch tests or claim release readiness', () => {
   assert.equal(r.result.checks.tests.status, 'not-run');
   assert.equal(r.result.overall, 'SCAN ONLY');
   assert.equal(r.exit, 0);
-  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'baseline', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'sync', 'tests', 'ui-gate', 'version']);
+  assert.deepEqual(Object.keys(r.result.checks).sort(), ['a11y', 'baseline', 'changelog', 'debug', 'deps', 'docs', 'secrets', 'tests', 'ui-gate', 'version']);
 });
 
 test('統計輸出與基準檔不一致會阻擋發布', () => {
@@ -80,12 +76,6 @@ test('統計輸出與基準檔不一致會阻擋發布', () => {
   assert.ok(r.result.checks.baseline.messages.some((m) => m.includes('/compareRuns/x/specA')));
   assert.equal(r.result.overall, 'BLOCKED');
   assert.equal(r.exit, 1);
-});
-
-test('lib／HTML 分岔會阻擋發布', () => {
-  const r = run(['--scans-only'], { drift: true });
-  assert.equal(r.result.checks.sync.status, 'fail');
-  assert.equal(r.result.overall, 'BLOCKED');
 });
 
 test('README 主頁籤數與程式不符時 docs 為 FAIL', () => {

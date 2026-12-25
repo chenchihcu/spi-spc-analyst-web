@@ -149,3 +149,31 @@ test("座標檔與量測紀錄對不上：有位號不在座標檔時亮紅燈�
     h.close();
   }
 });
+
+test("雙面座標檔：選了 TOP 後切到 BOT，同一份檔案還能再選換面別", async () => {
+  const h = await createCloudHarness();
+  const both = "RefDes,X,Y,PartType,Layer\nC1,10,20,C0402,TOP\nC2,14,20,C0402,TOP\nU1,30,25,QFN16,TOP\nC1,10,20,C0402,BOT\nC2,14,20,C0402,BOT\nU1,30,25,QFN16,BOT\n";
+  await h.upload({ kind: "place", part: "LP", rev: "V1", side: "BOTH", unit: "mm", name: "LP_BOTH.csv" }, both);
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    const panel = await until(() => d.querySelector("[data-testid=local-place]"), "受控座標檔區塊");
+    setVal(w, panel.querySelector("[aria-label=座標檔料號]"), "LP");
+    const li = () => [...panel.querySelectorAll("li")].find((x) => /LP V1 TOP＋BOT/.test(x.textContent));
+    btn(await until(li, "列出雙面座標檔"), "使用").click();
+    await until(() => /使用中：LP V1 TOP/.test(panel.textContent), "TOP 使用中");
+    // 切到 BOT：同一份檔案的按鈕不能被擋
+    setVal(w, panel.querySelector("[aria-label=座標檔面別]"), "BOT");
+    const useBot = await until(() => { const b = li() && btn(li(), "使用"); return b && !b.disabled && b; }, "BOT 可再選");
+    useBot.click();
+    await until(() => /使用中：LP V1 BOT/.test(panel.textContent), "BOT 使用中");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});

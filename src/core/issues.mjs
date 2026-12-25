@@ -117,7 +117,7 @@ function filterFalseNelsonR2(bm,counts,mu,seArr,nel){
 }
 const robZpTxt=(n,z)=>{const p=robZp(n,z);return p==null?"> 0.01":p===0?"< 1e-6":p.toExponential(1)};
 function fastMcd2D(points,seed=42){
-  const n=points.length;if(n<30)return null;const p=2,h=Math.min(n,Math.ceil(0.75*n));
+  const n=points.length;if(n<30)return null;const h=Math.min(n,Math.ceil(0.75*n));
   let s=seed;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296};
   function getMeanCov(idxs,srcPts=points){
     const k=idxs.length;let m0=0,m1=0;for(let i=0;i<k;i++){m0+=srcPts[idxs[i]][0];m1+=srcPts[idxs[i]][1]}
@@ -1148,7 +1148,6 @@ function detectIssues(st,onStage){
   const pOut=new Set(bDef.filter(x=>x.n&&x.d/x.n>pbar+3*sigZ*Math.sqrt(pbar*(1-pbar)/x.n)).map(x=>x.b));
   const bMeanCache={},bCountCache={};
   const boardMeans=k=>{if(bMeanCache[k])return bMeanCache[k];const res=new Array(nb),counts=new Array(nb);for(let bi=0;bi<nb;bi++){const bg=idx[boards[bi]]||{};let sum=0,cnt=0;for(const g of groups){const rs=bg[g];if(!rs)continue;for(let j=0;j<rs.length;j++){const val=rs[j][k];if(val!=null){sum+=val;cnt++}}}counts[bi]=cnt;res[bi]=cnt?sum/cnt:NaN}bCountCache[k]=counts;return bMeanCache[k]=res};
-  const boardWeightedMean=k=>{const bm=boardMeans(k),counts=bCountCache[k];let sum=0,n=0;for(let i=0;i<bm.length;i++)if(counts[i]&&isFinite(bm[i])){sum+=bm[i]*counts[i];n+=counts[i]}return n?sum/n:NaN};
   // 證據小圖資料：每個發現附一張可直接在卡片上看的迷你圖
   const evSeries=(k,g,hi,title,values,mark)=>({type:"series",title:title||`各板平均${lab(k)}${g?"（"+g+"）":""}`,unit:u(k),labels:boards,values:values||boards.map(b=>{const rs=g?((idx[b]||{})[g]||[]):boardRows(b),v=rs.map(r=>r[k]).filter(v=>v!=null);return v.length?mean(v):NaN}),hi:hi.map(b=>boards.indexOf(b)).filter(i=>i>=0),mark});
   const evBars=(title,labels,values,hi,unit,ref)=>({type:"bars",title,labels,values,hi,unit,ref:ref||[]});
@@ -1162,14 +1161,14 @@ function detectIssues(st,onStage){
   if(figs.length>=2)for(const k of MS.filter(k=>!isOff(k))){const bm=boards.map(b=>{const rs=boardRows(b),v=rs.map(r=>r[k]).filter(v=>v!=null);return{fg:rs[0]&&rs[0].figure,m:v.length?mean(v):NaN}}).filter(x=>x.fg!=null&&isFinite(x.m));
     const grp=figs.map(fg=>bm.filter(x=>x.fg===fg).map(x=>x.m)).filter(g=>g.length>=2);if(grp.length<2)continue;
     const a=anova1(grp),fm=grp.map(mean),rng=Math.max(...fm)-Math.min(...fm),sp=spanOf(k),spObj=st.specs[k];
-    if(a.p<.01&&(!isFinite(sp)||rng>=sp*.04)){const om=mean(bm.map(x=>x.m));figAdj[k]={};figs.forEach((fg,i)=>{const v=bm.filter(x=>x.fg===fg).map(x=>x.m);if(v.length)figAdj[k][fg]=mean(v)-om});const lo=figs[fm.indexOf(Math.min(...fm))],hi=figs[fm.indexOf(Math.max(...fm))];
+    if(a.p<.01&&(!isFinite(sp)||rng>=sp*.04)){const om=mean(bm.map(x=>x.m));figAdj[k]={};figs.forEach(fg=>{const v=bm.filter(x=>x.fg===fg).map(x=>x.m);if(v.length)figAdj[k][fg]=mean(v)-om});const lo=figs[fm.indexOf(Math.min(...fm))],hi=figs[fm.indexOf(Math.max(...fm))];
       add({lv:"warn",cat:"子板位置",sig:{t:"fig",k},title:`${lab(k)}有拼板子板位置效應（子板 ${lo} 最低、${hi} 最高）`,ents:["s:figure"],score:2.5+rng/(sp||rng)*5,
         rule_id:"子板 ANOVA p<0.01",rule_name:"單因子變異數分析（子板間差 ≥ 4% 規格寬且 p<0.01）",metric:lab(k),
         boards:"全部板",subboard:figs.map(x=>"子板 "+x).join("; "),group:topList(groups,10),refdes:"全部元件",pads:`全部焊墊（${nPads} 個）`,
         observed:`子板平均差 ${f(rng,1)} ${u(k)}（子板 ${lo} ${f(Math.min(...fm),1)} vs 子板 ${hi} ${f(Math.max(...fm),1)} ${u(k)}）`,
         limit:spObj&&hasAnySpec(spObj)?`規格 ${fmtSpecSpan(spObj,0)} ${u(k)}${isFinite(sp)?`（差門檻 ≥ ${f(sp*.04,1)} ${u(k)}）`:""}`:"p < 0.01",
         z:`F = ${f(a.F,2)}`,p:a.p<.001?"< 0.001":f(a.p,4),
-        facts:[`各子板平均（全部板／全部焊墊）：${figs.map((fg,i)=>`子板 ${fg} ${f(mean(bm.filter(x=>x.fg===fg).map(x=>x.m)),1)}`).join("、")} ${u(k)}`,`單因子變異數分析 F = ${f(a.F,2)}，p ${a.p<.001?"< 0.001":"= "+f(a.p,3)}，最大差 ${f(rng,1)} ${u(k)}（規格 ${spObj&&hasAnySpec(spObj)?fmtSpecSpan(spObj,0)+" "+u(k):"—"}）`],
+        facts:[`各子板平均（全部板／全部焊墊）：${figs.map(fg=>`子板 ${fg} ${f(mean(bm.filter(x=>x.fg===fg).map(x=>x.m)),1)}`).join("、")} ${u(k)}`,`單因子變異數分析 F = ${f(a.F,2)}，p ${a.p<.001?"< 0.001":"= "+f(a.p,3)}，最大差 ${f(rng,1)} ${u(k)}（規格 ${spObj&&hasAnySpec(spObj)?fmtSpecSpan(spObj,0)+" "+u(k):"—"}）`],
         cause:"拼板支撐不足或頂針位置不均、拼板翹曲、刮刀壓力在子板間分布不均",conf:"中",action:ACT.fig,ev:evBars(`各子板平均${lab(k)}`,figs.map(x=>"子板 "+x),figs.map(fg=>{const v=bm.filter(x=>x.fg===fg).map(x=>x.m);return v.length?mean(v):NaN}),[figs.indexOf(lo),figs.indexOf(hi)],u(k)),go:{tab:"adv",metric:k,group:"ALL"}})}}
 
   // 對位先算：已被平移／旋轉／伸縮解釋的板，偏移類單板異常不重複列出
@@ -1551,7 +1550,6 @@ function detectIssues(st,onStage){
         const cardLv="info";
         const outPadSet=new Set(outItems.map(o=>o.pad)),hasOosOut=gRows.some(r=>outPadSet.has(r.pad)&&bad(r));
         const mcdCause=hasOosOut?"多變數空間組合異常（部份離群焊墊亦曾出現單項超規），可能為局部脫模拉扯、溢錫／連錫或鋼網開孔局部損傷":"焊墊各單項測量值均在規格內，但多變數空間組合異常（例如面積偏大伴隨高度偏低，或偏移異常），可能為局部脫模拉扯或鋼網開孔局部損傷";
-        const minD2=Math.min(...outItems.map(o=>o.d2)),maxD2=Math.max(...outItems.map(o=>o.d2));
         const thr=res.threshold,thrS=f(thr,2),thrNote=thr>MCD_CHI2+.005?`小樣本校準門檻（n=${validPads.length}），χ² 漸近值 18.42`:"χ²₀.₉₉₉₉(2)";
         add({
           lv:cardLv,cat:"多變量離群",sig:{t:"mcd",g,pair:[m1,m2],pads:outItems.map(o=>o.pad)},
@@ -1701,10 +1699,10 @@ function detectIssues(st,onStage){
       const mu=Nx?total/Nx:NaN,sW=dfw>0?Math.sqrt(ssw/dfw):NaN,bm=sums.map((v,i)=>counts[i]?v/counts[i]:NaN);
       if(nb<5||!(sW>0)||bm.some(v=>!isFinite(v)))continue;
       const tw=threeWaySigma(bm,counts,sW);if(!tw.se.every(v=>v>0))continue;
-      const pts=bm.map((v,i)=>{const se=tw.se[i];return{lab:boards[i],v,sd:se,ucl:mu+3*se,lcl:mu-3*se,z:(v-mu)/se}}),z=pts.map(p=>p.z),nel=filterFalseNelsonR2(bm,counts,mu,tw.se,nelson(z)),wCap=worstCap(k),sp=st.specs[k];
+      const pts=bm.map((v,i)=>{const se=tw.se[i];return{lab:boards[i],v,sd:se,ucl:mu+3*se,lcl:mu-3*se,z:(v-mu)/se}}),z=pts.map(p=>p.z),nel=filterFalseNelsonR2(bm,counts,mu,tw.se,nelson(z)),wCap=worstCap(k);
       for(const r of nel.rules){if(!r.idx.length||r.id===7)continue;
         const hitB=r.idx.map(i=>boards[i]),bStr=fmtBoards(r.idx);
-        const zHits=r.idx.map(i=>z[i]),vHits=r.idx.map(i=>bm[i]),zMaxIdx=r.idx.reduce((best,i)=>Math.abs(z[i])>Math.abs(z[best])?i:best,r.idx[0]);
+        const zHits=r.idx.map(i=>z[i]),zMaxIdx=r.idx.reduce((best,i)=>Math.abs(z[i])>Math.abs(z[best])?i:best,r.idx[0]);
         let lv="info";
         if(r.id===1){
           const hasOos=hitB.some(b=>boardRows(b).some(row=>{const rsp=specFor(row,k,st),v=row[k];return v!=null&&rsp&&((hasLsl(rsp)&&v<rsp.lsl)||(hasUsl(rsp)&&v>rsp.usl))}));

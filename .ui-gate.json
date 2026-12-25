@@ -1,8 +1,6 @@
 {
   "watch": [
-    "spi-spc.html",
-    "src/next/**",
-    "src/app/**",
+    "src/**",
     "vendor/**",
     "lib/auth-handler.mjs",
     "tests/ui-baseline/**",
@@ -54,7 +52,7 @@
   "features": [
     {
       "name": "app-shell",
-      "paths": ["spi-spc.html", "src/next/**", "src/app/**", "vendor/**", "tests/ui-baseline/**", ".ui-gate.json"],
+      "paths": ["src/**", "vendor/**", "tests/ui-baseline/**", ".ui-gate.json"],
       "pages": ["home"],
       "flows": [
         "tests/flows/app-tabs.flow.spec.mjs",

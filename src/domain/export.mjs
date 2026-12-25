@@ -1,3 +1,4 @@
+/* global runPart -- 由頁面提供，核心單獨載入時不存在（呼叫前都有 typeof 檢查） */
 /* domain/export.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { f, fmtNowUtc8 } from "../core/analyze.mjs";
 import { LVL_MAP, detectIssues, focusedProblemsMd } from "../core/issues.mjs";
@@ -198,8 +199,8 @@ function issuesXlsx(F,groupBasis=currentGroupBasis()){
     for(let c=0; c<row.length; c++){
       const val = row[c];
       const cellRef = colRef(c) + rowNum;
-      if(val == null || val === ""){
-      } else if(r > 0 && typeof val === "string" && /^[+-]?\d+(?:\.\d+)?%$/.test(val.trim())){
+      if(val == null || val === "") continue;
+      if(r > 0 && typeof val === "string" && /^[+-]?\d+(?:\.\d+)?%$/.test(val.trim())){
         const num = parseFloat(val) / 100;
         sheetXml += `<c r="${cellRef}" s="1"><v>${num}</v></c>`;
       } else if(typeof val === "number" && isFinite(val)){

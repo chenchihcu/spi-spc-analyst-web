@@ -3,40 +3,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const fs = require('fs');
-const path = require('path');
-const { HTML, withIdb, loadCore, baseState } = require('./_load.js');
-const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
+const { loadCore } = require('./_load.js');
 const recordsCore = require('../lib/records-core.mjs');
 const core = loadCore();
-
-function createPage() {
-  const html = fs.readFileSync(HTML, 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
-  const errs = [];
-  const dom = new JSDOM(html, {
-    runScripts: 'dangerously',
-    url: 'https://example.test/',
-    beforeParse(w) {
-      w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
-        get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})),
-        set: (t, k, v) => { t[k] = v; return true; }
-      });
-      Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', {
-        get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; }
-      });
-      w.Element.prototype.scrollIntoView = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {} });
-      w.ResizeObserver = class { observe() {} };
-      w.scrollTo = () => {};
-      w.Chart = class { constructor() {} destroy() {} static register() {} };
-      Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_MODULES = { bootSample: true };
-      w.addEventListener('error', (e) => errs.push(e.message));
-      withIdb(w);
-    }
-  });
-  return { dom, errs };
-}
 
 test('M-07: Xbar-R Control Chart & AIAG Constants (TV-1)', () => {
   const { computeXbarR, AIAG_CONSTANTS } = core;
@@ -252,34 +221,4 @@ test('M-15: Dual Work Order Fields (supplierWo & outsourceWo)', () => {
   const ent = recordsCore.entC({ id: 'rec-1', kind: 'spi', lot: 'L1', part: 'P1', supplierWo: 'S1', outsourceWo: 'O1', name: 'test.csv', sha256: 'hash' }, 'user1');
   assert.equal(ent.supplierWo, 'S1');
   assert.equal(ent.outsourceWo, 'O1');
-});
-
-test('UI & Hook Export Verification', () => {
-  const { dom, errs } = createPage();
-  const doc = dom.window.document;
-  const hook = dom.window.SPI_MODULES;
-
-  assert.equal(errs.length, 0, `Page errors: ${errs.join(', ')}`);
-  assert.ok(hook, 'SPI_MODULES missing');
-
-  // Verify all new functions are exported to SPI_MODULES
-  assert.equal(typeof hook.hotellingT2, 'function');
-  assert.equal(typeof hook.shapiroWilk, 'function');
-  assert.equal(typeof hook.computeXbarR, 'function');
-  assert.ok(hook.AIAG_CONSTANTS);
-  assert.ok(Array.isArray(hook.SPI_PROCESS_KB_RULES));
-
-  // Verify DOM elements
-  assert.ok(doc.getElementById('inSupplierWo'), 'inSupplierWo input missing');
-  assert.ok(doc.getElementById('inOutsourceWo'), 'inOutsourceWo input missing');
-  assert.ok(doc.getElementById('selXrSize'), 'selXrSize select missing');
-  assert.ok(doc.getElementById('selXrMode'), 'selXrMode select missing');
-  assert.ok(doc.getElementById('cHotellingT2'), 'cHotellingT2 canvas missing');
-  assert.ok(doc.getElementById('selT2Dims'), 'selT2Dims select missing');
-  assert.ok(doc.getElementById('btnT2Freeze'), 'btnT2Freeze button missing');
-
-  // Verify chart options
-  const selChart = doc.getElementById('selChart');
-  const chartOpts = [...selChart.options].map((o) => o.value);
-  assert.ok(chartOpts.includes('xbarr'), 'xbarr missing from selChart options');
 });

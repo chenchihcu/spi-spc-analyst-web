@@ -1,4 +1,4 @@
-// 分享連結測試：函式的存取、過期、大小與格式限制；頁面建立連結 → 另一個頁面開啟後資料一致且已過濾
+// 分享連結測試：函式的存取、過期、大小與格式限制；匿名化與雜湊（頁面端見 codex-leftovers、next-cloud）
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -6,11 +6,10 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { handleShare } from "../lib/share-core.mjs";
 import { createCloudHarness } from "./_cloud-harness.mjs";
+import { refPage } from "./_ref-page.mjs";
 
 const require = createRequire(import.meta.url);
-const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
 const fs = require("fs");
-const { HTML } = require("./_load.js");
 
 const MAX_BYTES = 4 * 1024 * 1024, TTL_DAYS = 30;
 const U = "/api/share";
@@ -50,128 +49,6 @@ test("分享 API：建立、取回、過期與撤銷失效、格式與大小限�
   assert.equal(cross.status, 403);
   assert.equal((await h.fetch(U, { method: "PUT" })).status, 405);
   h.close();
-});
-
-/* 頁面測試用：分享本文放記憶體，API 行為走正式的 lib/share-core.mjs */
-function memShares() {
-  const m = new Map(); // handle -> { row, buf }
-  const hash = (t) => createHash("sha256").update(String(t)).digest("hex");
-  return {
-    m,
-    async activeShareUsage() { return { n: 0, bytes: 0 }; },
-    async createShare(handle, tokenHash, name, user, buf, exp) {
-      m.set(handle, { row: { id: handle, token_hash: tokenHash, name, user, exp }, buf: new Uint8Array(buf).slice() });
-    },
-    async getShare(input) {
-      for (const { row } of m.values()) if (row.token_hash === hash(input)) return row;
-      const legacy = m.get(input);
-      return legacy && !legacy.row.token_hash ? legacy.row : null;
-    },
-    async getShareFile(handle) { return m.has(handle) ? { body: m.get(handle).buf } : null; },
-  };
-}
-
-function openPage(url, st, extra = {}) {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const errs = [];
-  const dom = new JSDOM(html, { runScripts: "dangerously", url, beforeParse(w) { w.SPI_MODULES = w.SPI_MODULES || { bootSample: true };
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} };
-    w.HTMLDialogElement && (w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); });
-    Object.assign(w, { Response, CompressionStream, DecompressionStream, TextDecoder });
-    w.addEventListener("error", (e) => errs.push(e.message));
-    w.fetch = async (u, o = {}) => handleShare(new Request(new URL(u, url), { method: o.method || "GET", body: o.body, headers: o.headers }), st, "a@b.c");
-    Object.assign(w, extra);
-  } });
-  return { dom, errs };
-}
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-
-test("頁面：建立分享連結 → 另一頁開啟，回合、量測項目、頁籤一致；惡意字串被過濾", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const A = openPage("http://localhost/", st);
-  await tick(60);
-  const w = A.dom.window, d = w.document;
-  assert.equal(d.querySelector("#btnShare").hidden, false, "有後端時顯示分享按鈕");
-  d.querySelector("[data-tab=control]").click();
-  { w.SPI_MODULES.S.runs[0].name='V1 <img src=x onerror=alert(1)>';
-w.SPI_MODULES.S.runs.find(r=>r.id===w.SPI_MODULES.S.runId).rows[0].board='B<script>' };
-  const origRows = w.SPI_MODULES.S.rows.length, metric = w.SPI_MODULES.S.metric;
-  d.querySelector("#btnShare").click();
-  assert.equal(d.querySelector("#p-share").hidden, false, "進入整頁分享");
-  d.querySelector("#btnConfirmShare").click();
-  for (let i = 0; i < 50 && d.querySelector("#shareRow").hidden; i++) await tick(20);
-  const link = d.querySelector("#shareUrl").value;
-  assert.match(link, /^http:\/\/localhost\/\?share=[A-Za-z0-9_-]{22}$/, d.querySelector("#shareMsg").textContent);
-
-  const B = openPage(link, st);
-  for (let i = 0; i < 50 && !B.dom.window.SPI_MODULES.S.runs.some(r=>r.name.startsWith('分享')); i++) await tick(20);
-  const b = B.dom.window;
-  assert.equal(b.SPI_MODULES.S.runs.length, 3, "範例 2 個＋分享 1 個");
-  assert.equal(b.SPI_MODULES.S.rows.length, origRows);
-  assert.equal(b.SPI_MODULES.S.metric, metric);
-  assert.equal(b.SPI_MODULES.S.tab, "control", "開在分享時的頁籤");
-  assert.ok(!/[<>]/.test(b.SPI_MODULES.S.source), "回合名稱已過濾：" + b.SPI_MODULES.S.source);
-  assert.ok(!/[<>]/.test(b.SPI_MODULES.S.rows[0].board), "量測資料字串已過濾");
-  assert.equal(b.location.search, "", "開啟後網址移除分享代碼");
-  assert.deepEqual([...A.errs, ...B.errs], []);
-});
-
-test("頁面：分享比較頁時帶兩個回合，並設定比較對象", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const A = openPage("http://localhost/", st);
-  await tick(60);
-  A.dom.window.document.querySelector("[data-tab=improve]").click();
-  A.dom.window.document.querySelector('[data-subnav-improve="compare"]')?.click();
-  A.dom.window.document.querySelector("#btnShare").click();
-  A.dom.window.document.querySelector("#btnConfirmShare").click();
-  for (let i = 0; i < 50 && A.dom.window.document.querySelector("#shareRow").hidden; i++) await tick(20);
-  const B = openPage(A.dom.window.document.querySelector("#shareUrl").value, st);
-  for (let i = 0; i < 50 && B.dom.window.SPI_MODULES.S.runs.length < 4; i++) await tick(20);
-  const b = B.dom.window;
-  assert.equal(b.SPI_MODULES.S.runs.length, 4);
-  assert.equal(b.SPI_MODULES.S.tab, "improve");
-  assert.equal(b.SPI_MODULES.S.improveSub, "compare");
-  assert.equal((b.SPI_MODULES.S.cmpA+','+b.SPI_MODULES.S.cmpB), "3,4");
-});
-
-test("頁面：分享時的板號一併還原（例如 3D 頁正在看的板）", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const A = openPage("http://localhost/", st);
-  await tick(60);
-  const a = A.dom.window, d = a.document;
-  d.querySelector("[data-tab=overview]").click();
-  const sel = d.querySelector("#selBoard"); sel.value = "B03"; sel.dispatchEvent(new a.Event("change"));
-  assert.equal(a.SPI_MODULES.S.board, "B03");
-  d.querySelector("#btnShare").click();
-  d.querySelector("#btnConfirmShare").click();
-  for (let i = 0; i < 50 && d.querySelector("#shareRow").hidden; i++) await tick(20);
-  const B = openPage(d.querySelector("#shareUrl").value, st);
-  for (let i = 0; i < 50 && B.dom.window.SPI_MODULES.S.runs.length < 3; i++) await tick(20);
-  assert.equal(B.dom.window.SPI_MODULES.S.board, "B03");
-});
-
-test("頁面：解壓後過大的分享資料會被拒絕，不會開啟", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const bomb = gzipSync(Buffer.alloc(210 * 1048576, 32)); // 約 200 KB，解壓後 210 MB
-  const r = await handleShare(new Request("https://s.example/api/share", { method: "POST", body: bomb }), st, "a@b.c");
-  const { id } = await r.json();
-  const B = openPage(`http://localhost/?share=${id}`, st);
-  for (let i = 0; i < 400 && !/無法開啟/.test(B.dom.window.document.querySelector("#toast")?.textContent || ""); i++) await tick(25);
-  assert.match(B.dom.window.document.querySelector("#toast").textContent, /超過 200 MB/);
-  assert.equal(B.dom.window.SPI_MODULES.S.runs.length, 2);
-});
-
-test("頁面：自訂網域也能偵測到登入後端（以 /__me 判斷），顯示帳號、登出與分享", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const P = openPage("https://spi.mycompany.example/", st, { fetch: async (u) => (String(u) === "/__me" ? Response.json({ user: "qa@example.com" }) : new Response("{}", { status: 404 })) });
-  await tick(80);
-  const d = P.dom.window.document;
-  assert.equal(d.querySelector("#userName").textContent, "qa@example.com");
-  assert.equal(d.querySelector("#logoutLink").hidden, false);
-  assert.equal(d.querySelector("#btnShare").hidden, false);
 });
 
 test("Worker 排程清除：只刪過期分享（含 R2 本文）與 30 分鐘前的登入嘗試紀錄", async () => {
@@ -360,41 +237,6 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
   assert.equal(resAdmDel.ok, true, "管理員可刪任何人的分享");
 });
 
-// ---------- D-58 路由歷史與返回測試 ----------
-test("D-58：頁籤切換 pushState、進入 #share 歷史增加、返回還原上一個畫面", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const st = memShares();
-  const A = openPage("http://localhost/", st);
-  await tick(60);
-  const w = A.dom.window, d = w.document;
-
-  const initLen = w.history.length;
-  // 點「試產比較」
-  d.querySelector("[data-tab=improve]").click();
-  d.querySelector('[data-subnav-improve="compare"]')?.click();
-  assert.equal(w.location.hash, "#improve/compare");
-  assert.equal(w.SPI_MODULES.S.tab, "improve");
-  assert.equal(w.SPI_MODULES.S.improveSub, "compare");
-  assert.ok(w.history.length >= initLen);
-
-  // 點「製程能力」
-  d.querySelector("[data-tab=capability]").click();
-  assert.equal(w.location.hash, "#capability");
-  assert.equal(w.SPI_MODULES.S.tab, "capability");
-
-  // 點「分享連結」進入 #share
-  d.querySelector("#btnShare").click();
-  assert.equal(w.location.hash, "#share");
-  assert.equal(d.querySelector("#p-share").hidden, false, "進入整頁 #share");
-
-  // 觸發返回
-  w.history.back();
-  await tick(20);
-  // 透過 popstate 事件確保狀態回到 capability
-  w.dispatchEvent(new w.PopStateEvent("popstate", { state: { tab: "capability" } }));
-  assert.equal(w.SPI_MODULES.S.tab, "capability", "返回回到製程能力頁籤");
-  assert.equal(d.querySelector("#p-capability").hidden, false);
-});
-
 // ---------- D-37 / D-49 AI Gateway 開關、不保存內容與匿名化測試 ----------
 test("D-37 / D-49：AI_ENABLED=false 回 403、cf-aig-collect-log-payload 標頭、匿名化脫敏", async () => {
   const { handleAnalyze } = await import("../cloudflare/ai.mjs");
@@ -420,21 +262,10 @@ test("D-37 / D-49：AI_ENABLED=false 回 403、cf-aig-collect-log-payload 標頭
   assert.equal(jGet.logPayload, false, "預設不保存內容");
 
   // 3. 前端匿名化脫敏測試
-  const st = memShares();
-  const A = openPage("http://localhost/", st);
-  await tick(60);
-  const w = A.dom.window;
-  const anonCheck = w.document.querySelector("#aiAnon");
-  if (anonCheck) {
-    anonCheck.checked = true;
-    const payload = w.SPI_MODULES.apiPayload();
-    // 檢查各板是否轉為 B01, B02...
-    if (payload.各板 && payload.各板.length) {
-      assert.match(payload.各板[0].板, /^B\d{2}$/, "板號已匿名化為 B01…");
-    }
-  }
+  const payload = refPage().window.SPI_MODULES.apiPayload(true, "範例");
+  assert.ok(payload.各板.length, "範例資料應有各板摘要");
+  assert.match(payload.各板[0].板, /^B\d{2}$/, "板號已匿名化為 B01…");
 });
-
 
 // 健檢 M4：分享的管理者判斷與其他路由相同，用 D1 的 admin_roles（repo.isAdmin），不讀環境變數 ADMIN_USERS
 test("健檢 M4：admin_roles 的管理者可撤銷他人分享與列出全部；一般使用者不行（ADMIN_USERS 為空也一樣）", async () => {

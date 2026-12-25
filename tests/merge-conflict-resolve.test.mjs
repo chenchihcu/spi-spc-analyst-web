@@ -14,7 +14,7 @@ const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixt
 
 test('pathCategory blocks version and auth paths', () => {
   assert.equal(pathCategory('package.json'), 'version_files');
-  assert.equal(pathCategory('spi-spc.html'), 'version_files');
+  assert.equal(pathCategory('lib/version.mjs'), 'version_files');
   assert.equal(pathCategory('lib/auth-handler.mjs'), 'logic_blacklist');
   assert.equal(pathCategory('docs/ui-gate-audit.md'), 'simple_docs');
   assert.equal(pathCategory('tools/foo.mjs'), 'unknown');

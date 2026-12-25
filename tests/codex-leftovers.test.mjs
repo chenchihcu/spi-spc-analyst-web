@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
+import fs from "node:fs";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import * as core from "../src/core/core.mjs";
@@ -187,4 +188,11 @@ test("AI 上限：1.25 美元、1,500 token 可通過表單檢查並存檔", asy
     assert.equal(calls[0].limits.monthlyUsdLimit, 1.25);
     assert.equal(calls[0].limits.monthlyTokenLimit, 1500);
   } finally { dom.window.close(); }
+});
+
+test("本機檔原始位元組快取：回合逐出時釋放；板面位置圖不加「怎麼看：」前綴", () => {
+  const app = fs.readFileSync(new URL("../src/next/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /function pruneLocalSrc\(next: Run\[\]\)/, "有釋放函式");
+  assert.equal((app.match(/pruneLocalSrc\(/g) || []).length, 3, "定義加上 loadRuns 與 DOE 範例兩處逐出都呼叫");
+  assert.doesNotMatch(app, /怎麼看：/);
 });

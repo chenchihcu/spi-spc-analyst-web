@@ -19,7 +19,7 @@ function setVal(w, input, v) {
 
 const OPENAI = AI_PROVIDER_CATALOG.find((p) => p.id === "openai");
 
-async function page(calls, seed = {}) {
+async function page(calls, seed = {}, gate = null) {
   const html = await renderNextHtml({ minify: false });
   const usage = { dailyRequests: 3, monthlyTotalTokens: 1234, monthlyUsd: 0.42 };
   return new JSDOM(html, {
@@ -31,7 +31,7 @@ async function page(calls, seed = {}) {
         const url = String(u), method = (o.method || "GET").toUpperCase();
         calls.push({ url, method, body: o.body ? JSON.parse(o.body) : null });
         const res = (j, status = 200) => ({ ok: status < 400, status, json: async () => j, text: async () => JSON.stringify(j) });
-        if (url.startsWith("/api/analyze?models=1")) return res({ ok: true, models: ["gpt-6.1-sol", "gpt-5.4"] });
+        if (url.startsWith("/api/analyze?models=1")) { if (gate) await gate; return res({ ok: true, models: ["gpt-6.1-sol", "gpt-5.4"] }); }
         if (url.startsWith("/api/analyze") && method === "PUT") return res({ ok: true, usage: { ...usage, dailyRequests: 4 } });
         if (url.startsWith("/api/analyze")) return res({ ok: true, provider: "openai", hasServerKey: true, usage, providers: {} });
         if (url.startsWith("/api/records")) return res({ records: [] });
@@ -145,6 +145,28 @@ test("設定抽屜補齊現行版功能：各家伺服器金鑰狀態、自訂�
     prov.dispatchEvent(new w.Event("change", { bubbles: true }));
     await until(() => modal.querySelector("[data-testid=ai-monthlyUsdLimit]").disabled, "免費服務商停用費用上限");
     assert.match(modal.querySelector("[data-testid=ai-bar-monthly] .mono").textContent, /tokens · 免費$/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("模型檢查期間改的上限不被檢查結果蓋掉，改選的模型仍套用", async () => {
+  const calls = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const dom = await page(calls, {}, gate);
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => btn(d, "設定"), "設定按鈕")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-settings-modal]"), "設定抽屜");
+    btn(modal, "檢查可用模型").click();
+    await until(() => calls.some((c) => c.url.startsWith("/api/analyze?models=1")), "檢查已送出");
+    // 檢查還沒回來時改每日上限
+    setVal(w, modal.querySelector("[data-testid=ai-dailyReqLimit]"), "77");
+    release();
+    await until(() => { const m = modal.querySelector("[data-testid=ai-msg]"); return m && /預設模型/.test(m.textContent); }, "檢查結果");
+    await until(() => modal.querySelector("[data-testid=ai-model]").value === "gpt-6.1-sol", "改選模型套用");
+    assert.equal(modal.querySelector("[data-testid=ai-dailyReqLimit]").value, "77", "檢查期間的編輯保留");
   } finally {
     dom.window.close();
   }

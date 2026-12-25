@@ -1,24 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
+import { refPage } from "./_ref-page.mjs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
-import {
-  parseCsv,
-  validatePlacement,
-  validateGenericMeasurement,
-  validateWideMeasurement,
-  validateMeasurement,
-  placementSizeError,
-} from "../lib/controlled-import.mjs";
+import { parseCsv, validatePlacement, validateGenericMeasurement, validateMeasurement, placementSizeError } from "../lib/controlled-import.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const { loadCore, baseState, HTML } = require("./_load.js");
+const { loadCore, baseState } = require("./_load.js");
 
 const CORE = loadCore();
 
@@ -42,86 +31,9 @@ function fmtVecErr(vecId, seed, spec, expected, actual, msg) {
   return `[${vecId} seed=${seed}] ${msg} | spec=${JSON.stringify(spec)} | expected=${JSON.stringify(expected)} | actual=${JSON.stringify(actual)}`;
 }
 
-/* ---------- 抽取 spi-spc.html UI 純函式於共用沙箱（免開多個 JSDOM，確保 < 5 秒） ---------- */
-function extractBlockFrom(src, anchor, endAnchor = null) {
-  const start = src.indexOf(anchor);
-  if (start < 0) throw new Error(`找不到 ${anchor}`);
-  let from = endAnchor ? src.indexOf(endAnchor, start) : start;
-  if (from < 0) throw new Error(`找不到 ${endAnchor}`);
-  if (src.slice(from, from + 9) === "function ") {
-    let p = src.indexOf("(", from), pd = 0, pq = null, pe = false;
-    for (; p < src.length; p++) {
-      const c = src[p];
-      if (pe) { pe = false; continue; }
-      if (pq) { if (c === "\\") pe = true; else if (c === pq) pq = null; continue; }
-      if (c === "'" || c === '"' || c === "`") { pq = c; continue; }
-      if (c === "(") pd++;
-      else if (c === ")") { pd--; if (pd === 0) { from = p + 1; break; } }
-    }
-  }
-  let i = src.indexOf("{", from);
-  if (i < 0) throw new Error(`找不到 { for ${anchor}`);
-  let depth = 0, quote = null, escCh = false;
-  for (; i < src.length; i++) {
-    const ch = src[i];
-    if (escCh) { escCh = false; continue; }
-    if (quote) {
-      if (ch === "\\") escCh = true;
-      else if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === "'" || ch === '"' || ch === "`") { quote = ch; continue; }
-    if (ch === "{") depth++;
-    else if (ch === "}") {
-      depth--;
-      if (depth === 0) return src.slice(start, i + 1);
-    }
-  }
-  throw new Error(`未關閉的大括號：${anchor}`);
-}
-
-function loadUiSandbox() {
-  const html = fs.readFileSync(HTML, "utf8");
-  const withLimitsFn = extractBlockFrom(html, "function withLimits(");
-  const evSvgFn = extractBlockFrom(html, "function evSvg(");
-  const pmapFn = extractBlockFrom(html, "const PM_RANK=", "function buildPartProblemIndex(");
-  const sortedValsFn = extractBlockFrom(html, "function sortedVals(");
-  const quantFn = extractBlockFrom(html, "function quant(");
-  const histFn = extractBlockFrom(html, "function histBins(");
-  const posFn = extractBlockFrom(html, "function resolveComponentSpec(", "function pos3D(");
-  const wideHelpers = extractBlockFrom(html, "function wideCols(", "function isWide(");
-  const findColFn = "const findCol=(n,al)=>{for(const a of al){const i=n.indexOf(a);if(i>=0)return i}return-1};";
-  const unpivotFn = extractBlockFrom(html, "function unpivotWide(");
-
-  const escSrc = `
-    const SORTED = new WeakMap();
-    const isNumLim = v => v != null && v !== "" && Number.isFinite(+v);
-    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    const f = (v, d = 1) => Number.isFinite(+v) ? (+v).toFixed(d) : "—";
-    const safeId = s => String(s ?? "").replace(/[<>"'\`&\\u0000-\\u001f\\u007f]/g, "").trim();
-  `;
-  const ctx = {
-    console, Math, Set, Map, WeakMap, Number, String, Array, Object, JSON, RegExp, Error,
-    isFinite, parseFloat, parseInt,
-    normH: CORE.normH,
-    WIDE_KEY_COLS: CORE.WIDE_KEY_COLS,
-    realXY: CORE.realXY,
-    LIMIT_NARROW: 420,
-    chartCaptionFontPx: () => 11,
-    baseOpts: () => ({ plugins: {} }),
-    T: {},
-    S: { comp3dMode: "semi" },
-  };
-  vm.createContext(ctx);
-  vm.runInContext(
-    escSrc + "\n" + quantFn + "\n" + sortedValsFn + "\n" +
-    withLimitsFn + "\n" + evSvgFn + "\n" + pmapFn + "\n" +
-    histFn + "\n" + posFn + "\n" + wideHelpers + "\n" + findColFn + "\n" + unpivotFn,
-    ctx
-  );
-  return ctx;
-}
-const UI = loadUiSandbox();
+/* ---------- 共用繪圖與匯入函式（同一個 JSDOM 頁面，確保 < 5 秒） ---------- */
+const UI = refPage().window.SPI_MODULES;
+UI.S.comp3dMode = "semi";
 
 /* ---------- XLSX 解壓工具（驗證 issuesXlsx 内容） ---------- */
 function readZipEntries(u8) {
@@ -572,7 +484,7 @@ test("Axis 2 (VEC-1251~VEC-2750): 統計分析結果與 12 道誤判預防守衛
 test("Axis 3 (VEC-2751~VEC-4000): 圖表、問題地圖與 3D 輸出零失真對齊 (1,250 向量)", () => {
   // 25 資料集 × 5 量測指標 × 5 圖表/視覺輸出 × 2 操作順序 = 1,250 vectors
   const metrics = ["volume", "height", "area", "offx", "offy"];
-  const outputs = ["withLimits", "histBins", "evSvg", "partMap", "pos3D"];
+  const outputs = ["controlLimits", "histBins", "boardMeans", "partMap", "pos3D"];
   let vecNum = 2750;
 
   for (let ds = 0; ds < 25; ds++) {
@@ -618,28 +530,15 @@ test("Axis 3 (VEC-2751~VEC-4000): 圖表、問題地圖與 3D 輸出零失真對
             const sumY = hb.bins.reduce((s, b) => s + b.y, 0);
             assert.equal(sumY, A.N, fmtVecErr(vecId, seedDs, spec, A.N, sumY, "直方圖所有分箱頻數總和必須精確等於 A.N"));
             assert.ok(hb.nb >= 8 && hb.nb <= 45, fmtVecErr(vecId, seedDs, spec, "[8,45]", hb.nb, "直方圖分箱數超出範圍"));
-          } else if (outType === "withLimits") {
-            const opts = UI.withLimits({ responsive: true }, [
-              { n: "UCL", v: A.xs.ucl, c: "#c00" },
-              { n: "CL", v: A.xs.cl, c: "#666" },
-              { n: "LCL", v: A.xs.lcl, c: "#c00" },
-            ], false);
-            assert.ok(opts.plugins.limitLabels.items.length >= 1, fmtVecErr(vecId, seedDs, spec, ">=1 label", opts.plugins.limitLabels.items.length, "withLimits 必須產生限界標籤"));
-            assert.equal(opts.layout.padding({ chart: { width: 300 } }).right, 0, fmtVecErr(vecId, seedDs, spec, 0, "non-zero", "窄畫面圖表右側不應擠壓留白"));
-          } else if (outType === "evSvg") {
-            const ev = {
-              type: ds % 2 === 0 ? "series" : "bars",
-              title: `${m} 趨勢`,
-              unit: m === "height" ? "µm" : "%",
-              labels: A.byBoard.map(b => b.board),
-              values: A.byBoard.map(b => b.mean),
-              hi: [0],
-            };
-            const svgHtml = UI.evSvg(ev, "warn");
-            const titles = [...svgHtml.matchAll(/<title>([^<]+)<\/title>/g)].map(x => x[1]);
-            assert.equal(titles.length, ev.values.length, fmtVecErr(vecId, seedDs, spec, ev.values.length, titles.length, "evSvg <title> 點數須與輸入序列一致"));
-            for (let ti = 0; ti < titles.length; ti++) {
-              assert.ok(titles[ti].includes(ev.labels[ti]), fmtVecErr(vecId, seedDs, spec, ev.labels[ti], titles[ti], "evSvg 標籤必須回溯至原始板號"));
+          } else if (outType === "controlLimits") {
+            const badPt = A.xs.pts.find(p => p.lcl != null && p.ucl != null && !(p.lcl <= A.xs.cl && A.xs.cl <= p.ucl));
+            assert.equal(badPt, undefined, fmtVecErr(vecId, seedDs, spec, "LCL ≤ CL ≤ UCL", badPt, "管制界限順序錯誤"));
+            assert.equal(A.xs.pts.length, A.boards.length, fmtVecErr(vecId, seedDs, spec, A.boards.length, A.xs.pts.length, "管制圖點數必須等於板數"));
+          } else if (outType === "boardMeans") {
+            for (const b of A.byBoard) {
+              const vals = baseRows.filter(r => r.board === b.board && r[m] != null).map(r => r[m]);
+              const want = vals.reduce((x, y) => x + y, 0) / vals.length;
+              assert.ok(Math.abs(b.mean - want) < 1e-9, fmtVecErr(vecId, seedDs, spec, want, b.mean, "每板平均必須回溯至原始量測列"));
             }
           } else if (outType === "partMap") {
             const idx = UI.buildPartProblemIndex(baseRows, []);
