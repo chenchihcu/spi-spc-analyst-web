@@ -108,10 +108,13 @@ test("排程檢查：正常、瞬斷後恢復算正常；連不上、非預期�
 });
 
 test("命令列：沒有金鑰（fork 的 PR）只警告；有金鑰卻讀不到網址要失敗；排程只有讀取權限", () => {
-  const cli = (HAS_KEY) => spawnSync(process.execPath, ["tools/site-health.mjs", "no-such-file"], { encoding: "utf8", env: { ...process.env, HAS_KEY } });
-  const fork = cli("false");
+  const cli = (HAS_KEY, GITHUB_EVENT_NAME) => spawnSync(process.execPath, ["tools/site-health.mjs", "no-such-file"], { encoding: "utf8", env: { ...process.env, HAS_KEY, GITHUB_EVENT_NAME } });
+  const fork = cli("false", "pull_request");
   assert.equal(fork.status, 0, fork.stderr);
   assert.match(fork.stdout, /::warning::/);
+  const noKey = cli("false", "schedule");
+  assert.equal(noKey.status, 1, noKey.stderr);
+  assert.match(noKey.stdout, /::error::沒有讀取網址的金鑰/);
   const lost = cli("true");
   assert.equal(lost.status, 1);
   assert.match(lost.stdout, /::error::site-url\.txt 不是有效的網址/);

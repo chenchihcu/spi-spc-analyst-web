@@ -27,8 +27,12 @@ export async function checkSite(siteUrl, { fetchFn = fetch, tries = 3, waitMs = 
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   const file = process.argv[2] || "";
-  if (process.env.HAS_KEY === "false") {
+  if (process.env.HAS_KEY === "false" && process.env.GITHUB_EVENT_NAME === "pull_request") {
+    // fork 的 PR 拿不到金鑰，只警告；排程或手動執行沒有金鑰代表金鑰被刪或改名，要失敗寄信，不能靜默停檢
     console.log("::warning::沒有讀取網址的金鑰，沒有檢查網站（見 docs/site-health.md）");
+  } else if (process.env.HAS_KEY === "false") {
+    console.log("::error::沒有讀取網址的金鑰，網站檢查沒有執行（金鑰可能被刪或改名，見 docs/site-health.md）");
+    process.exitCode = 1;
   } else {
     const site = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
     // 遮住整個網址與主機名稱：其他工具若意外印出，公開紀錄也只會顯示 ***
