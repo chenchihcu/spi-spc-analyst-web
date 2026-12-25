@@ -1,6 +1,8 @@
 /* 展示層：「比較與報告」頁的「匯出與分享」。檔案內容全部來自 engine.exportFile（與現行版匯出中心同一組函式），
    雲端紀錄的回合每次匯出前都重新確認紀錄狀態，規則與現行版 save() 相同。分享連結的格式與現行版相同，開啟仍在現行版。 */
 import { useState } from "react";
+import { useCalc } from "./use-calc.tsx";
+import { MailCard } from "./mail-card.tsx";
 import { LIFECYCLE_TEXT, browserDownload, exportFile, sharePackOf } from "./engine.mjs";
 import type { AoiRow, ExportKind, Run, Scope } from "./engine.mjs";
 import { createShare, myShares, recordLifecycle, revokeShare } from "./cloud.mts";
@@ -97,46 +99,58 @@ export function ExportPanel(props: {
   cmp: CmpPick | null;
   canShare: boolean;
   ai: string;
+  trace: { part: string; lot: string };
 }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
+  const [shareUrl, setShareUrl] = useState("");
+  const part = props.src?.part || props.trace.part, lot = props.src?.lot || props.trace.lot;
+  const { value: facts } = useCalc("mailFacts", [props.run], props.ready ? [props.scope, { part, lot }] : null);
+  // 換回合、範圍或設定後，先前產生的 PDF 就不是目前的結果，重新來過
+  const mailKey = `${props.run.id}|${JSON.stringify(props.scope)}|${JSON.stringify(props.run.cfg)}`;
+
+  /** 產生檔案並確認來源紀錄狀態；不能匯出或使用者取消時寫出原因並回 null */
+  async function prepare(kind: ExportKind): Promise<{ filename: string; data: string | Uint8Array | Blob } | null> {
+    const file = await exportFile(props.run, props.scope, kind, { metric: props.metric, src: props.src, place: props.place, runName: props.run.name, cmp: props.cmp, ai: props.ai });
+    if (!file) {
+      setMsg(kind === "cmp-md" ? "需要至少兩個有規格的回合才能匯出比較報告" : kind === "ai-md" ? "尚未執行 AI 診斷，請到「AI 診斷」分頁產生" : "資料不足，無法匯出印刷機補償參數");
+      return null;
+    }
+    let filename = file.filename;
+    // 比較報告的資料來自 A、B 兩回合，兩邊都要確認；其他檔案只看目前回合
+    const who = kind === "cmp-md" ? "比較的回合" : "此回合";
+    const srcs = (kind === "cmp-md" ? props.cmp?.srcs || [] : [props.src]).filter((s): s is RunSource => Boolean(s));
+    const seen = new Set<string>();
+    for (const src of srcs) {
+      if (seen.has(src.id)) continue;
+      seen.add(src.id);
+      let lc: string;
+      try {
+        lc = await recordLifecycle((u, i) => fetch(u, i), src.id);
+      } catch (e) {
+        setMsg("無法確認來源紀錄目前狀態，已停止匯出：" + errText(e));
+        return null;
+      }
+      // 非有效紀錄不納入預設匯出：須逐次確認，檔名加註紀錄狀態以免與有效紀錄混用
+      if (lc !== "active") {
+        const t = LIFECYCLE_TEXT[lc] || "非有效紀錄";
+        if (!window.confirm(`${who}是「${t}」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「${t}」。`)) {
+          setMsg(`${who}是「${t}」紀錄，已取消匯出`);
+          return null;
+        }
+        if (!filename.includes(`-${t}`)) filename = filename.replace(/(\.[^.]+)$/, `-${t}$1`);
+      }
+    }
+    return { filename, data: file.data };
+  }
 
   async function run(it: Item) {
     if (busy) return;
     setMsg("");
     setBusy(it.kind);
     try {
-      const file = await exportFile(props.run, props.scope, it.kind, { metric: props.metric, src: props.src, place: props.place, runName: props.run.name, cmp: props.cmp, ai: props.ai });
-      if (!file) {
-        setMsg(it.kind === "cmp-md" ? "需要至少兩個有規格的回合才能匯出比較報告" : it.kind === "ai-md" ? "尚未執行 AI 診斷，請到「AI 診斷」分頁產生" : "資料不足，無法匯出印刷機補償參數");
-        return;
-      }
-      let filename = file.filename;
-      // 比較報告的資料來自 A、B 兩回合，兩邊都要確認；其他檔案只看目前回合
-      const who = it.kind === "cmp-md" ? "比較的回合" : "此回合";
-      const srcs = (it.kind === "cmp-md" ? props.cmp?.srcs || [] : [props.src]).filter((s): s is RunSource => Boolean(s));
-      const seen = new Set<string>();
-      for (const src of srcs) {
-        if (seen.has(src.id)) continue;
-        seen.add(src.id);
-        let lc: string;
-        try {
-          lc = await recordLifecycle((u, i) => fetch(u, i), src.id);
-        } catch (e) {
-          setMsg("無法確認來源紀錄目前狀態，已停止匯出：" + errText(e));
-          return;
-        }
-        // 非有效紀錄不納入預設匯出：須逐次確認，檔名加註紀錄狀態以免與有效紀錄混用
-        if (lc !== "active") {
-          const t = LIFECYCLE_TEXT[lc] || "非有效紀錄";
-          if (!window.confirm(`${who}是「${t}」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「${t}」。`)) {
-            setMsg(`${who}是「${t}」紀錄，已取消匯出`);
-            return;
-          }
-          if (!filename.includes(`-${t}`)) filename = filename.replace(/(\.[^.]+)$/, `-${t}$1`);
-        }
-      }
-      setMsg(await deliver(filename, file.data));
+      const p = await prepare(it.kind);
+      if (p) setMsg(await deliver(p.filename, p.data));
     } catch (e) {
       const code = e && typeof e === "object" && "code" in e ? (e as { code: unknown }).code : null;
       setMsg(code === "declined" ? "已取消" : "下載失敗：" + errText(e));
@@ -188,9 +202,10 @@ export function ExportPanel(props: {
           <p className="small" role="status" aria-live="polite" data-testid="exp-msg">
             {msg}
           </p>
+          {facts && <MailCard key={mailKey} facts={facts} shareUrl={shareUrl} prepare={() => { setMsg(""); return prepare("rep-pdf-lite"); }} deliver={(p) => deliver(p.filename, p.data)} />}
         </>
       )}
-      <SharePanel key={props.run.id} run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} ready={props.ready} canShare={props.canShare} />
+      <SharePanel key={props.run.id} run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} ready={props.ready} canShare={props.canShare} onUrl={setShareUrl} />
     </>
   );
 }
@@ -199,7 +214,7 @@ function fmtDate(t: number) {
   return t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—";
 }
 
-function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow[] | null; ready: boolean; canShare: boolean }) {
+function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow[] | null; ready: boolean; canShare: boolean; onUrl: (u: string) => void }) {
   const [made, setMade] = useState<ShareMade | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -215,6 +230,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
       const pack = sharePackOf(props.run, props.aoi, { metric: props.metric, group: props.scope.group, comp: props.scope.comp });
       const s = await createShare(f, pack, props.run.name, location.origin);
       setMade(s);
+      props.onUrl(s.url);
       setMsg(`連結已建立（${s.kb} KB），${new Date(s.expires).toLocaleDateString("zh-TW")} 前有效。`);
     } catch (e) {
       setMsg("無法建立分享連結：" + errText(e));
@@ -227,7 +243,10 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
     setBusy(true);
     try {
       await revokeShare(f, id);
-      if (made && made.id === id) setMade(null);
+      if (made && made.id === id) {
+        setMade(null);
+        props.onUrl("");
+      }
       setMsg("此分享連結已撤銷失效。");
       if (mine) await loadMine();
     } catch (e) {

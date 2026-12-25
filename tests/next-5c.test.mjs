@@ -27,6 +27,7 @@ function stubs(w, calls) {
   w.matchMedia = () => ({ matches: false, addEventListener() {} });
   w.ResizeObserver = class { observe() {} disconnect() {} };
   w.scrollTo = () => {};
+  w.File = File; // 與替身的 Blob 同一套，否則內容會變成文字「[object Blob]」
   w.Chart = class { constructor() {} destroy() {} static register() {} };
   const { jsPDF } = require("../vendor/jspdf-4.2.1.umd.min.js");
   w.jspdf = { jsPDF };
@@ -128,6 +129,24 @@ test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容�
     assert.equal(ref2.doc.getNumberOfPages() > 1, true);
     const lite = await fresh("rep-pdf-lite");
     assert.match(lite.name, /_lite\.pdf$/);
+
+    // Email 轉寄：先產生 PDF，再用裝置分享；分享內容是同一份精簡版 PDF 與畫面上的主旨、內文
+    const shared = [];
+    Object.assign(q("mail").ownerDocument.defaultView.navigator, { canShare: () => true, share: async (o) => { shared.push(o); } });
+    assert.match(q("mail-subject").value, /^SPI·SPC 分析報告｜/);
+    assert.ok(q("mail-body").value.includes(`試產回合：${runName}`));
+    q("mail-make").click();
+    (await until(() => q("mail-share"), "分享鍵")).click();
+    await until(() => shared.length, "分享");
+    assert.match(shared[0].files[0].name, /_lite\.pdf$/);
+    assert.ok(shared[0].files[0].size > 20000);
+    assert.equal(shared[0].title, q("mail-subject").value);
+    assert.equal(shared[0].text, q("mail-body").value);
+    const mw = q("mail").ownerDocument.defaultView, to = q("mail-to");
+    Object.getOwnPropertyDescriptor(mw.HTMLInputElement.prototype, "value").set.call(to, "不是地址");
+    to.dispatchEvent(new mw.Event("input", { bubbles: true }));
+    await until(() => q("mail-bad"), "地址提醒");
+    assert.ok(q("mail-open").disabled);
 
     // 3D 快照：沒有 WebGL 時照實說明
     (await exportBtn("snap-3d")).click();
