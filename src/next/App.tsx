@@ -12,7 +12,7 @@ import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
 import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
-import type { LegacyRecord, PlaceRes } from "./engine.mjs";
+import type { LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
 import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
@@ -62,7 +62,13 @@ const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
 const withThk = (r: Run): RunMeta => ({ ...NO_META, trace: { ...EMPTY_TRACE, stencil: String(r.cfg.stencil) } });
 /** 本機量測檔要套用的受控座標檔（與現行版匯入時「受控座標檔」相同：只能選雲端已驗證的座標檔） */
 interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
-type FileOpt = { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: "comma" | "dot" };
+type FileOpt = ReadOpt;
+/** 讀檔時要使用者回答的問題（engine 丟出的 code） */
+type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order";
+const fileNeed = (e: unknown): FileNeed | null => {
+  const c = e && typeof e === "object" ? (e as { code?: string }).code : "";
+  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" ? c : null;
+};
 const placeNote = (p: LocalPlace) => `座標檔：${p.rec.part} ${p.rec.rev} ${p.side}（受控座標檔，位置與封裝群組依位號對應）`;
 const MAX_RUNS = 6;
 
@@ -356,8 +362,8 @@ export function App() {
         resetView();
       } else loadRuns([r], false, { ...base, ...extra });
     } catch (err) {
-      const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
-      if (code === "stencil" || code === "height_unit" || code === "decimal_sep") setFileAsk({ name, bytes, need: code, opt, msg: err instanceof Error ? err.message : "" });
+      const need = fileNeed(err);
+      if (need) setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "" });
       else setLoadError(errText(err));
     }
   }
@@ -764,9 +770,9 @@ function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemo
 interface FileAsk {
   name: string;
   bytes: Uint8Array;
-  need: "stencil" | "height_unit" | "decimal_sep";
+  need: FileNeed;
   opt: FileOpt;
-  /** decimal_sep：buildRows 的說明（哪一欄、哪個值） */
+  /** decimal_sep、date_order：讀檔的說明（哪一欄、哪個值） */
   msg?: string;
 }
 
@@ -786,6 +792,23 @@ function FileAskBox(props: { ask: FileAsk; onAnswer: (more: FileOpt) => void; on
         </button>
         <button type="button" className="btn" onClick={() => props.onAnswer({ decimalSep: "dot" })}>
           逗號是千分位
+        </button>
+        <button type="button" className="btn ghost" onClick={props.onCancel}>
+          取消
+        </button>
+      </div>
+    );
+  if (props.ask.need === "date_order")
+    return (
+      <div className="ask" role="group" aria-label="日期順序" data-testid="file-ask">
+        <p>
+          {props.ask.name}：{props.ask.msg}
+        </p>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ dateOrder: "DMY" })}>
+          日／月／年
+        </button>
+        <button type="button" className="btn" onClick={() => props.onAnswer({ dateOrder: "MDY" })}>
+          月／日／年
         </button>
         <button type="button" className="btn ghost" onClick={props.onCancel}>
           取消
@@ -916,6 +939,7 @@ function LoadPage(props: {
               ) : (
                 <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
               )}
+              {(run.readNotes || []).map((n) => <li key={n}>△ {n}</li>)}
             </ul>
           )}
           {run && props.saved && <SpecSwitch key={run.id} run={run} saved={props.saved} onSwitch={props.onSwitchSpec} />}
@@ -1123,8 +1147,8 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   const [q, setQ] = useState("");
   const [qd, setQd] = useState("");
   const [gen, setGen] = useState(0);
-  const [askUnit, setAskUnit] = useState<CloudRecord | null>(null);
-  const [askThk, setAskThk] = useState<{ rec: CloudRecord; unit?: "um" | "mm"; stencil?: number; need: "stencil" | "decimal_sep"; msg?: string } | null>(null);
+  /** 開啟時要使用者回答的問題；已回答的留在 opt，連續問兩題時不會忘記前一題 */
+  const [ask, setAsk] = useState<{ rec: CloudRecord; opt: FileOpt; need: FileNeed; msg?: string } | null>(null);
 
   // 關鍵字停止輸入 300 ms 後才向伺服器查；1 個字不查
   useEffect(() => {
@@ -1174,18 +1198,15 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
     }
   }
 
-  async function open(r: CloudRecord, unit?: "um" | "mm", stencil?: number, dec?: "comma" | "dot") {
+  async function open(r: CloudRecord, opt: FileOpt = {}) {
     setBusy(r.id);
     setErr("");
-    setAskUnit(null);
-    setAskThk(null);
+    setAsk(null);
     try {
-      props.onOpened(await openRecord(fetch.bind(globalThis), r, unit, stencil, dec));
+      props.onOpened(await openRecord(fetch.bind(globalThis), r, opt));
     } catch (e) {
-      const code = e && typeof e === "object" ? (e as { code?: string }).code : "";
-      if (code === "height_unit") setAskUnit(r);
-      else if (code === "stencil") setAskThk({ rec: r, unit, need: "stencil" });
-      else if (code === "decimal_sep") setAskThk({ rec: r, unit, stencil, need: "decimal_sep", msg: e instanceof Error ? e.message : "" });
+      const need = fileNeed(e);
+      if (need) setAsk({ rec: r, opt, need, msg: e instanceof Error ? e.message : "" });
       else setErr(`無法開啟 ${r.part} ${r.rev}：${errText(e)}`);
     } finally {
       setBusy(null);
@@ -1215,27 +1236,11 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
         )}
       </div>
       {err && <p className="err">{err}</p>}
-      {askUnit && (
-        <div className="ask" role="group" aria-label="高度單位">
-          <p>
-            {[askUnit.part, askUnit.rev, askUnit.side].filter(Boolean).join(" ")} 的高度欄沒有標單位，請選：
-          </p>
-          <button type="button" className="btn" onClick={() => open(askUnit, "um")}>
-            µm
-          </button>
-          <button type="button" className="btn" onClick={() => open(askUnit, "mm")}>
-            mm
-          </button>
-          <button type="button" className="btn ghost" onClick={() => setAskUnit(null)}>
-            取消
-          </button>
-        </div>
-      )}
-      {askThk && (
+      {ask && (
         <FileAskBox
-          ask={{ name: [askThk.rec.part, askThk.rec.rev, askThk.rec.side].filter(Boolean).join(" ") || askThk.rec.name, bytes: new Uint8Array(), need: askThk.need, opt: {}, msg: askThk.msg }}
-          onAnswer={(more) => open(askThk.rec, askThk.unit, more.stencil ?? askThk.stencil, more.decimalSep)}
-          onCancel={() => setAskThk(null)}
+          ask={{ name: [ask.rec.part, ask.rec.rev, ask.rec.side].filter(Boolean).join(" ") || ask.rec.name, bytes: new Uint8Array(), need: ask.need, opt: ask.opt, msg: ask.msg }}
+          onAnswer={(more) => open(ask.rec, { ...ask.opt, ...more })}
+          onCancel={() => setAsk(null)}
         />
       )}
       {recs === null && !err && <p className="mute small">讀取中…</p>}
@@ -1867,7 +1872,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
               <th>規格來源</th>
               <td>{specSource(run)}</td>
             </tr>
-            {props.notes.map((n) => (
+            {[...props.notes, ...(run.readNotes || [])].map((n) => (
               <tr key={n}>
                 <th>{n.split("：")[0]}</th>
                 <td>{n.split("：").slice(1).join("：")}</td>

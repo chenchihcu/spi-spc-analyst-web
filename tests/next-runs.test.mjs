@@ -102,6 +102,9 @@ test("瀏覽器舊資料：沒有 spi-records 時不新建；有舊量測檔時�
     assert.match(panel.textContent, /批號 L-9/);
     assert.ok(btn(panel, "下載原始檔"), "有下載原始檔按鈕");
     btn(panel, "開啟分析").click();
+    // 檔案的高度欄沒標單位：與本機檔同一個問法，選完才載入
+    const ask = await until(() => d.querySelector("[data-testid=file-ask]"), "問高度單位");
+    btn(ask, "µm").click();
     const readout = await until(() => d.querySelector(".readout"), "開啟後讀取結果");
     assert.match(readout.textContent, /讀到 25 片板/);
     assert.match(d.querySelector("[data-testid=runs] .link").textContent, /舊批/);

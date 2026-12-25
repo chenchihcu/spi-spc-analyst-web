@@ -1,6 +1,6 @@
 // 新版面「載入」：本機 Excel（.xlsx）與加工廠橫排 CSV 不必回舊版畫面。
 // .xlsx 讀到的板數、筆數與現行版匯入同一個檔案相同；橫排缺鋼板厚度時在新版面補填，換算結果與統計核心同一條換算相同；
-// .xlsx 高度欄沒標單位時讓使用者選；直排 CSV 沿用 parseCSV 不多問。
+// 高度欄沒標單位時讓使用者選（.xlsx 與直排 CSV 相同）；有標單位就直接載入。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -93,7 +93,7 @@ test("本機加工廠橫排：先問鋼板厚度，填入後換算與統計核�
   }
 });
 
-test("本機直排 CSV：沿用 parseCSV，直接載入不多問", async () => {
+test("本機直排 CSV：高度欄有標單位就直接載入；沒標單位先問，不當成 µm", async () => {
   const head = ["板號", "位號", "焊墊", "體積", "高度", "面積"];
   const lines = [head.join(",")];
   for (let b = 1; b <= 3; b++) for (let p = 1; p <= 4; p++) lines.push([`B${b}`, "U1", String(p), (100 + b + p).toFixed(1), (0.12 + p / 1000).toFixed(3), "98.5"].join(","));
@@ -101,9 +101,14 @@ test("本機直排 CSV：沿用 parseCSV，直接載入不多問", async () => {
   const dom = await page();
   const w = dom.window, d = w.document;
   try {
-    // 直排 CSV 沿用 parseCSV：不問單位、直接載入（與先前相同）
+    // 高度 0.12 沒標單位：當成 µm 會整批判成高度不足，先問（驗收第 6 項）
     await pick(d, w, "plain.csv", xbytes);
-    await until(() => d.querySelector(".readout"), "直排 CSV 直接載入");
+    const ask = await until(() => d.querySelector("[data-testid=file-ask]"), "問高度單位");
+    assert.match(ask.textContent, /高度欄沒有標單位/);
+    btn(ask, "mm").click();
+    await until(() => d.querySelector(".readout"), "選完載入");
+    await pick(d, w, "unit.csv", new TextEncoder().encode(lines.join("\n").replace("高度", "高度(mm)") + "\n"));
+    await until(() => [...d.querySelectorAll("[data-testid=runs] li")].some((x) => /unit/.test(x.textContent)), "有標單位直接載入");
     assert.equal(d.querySelector("[data-testid=file-ask]"), null);
   } finally {
     dom.window.close();

@@ -50,6 +50,8 @@ test('[AC-14] 首頁可讀取本機量測檔並填寫製程資料', async ({ pag
   // 還沒有量測資料時填了也存不住，所以欄位要停用
   await expect(form.getByLabel(/^產品料號/)).toBeDisabled();
   await page.getByLabel('選擇 SPI 量測檔').setInputFiles(SAMPLE);
+  // 樣本的高度欄沒標單位：先問，不當成 µm
+  await page.getByRole('group', { name: '高度單位' }).getByRole('button', { name: 'µm', exact: true }).click();
   await expect(page.getByRole('list', { name: '讀取結果' })).toContainText('讀到 25 片板');
   const complete = page.locator('.complete');
   await expect(complete).toContainText('必填 0／5 已填');
