@@ -149,8 +149,10 @@ export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place
 /** 本機 CSV／TXT／TSV／XLSX；橫排缺鋼板厚度拋 code="stencil"，高度欄沒標單位拋 code="height_unit" */
 export function runFromFile(name: string, bytes: Uint8Array, opt?: ReadOpt & { place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;
 export function computeView(run: Run, scope: Scope): View;
-/** 問題偵測移背景執行緒的門檻（筆）：超過才走 Worker，以下同步 */
+/** 改用背景執行緒的門檻（筆）：超過才走 Worker，以下同步 */
 export const WORKER_MIN_ROWS: number;
+/** 在背景執行 engine-calc 的計算函式；fallback＝背景不能用或失敗（呼叫端改同步），stale＝已取消 */
+export function calcInBackground(fn: string, runs: readonly Run[], args: readonly unknown[]): { promise: Promise<{ via: "worker"; out: unknown } | { via: "fallback" } | { via: "stale" }>; cancel: () => void };
 /** 大量資料先在背景執行緒算好問題清單進快取；回傳 cache／sync／worker／fallback／stale */
 export function prepareIssues(run: Run, scope: Scope, onStage?: (i: number, n: number, t: string) => void): Promise<string>;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }

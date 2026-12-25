@@ -1,11 +1,12 @@
 /* 展示層：「比較與報告」頁的「開孔建議」與「實驗驗證」。數字全部來自 engine（與現行版「改善與實驗」同一組函式），這裡只排版與畫圖。 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { aoiFromText, aoiSample, computeAoi, computeDfm, computeDoe, computeGrr, grrFromText, grrSample } from "./engine.mjs";
-import type { AoiRow, AoiView, DfmView, DoeView, GrrData, GrrView, Run } from "./engine.mjs";
+import { aoiFromText, aoiSample, computeGrr, grrFromText, grrSample } from "./engine.mjs";
+import type { AoiRow, AoiView, DfmView, GrrData, GrrView, Run } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { Bars, Legend, LineLimit, Lines } from "./charts.tsx";
 import { fmt, fmtP, errText } from "../app/format.mts";
+import { CalcCard, useCalc } from "./use-calc.tsx";
 
 const ppm = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString("zh-Hant") : "—");
 const mlabel = (k: string) => (METRICS[k] ? METRICS[k].label : k);
@@ -47,7 +48,12 @@ async function readText(e: ChangeEvent<HTMLInputElement>) {
 
 /** 鋼板開孔修改建議與印刷機閉環補償（全板） */
 export function DfmPanel(props: { run: Run }) {
-  const d = useMemo<DfmView>(() => computeDfm(props.run), [props.run]);
+  const { value } = useCalc("computeDfm", [props.run], []);
+  return value ? <DfmCards run={props.run} d={value} /> : <CalcCard rows={props.run.rows.length} />;
+}
+
+function DfmCards(props: { run: Run; d: DfmView }) {
+  const { d } = props;
   const high = d.rows.filter((x) => x.lvl === "高").length;
   // 點長條：表格標出該群組並捲到那一列（標準 I8）
   const [pick, setPick] = useState<string | null>(null);
@@ -197,7 +203,7 @@ function AoiCard(props: { run: Run; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] |
   const [m, setM] = useState("volume");
   const [bw, setBw] = useState(10);
   const [err, setErr] = useState("");
-  const ac = useMemo<AoiView | null>(() => (props.aoi ? computeAoi(props.run, props.aoi, m, bw) : null), [props.run, props.aoi, m, bw]);
+  const { value: ac, pending } = useCalc("computeAoi", [props.run], props.aoi ? [props.aoi, m, bw] : null, "aoi");
   const ms = props.run.metrics.filter((k) => k !== "offx" && k !== "offy");
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const t = await readText(e);
@@ -227,7 +233,9 @@ function AoiCard(props: { run: Run; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] |
         </div>
       </div>
       {err && <p className="err">{err}</p>}
-      {!ac ? (
+      {pending && !ac ? (
+        <p className="mute small" role="status">計算 AOI 關聯中…</p>
+      ) : !ac ? (
         <p className="mute small" data-testid="aoi-none">尚未載入此回合的回焊後檢查結果。</p>
       ) : (
         <>
@@ -298,7 +306,8 @@ function AoiResult(props: { ac: AoiView; u: string }) {
 
 function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
   const [resp, setResp] = useState("vol");
-  const D = useMemo<DoeView>(() => computeDoe(props.run, resp), [props.run, resp]);
+  const { value: D } = useCalc("computeDoe", [props.run], [resp], "doe");
+  if (!D) return <CalcCard rows={props.run.rows.length} />;
   // 縱軸名：目前選的反應變數（docs/chart-standard.md A2）
   const respLabel = (D.resps || []).find((o) => o[0] === D.resp)?.[1];
   const hasDoe = props.runs.some((r) => r.name.startsWith("DOE"));

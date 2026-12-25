@@ -47,6 +47,10 @@ h1{font-size:var(--fs-title);margin:0 0 6px}h2{font-size:var(--fs-heading);margi
 .node:disabled{cursor:default}
 .main{padding:16px 24px 48px;max-width:1680px;width:100%;display:grid;gap:16px;align-content:start}
 .page{display:grid;gap:14px}
+/* 背景計算：留著上一次結果時變淡（短暫的計算不閃）；說明浮在畫面下緣，不推動版面 */
+.calc-body{display:grid;gap:16px;transition:opacity .15s}.calc-body.busy{opacity:.55;transition-delay:.2s}
+.calc-note{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;margin:0;max-width:calc(100vw - 24px);padding:8px 14px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:var(--fs-ui);pointer-events:none;animation:calc-in .15s .2s both}
+@keyframes calc-in{from{opacity:0}to{opacity:1}}
 .flow{color:var(--mute);margin:0}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
 .cols>div{display:grid;gap:10px;align-content:start}
