@@ -52,8 +52,7 @@ test("點表頭排序、再點反向；合計列固定；表格內容被重畫�
   assert.equal(th.getAttribute("aria-sort"), "descending");
   // 模擬 React 改寫一格內容：排序要重新套用
   d.querySelectorAll("#t tbody tr")[3].cells[1].textContent = "2.00";
-  await sleep(20);
-  assert.deepEqual(col("t", 1), ["1.10", "2.00", "1.67", "1.33", "—"], "改值後重新排序");
+  await until(() => col("t", 1).join() === "1.10,2.00,1.67,1.33,—", "改值後重新排序");
   d.querySelector("#n th").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
   assert.deepEqual(col("n", 0), ["2", "1"], "data-nosort 不排序");
 });
