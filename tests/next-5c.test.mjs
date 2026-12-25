@@ -21,7 +21,7 @@ const btn = (root, t) => [...root.querySelectorAll("button")].find((b) => b.text
 const AI_TEXT = "### 結論摘要\n\n- 第一項：U2 BGA 體積偏低\n- 第二項：B09 整板平移\n";
 // 兩個頁面共用的瀏覽器替身：2D canvas、PDF 字型、jsPDF、Chart.js（只要能產生圖片網址）、網站的 AI 服務
 function stubs(w, calls) {
-  w.HTMLCanvasElement.prototype.getContext = (type) => (type === "webgl" || type === "experimental-webgl" ? null : new Proxy({ measureText: () => ({ width: 8 }) }, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => ((t[k] = v), true) }));
+  w.HTMLCanvasElement.prototype.getContext = (type) => (/webgl/.test(type) ? null : new Proxy({ measureText: () => ({ width: 8 }) }, { get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => ((t[k] = v), true) }));
   w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
   w.Element.prototype.scrollIntoView = () => {};
   w.matchMedia = () => ({ matches: false, addEventListener() {} });
@@ -34,7 +34,7 @@ function stubs(w, calls) {
   w.fetch = async (u, o = {}) => {
     const s = String(u);
     if (/NotoSansTC-(400|700)/.test(s)) {
-      const buf = fs.readFileSync(path.join(ROOT, "vendor", s.includes("400") ? "NotoSansTC-400.05938ae2.ttf" : "NotoSansTC-700.a3c0c50b.ttf"));
+      const buf = fs.readFileSync(path.join(ROOT, "vendor", path.basename(s)));
       return new Response(buf);
     }
     if (s.startsWith("/api/analyze")) {

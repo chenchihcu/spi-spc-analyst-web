@@ -28,7 +28,7 @@ function createPage(url = "https://spi.example/#mail", extra = {}, mockNav = nul
       }
       // Mock Canvas 2D
       w.HTMLCanvasElement.prototype.getContext = (type) => {
-        if (type === "webgl" || type === "experimental-webgl") return null;
+        if (/webgl/.test(type)) return null;
         return new Proxy({
           measureText: () => ({ width: 8 }),
           fillText: () => {},
@@ -55,7 +55,7 @@ function createPage(url = "https://spi.example/#mail", extra = {}, mockNav = nul
       w.fetch = async (reqUrl) => {
         const u = String(reqUrl);
         if (u.includes("NotoSansTC-400") || u.includes("NotoSansTC-700")) {
-          const fn = u.includes("400") ? "NotoSansTC-400.05938ae2.ttf" : "NotoSansTC-700.a3c0c50b.ttf";
+          const fn = path.basename(u);
           const buf = fs.readFileSync(path.join(ROOT, "vendor", fn));
           return {
             ok: true,

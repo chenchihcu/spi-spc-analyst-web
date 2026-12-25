@@ -25,7 +25,7 @@ function createPage(url = "https://spi.example/", extra = {}) {
     beforeParse(w) {
       // Mock Canvas 2D
       w.HTMLCanvasElement.prototype.getContext = (type) => {
-        if (type === "webgl" || type === "experimental-webgl") return null;
+        if (/webgl/.test(type)) return null;
         return new Proxy({
           measureText: () => ({ width: 8 }),
           fillText: () => {},
@@ -52,7 +52,8 @@ function createPage(url = "https://spi.example/", extra = {}) {
       w.fetch = async (reqUrl) => {
         const u = String(reqUrl);
         if (u.includes("NotoSansTC-400") || u.includes("NotoSansTC-700")) {
-          const fn = u.includes("400") ? "NotoSansTC-400.05938ae2.ttf" : "NotoSansTC-700.a3c0c50b.ttf";
+          const fn = path.basename(u);
+          (w.pdfFontReqs ||= []).push(fn);
           const buf = fs.readFileSync(path.join(ROOT, "vendor", fn));
           return {
             ok: true,
@@ -228,6 +229,39 @@ test("R-PDF 與 M-01：分析報告頁籤、10 個章節勾選、生成多頁 PD
   const rareRes = await H.generateReportPdfBlob();
   assert.ok(rareRes.missingGlyphs.includes("𪚥"), "缺字清單應捕捉到 𪚥");
   H.S.source = origSource;
+});
+
+test("PDF 字型：一般內容只載精簡字型；其他常用字改載完整字型且不缺字；罕用字逐字補圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+  const dom = createPage();
+  await tick(80);
+  const w = dom.window, H = w.SPI_MODULES;
+  const kinds = () => (w.pdfFontReqs || []).map((f) => (/-core\./.test(f) ? "core" : "full"));
+
+  const base = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core"], "範例資料只載精簡字型");
+  // 組合符號與下標（如 ̂ ₁ ₂）兩套字型的來源都沒有，一向逐字補圖；這裡看文字
+  const words = (r) => Array.from(r.missingGlyphs).filter((c) => /\p{L}/u.test(c));
+  assert.deepEqual(words(base), [], "精簡字型缺字");
+
+  // 常見姓氏與廠商名稱在精簡字型內
+  H.S.source = "黃馬羅李王科技股份有限公司－東莞廠";
+  const names = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core"], "常見名稱不必載完整字型");
+  assert.deepEqual(words(names), []);
+
+  // 精簡字型以外的常用字：自動改用完整字型，版面與字都完整
+  H.S.source = "鸚鵡螺旋槳翡翠";
+  const more = await H.generateReportPdfBlob();
+  assert.deepEqual(kinds(), ["core", "core", "full", "full"], "需要時才載完整字型");
+  assert.deepEqual(words(more), []);
+  assert.equal(more.doc.getNumberOfPages(), base.doc.getNumberOfPages(), "換字型不改變頁數");
+
+  // 兩套都沒有的字：保留文字、以圖補上並列入缺字紀錄（頁首的回合名稱也一樣）
+  H.S.source = "測試𪚥";
+  const rare = await H.generateReportPdfBlob();
+  assert.deepEqual(words(rare), ["𪚥"]);
+  assert.equal(kinds().length, 4, "字型不重複下載");
+  dom.window.close();
 });
 
 test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { skip: !JSDOM && "未安裝 jsdom" }, async () => {

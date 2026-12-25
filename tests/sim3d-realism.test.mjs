@@ -21,7 +21,7 @@ async function waitFor(cond, ms = 5000) {
 const html = () => fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
 
 function createPage() {
-  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r128.min.js"), "utf8");
+  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r188.min.js"), "utf8");
   const dom = new JSDOM(html(), {
     runScripts: "dangerously",
     url: "https://spi.example/",
@@ -35,7 +35,7 @@ function createPage() {
 
       // Mock Canvas 2D
       w.HTMLCanvasElement.prototype.getContext = (type) => {
-        if (type === "webgl" || type === "experimental-webgl") return null;
+        if (/webgl/.test(type)) return null;
         return new Proxy({
           measureText: () => ({ width: 8 }),
           fillText: () => {},
@@ -326,7 +326,7 @@ test("真實外觀：不良焊墊以判定色標出、不良元件畫位置環�
 function loadCompModules() {
   const code = fs.readFileSync(__load.HTML, "utf8");
   const fnMatch = code.match(/function resolveComponentSpec[\s\S]*?function pos3D\(rows\)\{[\s\S]*?\n\}/);
-  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r128.min.js"), "utf8");
+  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r188.min.js"), "utf8");
   const vm = require("vm");
   const ctx = { console, Math, Set, Map, Number, String, Array, Object, JSON };
   vm.createContext(ctx);
