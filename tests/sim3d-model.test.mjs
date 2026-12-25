@@ -2,9 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import vm from "node:vm";
 import { ODD_TOL, PEER_MIN, barSides, boardValues, buildSimModel, devOf, partView, pasteShape, simNotes, terrain } from "../src/app/sim3d.mts";
-import { ROUND_FIX, SCALE_PCT, boardAngle, buildScene, buildTerrain, frameBoard, mmPerPct } from "../src/render/sim3d-scene.mjs";
+import { ROUND_FIX, SCALE_PCT, boardAngle, buildScene, buildTerrain, createViewer, frameBoard, mmPerPct } from "../src/render/sim3d-scene.mjs";
 
 const vendorDir = new URL("../vendor/", import.meta.url);
 const [file] = readdirSync(vendorDir).filter((f) => /^three-.*\.js$/.test(f));
@@ -200,4 +201,43 @@ test("零件特寫：每個焊墊的平均、最低、最高與發生的板，�
     assert.equal(p.badBoards, v.filter((x) => x > 110).length);
   }
   P.trend.forEach((t) => assert.ok(Math.abs(t.mean - avg(rows.filter((r) => r.comp === "U1" && r.board === t.board).map((r) => r.volume))) < 1e-9));
+});
+
+test("3D 檢視的失敗處理：建不出 WebGL 時丟出例外且不留空畫布；繪圖內容遺失時停畫並通知、恢復後重畫；關閉時釋放資源", async (t) => {
+  let JSDOM;
+  try { ({ JSDOM } = createRequire(import.meta.url)("jsdom")); } catch { return t.skip("未安裝 jsdom"); }
+  const dom = new JSDOM('<div id="v"></div>', { pretendToBeVisual: true }), w = dom.window, el = w.document.getElementById("v");
+  Object.defineProperties(el, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
+  const names = { window: w, document: w.document, requestAnimationFrame: w.requestAnimationFrame.bind(w), cancelAnimationFrame: w.cancelAnimationFrame.bind(w), ResizeObserver: class { observe() {} disconnect() { closed.push("resize"); } }, AbortController: w.AbortController };
+  const old = Object.fromEntries(Object.keys(names).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)])), closed = [];
+  for (const [k, value] of Object.entries(names)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  t.after(() => { for (const [k, d] of Object.entries(old)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; w.close(); });
+
+  const withRenderer = (R) => Object.create(THREE, { WebGLRenderer: { value: R } });
+  assert.throws(() => createViewer(withRenderer(class { constructor() { throw new Error("Error creating WebGL context."); } }), el, {}), /WebGL/);
+  assert.equal(el.querySelector("canvas"), null, "建立失敗不留空畫布，由畫面顯示說明");
+
+  let renders = 0;
+  const seen = [], view = createViewer(withRenderer(class {
+    info = { render: { calls: 1, triangles: 1 } };
+    setPixelRatio() {} setSize() {} render() { renders++; } dispose() { closed.push("renderer"); }
+  }), el, { onLost: () => seen.push("lost"), onRestored: () => seen.push("restored") });
+  const frames = () => new Promise((r) => setTimeout(r, 60));
+  view.setModel(buildSimModel(rowsOf(), deps), COLORS);
+  view.view("board"); await frames();
+  assert.ok(renders > 0, "正常時會畫");
+
+  const lost = new w.Event("webglcontextlost", { cancelable: true });
+  view.canvas.dispatchEvent(lost);
+  assert.equal(lost.defaultPrevented, true, "要攔下預設行為，瀏覽器才會恢復");
+  const n = renders;
+  view.turn(0.2); await frames();
+  assert.equal(renders, n, "遺失期間不再畫");
+  view.canvas.dispatchEvent(new w.Event("webglcontextrestored")); await frames();
+  assert.ok(renders > n, "恢復後自己重畫");
+  assert.deepEqual(seen, ["lost", "restored"]);
+
+  view.dispose();
+  assert.deepEqual(closed.sort(), ["renderer", "resize"]);
+  assert.equal(el.querySelector("canvas"), null, "關閉後移除畫布");
 });

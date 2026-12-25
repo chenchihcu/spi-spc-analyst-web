@@ -1,6 +1,6 @@
 # RFC: 3D 錫膏模擬擬真化技術規格 (3D Solder Paste Realistic Simulation RFC)
 
-- **狀態**：PROPOSED
+- **狀態**：SUPERSEDED（v10.159.0 起改為只畫量測得到的面積與平均高度，不模擬形狀與金屬質感；現行畫法見 `src/app/sim3d.mts`、`src/render/sim3d-scene.mjs`）
 - **日期**：2026-11-05
 - **作者**：SPI·SPC 分析台架構組
 - **對應任務**：讓 3D 錫膏模擬外觀與實際 PCBA 一致（微觀幾何物理化、體積守恆形狀重構、真實金屬顆粒 PBR 材質與雙模診斷切換）
