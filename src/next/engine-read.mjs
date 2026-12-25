@@ -20,20 +20,35 @@ export async function tableOf(name, bytes) {
 /** 量測檔位元組 → 量測列（opt 見 rowsFromTable） */
 export const readRows = async (bytes, opt) => rowsFromTable(await tableOf(opt.name, bytes), opt);
 
+/* 幾何焊墊清單裡帶尺寸的項目（物件）與使用者補填的開孔，整理成 unpivotWide 的 apertures 對照表（鍵：位號或封裝） */
+export function apertureMapOf(geometryPads, apertures) {
+  const out = {};
+  if (Array.isArray(geometryPads)) for (const g of geometryPads) {
+    if (!g || typeof g !== "object") continue;
+    const key = g.pkg || g.package || g.group || g.ref || g.refdes || g.comp || g.pad;
+    const L = Number(g.apL ?? g.L ?? g.w), W = Number(g.apW ?? g.W ?? g.d);
+    if (key && L > 0 && W > 0) out[String(key)] = { L, W };
+  }
+  if (apertures && typeof apertures === "object") for (const [k, v] of Object.entries(apertures)) {
+    const L = Number(v && (v.L ?? v.apL ?? v.w)), W = Number(v && (v.W ?? v.apW ?? v.d));
+    if (L > 0 && W > 0) out[k] = { L, W };
+  }
+  return out;
+}
 /**
  * 量測表格 → 量測列。換算順序與現行版「從資料庫開啟並套用」相同：
  * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
  * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，日期分不清日與月時拋出 code="date_order"，
  * 由畫面請使用者補填後重試，不自行決定。
  */
-export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder }) {
+export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder, aperture, geometryPads, apertures }) {
   const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
   let tab = raw, conv = null;
   if (zsf || lirong) {
     if (!thkOk(thk)) throw Object.assign(new Error(`橫排格式要有鋼板厚度才能換算，請輸入鋼板厚度（${STENCIL_MIN_UM}–${STENCIL_MAX_UM} µm）`), { code: "stencil" });
-    const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: { groups: {} } } } : {}) });
+    const res = unpivotWide(raw, { ...side, place, stencil: thk, ...(zsf ? { st: { aperture: aperture || { groups: {} } }, apertures: apertureMapOf(geometryPads, apertures) } : {}) });
     tab = res.tab;
     conv = res.info;
   }
