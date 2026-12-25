@@ -4,7 +4,7 @@
 
 - `verified`：2026-10-25 19:54–20:02 UTC+8，`origin/main` 與本次工作分支起點同為 `6faeff2a3deddcdc6581d4f99f12256b96896244`；PR #55 已合併，其最新 head `92905ed` 的 GitHub Actions `Test & Build` 為 Success。正式 Worker 仍是 100% 版本 `820ca8b8-616f-4f51-90d5-aae3ea8545ea`；正式與 staging D1 的 `migrations list --remote` 均回報 `No migrations to apply`。兩環境的 `AUTH_USERS`、`AUTH_PEPPER`、`AUTH_SECRET`、`INITIAL_ADMIN_USER` 名稱存在；未讀取 secret 值。
 - `verified`：本機 `npm run release-check` 為 `Overall: READY`，45 個測試檔共 334 項通過且八類檢查全 PASS；`npm run build:cloudflare` exit 0，`dist/index.html` 為 814327 bytes、SHA-256 `6511A392847620430B417FD1459BD7D5A0D04B7F81B9C298494B52E288245EE7`。`wrangler deploy --dry-run --config wrangler.staging.jsonc` exit 0，顯示 `spi-spc-staging` D1、`spi-spc-record-staging` R2、AI 停用。
-- `verified`：只部署 `spi-spc-analyst-staging`，`deployments status --config wrangler.staging.jsonc` 讀回 100% 版本 `2a53182c-eabf-42e1-820e-b25ad7a6f2e3`（訊息 `UAT-20261025-1949`）。精確網址 <https://spi-spc-analyst-staging.chihfu-chen-tw.workers.dev/> 未登入時 303 轉到登入頁，最終 HTTP 200；登入頁顯示 v10.3.2。版本與本機來源、產物雜湊分別記錄；部署讀回不等於遠端 bitwise 產物驗證。
+- `verified`：只部署 `spi-spc-analyst-staging`，`deployments status --config wrangler.staging.jsonc` 讀回 100% 版本 `2a53182c-eabf-42e1-820e-b25ad7a6f2e3`（訊息 `UAT-20261025-1949`）。測試站網址（不公開） 未登入時 303 轉到登入頁，最終 HTTP 200；登入頁顯示 v10.3.2。版本與本機來源、產物雜湊分別記錄；部署讀回不等於遠端 bitwise 產物驗證。
 
 ## 2026-10-25 staging 合成匯入驗收
 
@@ -15,7 +15,7 @@
 
 ## 2026-10-25 正式環境唯讀驗收
 
-- `verified`：精確網址 <https://spi-spc-analyst.chihfu-chen-tw.workers.dev/> 在既有授權 session 下顯示 v10.3.2。資料庫畫面讀到量測 1 筆、座標 1 筆、料號規格 3 個版本、管理者角色區塊及稽核 8 筆；量測與座標原始檔下載入口可見。已檢視的清單與稽核流程未出現 HTTP 503，且未執行正式寫入。
+- `verified`：正式站網址（不公開） 在既有授權 session 下顯示 v10.3.2。資料庫畫面讀到量測 1 筆、座標 1 筆、料號規格 3 個版本、管理者角色區塊及稽核 8 筆；量測與座標原始檔下載入口可見。已檢視的清單與稽核流程未出現 HTTP 503，且未執行正式寫入。
 - `verified`：以既有授權的唯讀 CLI 重新匯出正式 D1 至 repo 外私人資料夾（10790 bytes，SHA-256 `FB3BFC567A518210F40D643135903B4E66CB8D110230D83EAB4878CE1557568A`），依當次清單下載 5／5 個正式 R2 原檔，解壓後 bytes 與 D1 中各筆 SHA-256 均一致。D1 export 曾提示匯出期間資料庫可能暫不可查；完成後精確正式 URL 未登入流程最終 HTTP 200，migration 再次讀回 `No migrations to apply`。
 - `verified`：用當次正式原檔私人副本與目前 `lib/controlled-import.mjs` 本機解析，得到座標 1,000 元件、量測 20 板／2,383 焊墊／47,660 點、7 個未對應位號。這是本機解析器驗證，不能代替正式站瀏覽器重新載入分析的操作驗收。
 - `not verified`：正式站瀏覽器的原檔下載功能及由正式紀錄重新載入的本機分析尚未完成核對；瀏覽器下載事件逾時，沒有可核對的瀏覽器下載檔。CLI 的原檔核對不能代替這兩項畫面流程。

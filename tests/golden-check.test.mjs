@@ -62,6 +62,9 @@ test("資料：缺檔或任何一個檔案被改動都拒絕，訊息不含檔�
     assert.throws(() => loadGolden(dir, lock), msg(/未驗證：找不到固定驗證資料「place」/));
     put("SECRET-p.csv", "p");
     assert.equal(loadGolden(dir, lock).measure.toString(), "m");
+    const with3d = { files: { ...lock.files, sim3d: { name: "sim3d.json", sha256: sha("[]") } } };
+    assert.throws(() => loadGolden(dir, with3d), msg(/未驗證：找不到固定驗證資料「sim3d」/));
+    put("sim3d.json", "[]"); assert.equal(loadGolden(dir, with3d).sim3d.toString(), "[]");
     put("SECRET-m.csv", "m2");
     assert.throws(() => loadGolden(dir, lock), msg(/未驗證：固定驗證資料「measure」的雜湊/));
     put("SECRET-m.csv", "m"); put("baseline.json", "{ }");
