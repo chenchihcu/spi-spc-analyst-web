@@ -15,7 +15,7 @@ const T = 1_800_000_000; // 固定的秒數；測試內的時刻都由參數傳�
 
 function setup() {
   const db = new DatabaseSync(":memory:");
-  for (const f of ["0002_free_plan_schema.sql", "0003_v110.sql", "0007_controlled_coordinate_import.sql"])
+  for (const f of ["0002_free_plan_schema.sql", "0003_v110.sql", "0007_controlled_coordinate_import.sql", "0008_shares_token_hash.sql"])
     db.exec(fs.readFileSync(new URL(`../cloudflare/migrations/${f}`, import.meta.url), "utf8"));
   const wrap = (sql, args = []) => ({
     bind(...v) { return wrap(sql, v); },

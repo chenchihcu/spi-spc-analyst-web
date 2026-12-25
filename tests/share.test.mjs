@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { gzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
 import { handleShare } from "../lib/share-core.mjs";
 import { createCloudHarness } from "./_cloud-harness.mjs";
 
@@ -21,16 +22,23 @@ test("分享 API：建立、取回、過期與撤銷失效、格式與大小限�
   const t0 = Date.now();
   let r = await post(body);
   assert.equal(r.status, 201);
-  const { id, expires } = await r.json();
-  assert.match(id, /^[A-Za-z0-9_-]{22}$/);
+  const { id, handle, expires } = await r.json();
+  assert.match(id, /^[A-Za-z0-9_-]{22}$/, "回應 id 維持 token，連結格式不變");
+  assert.match(handle, /^[A-Za-z0-9_-]{22}$/);
+  assert.notEqual(handle, id, "handle 與 token 分開產生");
   assert.ok(expires >= t0 + TTL_DAYS * 86400_000 && expires <= Date.now() + TTL_DAYS * 86400_000);
-  assert.equal(h.db.prepare("SELECT user FROM shares WHERE id = ?").get(id).user, "admin@example.test", "記錄建立者");
+  const row = h.db.prepare("SELECT * FROM shares WHERE id = ?").get(handle);
+  assert.equal(row.user, "admin@example.test", "記錄建立者");
+  assert.equal(row.token_hash, createHash("sha256").update(id).digest("hex"), "D1 只存 token 雜湊");
+  assert.ok(!JSON.stringify(row).includes(id), "D1 無 token 明文");
+  assert.ok(h.objects.has(`shares/${handle}`) && !h.objects.has(`shares/${id}`), "R2 key 用 handle 不用 token");
+  assert.equal(h.db.prepare("SELECT target_id FROM audit_log WHERE action = 'share_create'").get().target_id, handle, "audit 只記 handle");
 
   r = await h.fetch(`${U}?id=${id}`);
   assert.equal(r.status, 200);
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()), new Uint8Array(body));
 
-  h.db.prepare("UPDATE shares SET exp = ? WHERE id = ?").run(Date.now() - 1, id);
+  h.db.prepare("UPDATE shares SET exp = ? WHERE id = ?").run(Date.now() - 1, handle);
   assert.equal((await h.fetch(`${U}?id=${id}`)).status, 404, "過期後不可讀取");
 
   assert.equal((await h.fetch(`${U}?id=../../x`)).status, 404);
@@ -46,13 +54,20 @@ test("分享 API：建立、取回、過期與撤銷失效、格式與大小限�
 
 /* 頁面測試用：分享本文放記憶體，API 行為走正式的 lib/share-core.mjs */
 function memShares() {
-  const m = new Map();
+  const m = new Map(); // handle -> { row, buf }
+  const hash = (t) => createHash("sha256").update(String(t)).digest("hex");
   return {
     m,
     async activeShareUsage() { return { n: 0, bytes: 0 }; },
-    async createShare(id, name, user, buf, exp) { m.set(id, { row: { id, name, user, exp }, buf: new Uint8Array(buf).slice() }); },
-    async getShare(id) { return m.get(id)?.row || null; },
-    async getShareFile(id) { return m.has(id) ? { body: m.get(id).buf } : null; },
+    async createShare(handle, tokenHash, name, user, buf, exp) {
+      m.set(handle, { row: { id: handle, token_hash: tokenHash, name, user, exp }, buf: new Uint8Array(buf).slice() });
+    },
+    async getShare(input) {
+      for (const { row } of m.values()) if (row.token_hash === hash(input)) return row;
+      const legacy = m.get(input);
+      return legacy && !legacy.row.token_hash ? legacy.row : null;
+    },
+    async getShareFile(handle) { return m.has(handle) ? { body: m.get(handle).buf } : null; },
   };
 }
 
@@ -164,8 +179,8 @@ test("Worker 排程清除：只刪過期分享（含 R2 本文）與 30 分鐘�
   const { default: worker } = await import("../cloudflare/worker.mjs");
   h.db.exec(fs.readFileSync(new URL("../cloudflare/migrations/0003_v110.sql", import.meta.url), "utf8"));
   const now = Date.now(), removed = [];
-  await h.repo.createShare("E".repeat(22), "過期", "a", new Uint8Array(20), now - 1000);
-  await h.repo.createShare("L".repeat(22), "有效", "a", new Uint8Array(20), now + 86400_000);
+  await h.repo.createShare("E".repeat(22), "e".repeat(64), "過期", "a", new Uint8Array(20), now - 1000);
+  await h.repo.createShare("L".repeat(22), "f".repeat(64), "有效", "a", new Uint8Array(20), now + 86400_000);
   const ins = h.db.prepare("INSERT INTO auth_attempts (key_u, key_ip, at) VALUES (?, ?, ?)");
   ins.run("u-old", "ip", now - 31 * 60_000);
   ins.run("u-new", "ip", now - 60_000);
@@ -251,27 +266,33 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
   class TestRepo extends Repo {
     constructor() { super(mockD1, mockR2); }
     async activeShareUsage() { return { n: 0, bytes: 0 }; }
-    async createShare(id, name, user, buf, exp, now = Date.now()) {
-      const row = { id, name, user, bytes: buf.length, exp, created: now };
-      sharesDb.set(id, row);
-      blobsDb.set(`shares/${id}`, buf);
-      auditDb.push({ at: now, by: user, action: "share_create", target_type: "share", target_id: id });
-      return { id, expires: exp };
+    async createShare(handle, tokenHash, name, user, buf, exp, now = Date.now()) {
+      const row = { id: handle, token_hash: tokenHash, name, user, bytes: buf.length, exp, created: now };
+      sharesDb.set(handle, row);
+      blobsDb.set(`shares/${handle}`, buf);
+      auditDb.push({ at: now, by: user, action: "share_create", target_type: "share", target_id: handle });
+      return { handle, expires: exp };
     }
-    async getShare(id) { return sharesDb.get(id) || null; }
-    async getShareFile(id) { return blobsDb.has(`shares/${id}`) ? { body: blobsDb.get(`shares/${id}`) } : null; }
-    async revokeShare(id, user, isAdmin = false, now = Date.now()) {
-      const s = sharesDb.get(id);
+    async getShare(input) {
+      const h = createHash("sha256").update(String(input)).digest("hex");
+      for (const s of sharesDb.values()) if (s.token_hash === h) return s;
+      const legacy = sharesDb.get(input);
+      return legacy && !legacy.token_hash ? legacy : null;
+    }
+    async getShareFile(handle) { return blobsDb.has(`shares/${handle}`) ? { body: blobsDb.get(`shares/${handle}`) } : null; }
+    async revokeShare(input, user, isAdmin = false, now = Date.now()) {
+      const s = (await this.getShare(input)) || sharesDb.get(input) || null;
       if (!s) return { error: "找不到分享連結", status: 404 };
       if (!isAdmin && s.user !== user) return { error: "無權限撤銷此分享連結", status: 403 };
       s.revoked_at = now; s.revoked_by = user;
-      blobsDb.delete(`shares/${id}`);
-      auditDb.push({ at: now, by: user, action: "share_revoke", target_type: "share", target_id: id });
-      return { ok: true };
+      blobsDb.delete(`shares/${s.id}`);
+      auditDb.push({ at: now, by: user, action: "share_revoke", target_type: "share", target_id: s.id });
+      return { ok: true, handle: s.id };
     }
     async listShares({ user, all = false, limit = 50 }) {
-      if (all) return [...sharesDb.values()].slice(0, limit);
-      return [...sharesDb.values()].filter((s) => s.user === user).slice(0, limit);
+      const rows = [...sharesDb.values()].map(({ token_hash: _th, ...rest }) => rest);
+      if (all) return rows.slice(0, limit);
+      return rows.filter((s) => s.user === user).slice(0, limit);
     }
   }
 
@@ -299,7 +320,7 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
 
   // 1. 建立分享 (user1)
   const shareId = "SHARE_TEST_ID_000001";
-  await repo.createShare(shareId, "測試回合1", "user1@example.com", gzBody, Date.now() + 30 * 86400_000);
+  await repo.createShare(shareId, createHash("sha256").update("token-1").digest("hex"), "測試回合1", "user1@example.com", gzBody, Date.now() + 30 * 86400_000);
   assert.equal(sharesDb.size, 1);
   assert.equal(auditDb.filter((a) => a.action === "share_create" && a.target_id === shareId).length, 1, "建立分享寫入 audit_log");
 
@@ -334,7 +355,7 @@ test("D-04：未登入401、非建立者403、建立者200且後續404、管理�
 
   // 7. 管理員可刪任何人的分享
   const shareId2 = "SHARE_TEST_ID_000002";
-  await repo.createShare(shareId2, "測試回合2", "user1@example.com", gzBody, Date.now() + 30 * 86400_000);
+  await repo.createShare(shareId2, createHash("sha256").update("token-2").digest("hex"), "測試回合2", "user1@example.com", gzBody, Date.now() + 30 * 86400_000);
   const resAdmDel = await repo.revokeShare(shareId2, "admin@example.com", true);
   assert.equal(resAdmDel.ok, true, "管理員可刪任何人的分享");
 });
@@ -433,4 +454,59 @@ test("健檢 M4：admin_roles 的管理者可撤銷他人分享與列出全部�
   const ra = await all("boss@x.com");
   assert.equal(ra.status, 200);
   assert.equal((await ra.json()).shares.length, 1);
+});
+
+// v10.142.0：token 只存雜湊、handle 非秘密、legacy 相容、清單/audit 不帶 token
+test("分享 token 雜湊：D1 無明文、清單無 token/token_hash、handle/雜湊當 token 404、handle 撤銷、legacy 讀取", async () => {
+  const h = await createCloudHarness();
+  const body = gzipSync(JSON.stringify({ kind: "spi-share", runs: [] }));
+  const r = await h.fetch(U, { method: "POST", body });
+  assert.equal(r.status, 201);
+  const { id: token, handle } = await r.json();
+  const hash = createHash("sha256").update(token).digest("hex");
+
+  const row = h.db.prepare("SELECT * FROM shares WHERE id = ?").get(handle);
+  assert.equal(row.token_hash, hash);
+  assert.ok(!JSON.stringify(row).includes(token), "D1 無 token 明文");
+  assert.deepEqual([...h.objects.keys()], [`shares/${handle}`], "R2 key 是 handle");
+
+  // 清單（mine/all 的 repo 層）不含 token 與 token_hash
+  for (const list of [await h.repo.listShares({ user: "admin@example.test" }), await h.repo.listShares({ all: true })]) {
+    assert.equal(list.length, 1);
+    assert.equal(list[0].id, handle);
+    assert.ok(!("token_hash" in list[0]), "清單不回 token_hash");
+    assert.ok(!JSON.stringify(list).includes(token), "清單不含 token 明文");
+    assert.ok(!JSON.stringify(list).includes(hash), "清單不含 token 雜湊");
+  }
+
+  // handle 或雜湊本身當 token 讀取 -> 404；token 本人 -> 200
+  assert.equal((await h.fetch(`${U}?id=${handle}`)).status, 404, "handle 不是 token");
+  assert.equal((await h.fetch(`${U}?id=${hash}`)).status, 404, "雜湊不是 token");
+  assert.equal((await h.fetch(`${U}?id=${token}`)).status, 200);
+
+  // legacy 列（backfill 前：id 是明文 token、token_hash=''）照常讀取
+  const legacyToken = "L".repeat(21) + "x";
+  const now = Date.now();
+  h.db.prepare("INSERT INTO shares (id, token_hash, user, name, created, exp, bytes) VALUES (?, '', ?, ?, ?, ?, ?)")
+    .run(legacyToken, "admin@example.test", "舊分享", now, now + 86400_000, body.length);
+  h.objects.set(`shares/${legacyToken}`, body);
+  const legacyRes = await h.fetch(`${U}?id=${legacyToken}`);
+  assert.equal(legacyRes.status, 200, "legacy 連結 backfill 前照常可用");
+  assert.deepEqual(new Uint8Array(await legacyRes.arrayBuffer()), new Uint8Array(body));
+
+  // 以 handle 撤銷（清單路徑）：非建立者 403、建立者成功、audit 記 handle、本文刪除
+  assert.equal((await h.repo.revokeShare(handle, "other@example.test", false)).status, 403);
+  const revoked = await h.fetch(`${U}?id=${handle}`, { method: "DELETE" });
+  assert.equal(revoked.status, 200, "handle 可撤銷");
+  assert.equal((await revoked.json()).revoked, handle);
+  assert.equal((await h.fetch(`${U}?id=${token}`)).status, 404, "撤銷後 token 失效");
+  assert.ok(!h.objects.has(`shares/${handle}`), "撤銷刪 R2 本文");
+  const audits = h.db.prepare("SELECT action, target_id FROM audit_log WHERE target_type = 'share' ORDER BY seq").all();
+  assert.deepEqual(audits.map((a) => [a.action, a.target_id]),
+    [["share_create", handle], ["share_revoke", handle]], "audit 只記 handle");
+
+  // 以 token 撤銷 legacy 列：刪 shares/舊id
+  assert.equal((await h.repo.revokeShare(legacyToken, "admin@example.test", false)).ok, true);
+  assert.ok(!h.objects.has(`shares/${legacyToken}`), "legacy 撤銷刪舊 key");
+  h.close();
 });

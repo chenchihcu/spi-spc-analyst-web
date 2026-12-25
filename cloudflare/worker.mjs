@@ -596,7 +596,8 @@ export async function handleRequest(req, env) {
     });
     return secure(response, path);
   } catch (e) {
-    console.error('Cloudflare Worker request failed', e);
+    // 只印錯誤名稱與訊息前綴，不印整個物件（避免把 token／連結帶進 log）
+    console.error('Cloudflare Worker request failed', e?.name || 'Error', String(e?.message || e).slice(0, 120));
     return secure(plain('服務暫時無法使用，請稍後再試。', 503), path);
   }
 }
@@ -610,7 +611,7 @@ export default {
     const expiredShares = await env.DB.prepare(`SELECT id FROM shares WHERE exp < ? LIMIT 40`).bind(now).all();
     if (expiredShares.results?.length) {
       for (const s of expiredShares.results) {
-        try { await env.BLOBS.delete(`shares/${s.id}`); } catch (e) { console.error(`R2 刪除過期分享失敗（shares/${s.id}）：${e && e.message ? e.message : e}`); }
+        try { await env.BLOBS.delete(`shares/${s.id}`); } catch (e) { console.error(`R2 刪除過期分享失敗（shares/${String(s.id).slice(0, 6)}…）：${e && e.message ? e.message : e}`); }
       }
       const ids = expiredShares.results.map((x) => x.id);
       const placeholders = ids.map(() => '?').join(',');

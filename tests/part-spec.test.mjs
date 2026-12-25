@@ -138,7 +138,7 @@ test("records 欄位：kind spec 只需料號；note／basedOn 清理；通用 h
 /* ---------- D1（node:sqlite 模擬，套用正式 migrations） ---------- */
 function makeD1() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const f of ["0002_free_plan_schema.sql", "0003_v110.sql", "0005_record_catalog_enhancement.sql", "0006_placement_and_snapshot.sql", "0007_controlled_coordinate_import.sql"])
+  for (const f of ["0002_free_plan_schema.sql", "0003_v110.sql", "0005_record_catalog_enhancement.sql", "0006_placement_and_snapshot.sql", "0007_controlled_coordinate_import.sql", "0008_shares_token_hash.sql"])
     sqlite.exec(readFileSync(new URL(`../cloudflare/migrations/${f}`, import.meta.url), "utf8"));
   const stmt = (sql, params) => ({
     async first() { return sqlite.prepare(sql).get(...params) || null; },
