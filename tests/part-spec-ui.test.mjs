@@ -263,10 +263,10 @@ test("流程：鋼板厚度必填 → 未定義規格時鎖定 → 驗證與草�
   const audit = cloud.db.prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'delete'").get().c;
   assert.equal(audit, 2, "每次刪除寫入稽核紀錄");
   d.querySelector("#specVerModal [data-close]").click();
-  // 另存為預設，分析解鎖（後續步驟沿用）；版本號依現存最大值 +1（docs/spec-part-spec-rfc.md），全部刪除後重新從 v1 起
+  // 另存為預設，分析解鎖（後續步驟沿用）；刪除的 v1、v2 在 30 天內還救得回，版本號不重複使用，新版本是 v3（docs/spec-part-spec-rfc.md）
   $("#btnSpecSave").click(); $("#specSaveDefault").checked = true;
   await $("#specSaveOk").onclick();
-  assert.equal(w.SPI_MODULES.S.specSrc, "part"); assert.equal(w.SPI_MODULES.S.partSpec.ver, 1);
+  assert.equal(w.SPI_MODULES.S.specSrc, "part"); assert.equal(w.SPI_MODULES.S.partSpec.ver, 3);
 
   // 10. 調整本回合厚度只更新回合分析，不回寫資料庫的匯入厚度
   assert.equal($("#inImpStencil").value, "100", "匯入欄保留當時使用的厚度");
