@@ -59,7 +59,8 @@
         "tests/flows/duo-landscape.flow.spec.mjs",
         "tests/flows/header-version.flow.spec.mjs",
         "tests/flows/home.flow.spec.mjs",
-        "tests/flows/next-app.flow.spec.mjs"
+        "tests/flows/next-app.flow.spec.mjs",
+        "tests/flows/sim3d.flow.spec.mjs"
       ],
       "persists": false
     },

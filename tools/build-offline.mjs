@@ -27,10 +27,10 @@ export async function buildOffline({ out = join(root, 'dist-offline'), now = new
   //    新版面載入 Chart.js、three.js、jsPDF、PDF 字型與製程規則前都會先看 window 上是否已有，因此不會再去下載。
   const [chart, three, jspdf, reg, bold, kb] = await Promise.all([
     readFile(vendor('chart-4.4.1.umd.min.js'), 'utf8'),
-    readFile(vendor('three-r128.min.js'), 'utf8'),
+    readFile(vendor('three-r188.min.js'), 'utf8'),
     readFile(vendor('jspdf-4.2.1.umd.min.js'), 'utf8'),
-    readFile(vendor('NotoSansTC-400.05938ae2.ttf')),
-    readFile(vendor('NotoSansTC-700.a3c0c50b.ttf')),
+    readFile(vendor('NotoSansTC-400.5b3c86b4.ttf')),
+    readFile(vendor('NotoSansTC-700.8a7ba365.ttf')),
     readFile(vendor('spi-process-kb-rules.json'), 'utf8'),
   ]);
   JSON.parse(kb);

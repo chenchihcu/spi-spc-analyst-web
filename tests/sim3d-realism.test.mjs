@@ -21,7 +21,7 @@ const BODY = '<div id="leg3d"></div><div id="grid3dWarn"><span id="grid3dCount">
 const html = () => fs.readFileSync(HTML, "utf8").replace('<div id="root"></div>', () => BODY);
 
 function createPage() {
-  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r128.min.js"), "utf8");
+  const threeCode = fs.readFileSync(path.join(ROOT, "vendor", "three-r188.min.js"), "utf8");
   const dom = new JSDOM(html(), {
     runScripts: "dangerously",
     url: "https://spi.example/",
@@ -35,7 +35,7 @@ function createPage() {
 
       // Mock Canvas 2D
       w.HTMLCanvasElement.prototype.getContext = (type) => {
-        if (type === "webgl" || type === "experimental-webgl") return null;
+        if (/webgl/.test(type)) return null;
         return new Proxy({
           measureText: () => ({ width: 8 }),
           fillText: () => {},

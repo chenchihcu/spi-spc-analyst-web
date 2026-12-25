@@ -101,7 +101,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
           <button type="button" className="btn" onClick={() => setOn(true)} data-testid="sim3d-open">
             開啟 3D 模擬
           </button>
-          <span className="mute small">第一次開啟要載入 3D 元件（約 600 KB）。</span>
+          <span className="mute small">第一次開啟要載入 3D 元件（約 540 KB）。</span>
         </div>
       ) : (
         <>

@@ -8,6 +8,8 @@ import { ZCOL, baseOpts, chartCaptionFontPx, mk, zoneRect } from "../next/shell.
 const fontBody=()=>css("--f-body")||"sans-serif",fontMono=()=>css("--f-mono")||"monospace";
 /* ---------- 3D ---------- */
 const T={ok:false};
+/* three.js r155 起光源強度改用物理單位，乘 π 才等於原本的亮度；輸出色彩空間設為線性，色碼照原值顯示（見 tools/three-entry.mjs） */
+const LIGHT_K=Math.PI;
 function set3DCtrls(on){
   ["#selBoard","#btnWorst","#btnPlay","#inExag","#chkGhost","#chkBridgeWarn"].forEach(q=>{const el=$(q);if(el)el.disabled=!on});
   $$("#segColor button").forEach(b=>b.disabled=!on);
@@ -264,7 +266,7 @@ function init3D(){const el=$("#view3d");
   if(T.ok){if(el&&T.renderer&&!T.renderer.domElement.isConnected)el.prepend(T.renderer.domElement);return true}
   if(!window.THREE){T.ok=false;set3DCtrls(false);show3DFallback("此裝置或瀏覽器無法啟用 WebGL 3D 檢視，請改看下方「本板 vs 全體」與「全板熱圖」。");return false}
   try{
-    T.renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+    T.renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});T.renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
   }catch(err){
     T.ok=false;T.renderer=null;set3DCtrls(false);
     show3DFallback("此裝置或瀏覽器無法啟用 WebGL 3D 檢視，請改看下方「本板 vs 全體」與「全板熱圖」。");
@@ -285,7 +287,7 @@ function init3D(){const el=$("#view3d");
     },false);
   }
   T.scene=new THREE.Scene();T.cam=new THREE.PerspectiveCamera(38,1,0.1,500);
-  T.scene.add(new THREE.HemisphereLight(0xffffff,0x334433,0.85));const dl=new THREE.DirectionalLight(0xffffff,0.75);dl.position.set(-30,60,40);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.40);dl2.position.set(30,45,-35);T.scene.add(dl2);
+  T.scene.add(new THREE.HemisphereLight(0xffffff,0x334433,0.85*LIGHT_K));const dl=new THREE.DirectionalLight(0xffffff,0.75*LIGHT_K);dl.position.set(-30,60,40);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.40*LIGHT_K);dl2.position.set(30,45,-35);T.scene.add(dl2);
   T.root=new THREE.Group();T.scene.add(T.root);T.theta=-0.6;T.phi=0.95;T.rad=78;T.tx=0;T.tz=0;T.fitSpan=null;T.fit=null;
   if(!T._eventsBound){
     T._eventsBound=true;
@@ -1066,10 +1068,10 @@ function build3D(){safeBoard2D();updateGrid3dWarn(S.rows?pos3D(S.rows):null);if(
   T.check=true;draw3();
 }
 function pick(e){if(!T.ok||!window.THREE||!T.cam)return;const el=$("#view3d"),rc=el.getBoundingClientRect(),v=new THREE.Vector2((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1),ray=new THREE.Raycaster();ray.setFromCamera(v,T.cam);const hit=ray.intersectObjects(T.meshes||[])[0];if(!hit)return;const ud=hit.object&&hit.object.userData;const r=(Number.isInteger(hit.instanceId)&&ud&&Array.isArray(ud.rows))?ud.rows[hit.instanceId]:ud;if(!r||!r.pad)return;selectPadForProfile(r);if(typeof highlightSelectedPad3D==="function")highlightSelectedPad3D(r)}
-/* three.js 只在第一次開啟 3D 頁籤時載入（約 600 KB），先用網站自帶檔，沒有才用 CDN */
+/* three.js 只在第一次開啟 3D 頁籤時載入（約 540 KB），只用網站自帶檔：CSP 只允許本站腳本，新版也沒有一般腳本版的 CDN 檔 */
 let threeP=null;
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;let done=false;const tm=setTimeout(()=>{if(done)return;done=true;s.remove();no(new Error("載入腳本逾時: "+src))},2500);s.onload=()=>{if(done)return;done=true;clearTimeout(tm);ok()};s.onerror=()=>{if(done)return;done=true;clearTimeout(tm);s.remove();no(new Error(src))};document.head.appendChild(s)})}
-function ensureThree(){if(window.THREE)return Promise.resolve();return threeP||(threeP=loadScript("vendor/three-r128.min.js").catch(()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js")).catch(e=>{threeP=null;throw e}))}
+function ensureThree(){if(window.THREE)return Promise.resolve();return threeP||(threeP=loadScript("vendor/three-r188.min.js").catch(e=>{threeP=null;throw e}))}
 /* 側欄 2D（HUD、不良表、比較圖、剖面）出錯時只標示錯誤，不可擋住 3D 初始化 */
 function safeBoard2D(){try{renderBoard2D();return true}catch(e){console.error("3D 頁側欄更新失敗：",e);const h=$("#hud");if(h)h.insertAdjacentHTML("beforeend",`<br><span style="color:var(--ng)">側欄圖表更新失敗：${esc(e&&e.message||String(e))}</span>`);return false}}
 /* 沒有資料：清掉舊的 3D 場景與側欄圖，只留提示（不載入 3D 元件） */
@@ -1079,4 +1081,4 @@ function clear3DEmpty(){updateGrid3dWarn(null);
   $$("#p-sim3d canvas").forEach(c=>{const x=c.getContext&&c.getContext("2d");if(x)x.clearRect(0,0,c.width,c.height)});
   const h=$("#hud");if(h)h.textContent="尚未載入量測資料"}
 async function render3D(){if(!(S.rows&&S.rows.length)){clear3DEmpty();return}safeBoard2D();updateGrid3dWarn(S.rows?pos3D(S.rows):null);if(!window.THREE){$("#hud").textContent="載入 3D 元件中…";try{await ensureThree()}catch(e){}if(S.tab!=="sim3d")return}if(!init3D()){safeBoard2D();return}size3();build3D()}
-export { T, build3D, dispose3D, draw3, drawCrossSectionProfile, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, renderBoard2D, statusCol, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, createSolderPasteGeometry, diag3D, getRealPasteMat, getSolderGrainTexture, pick, resolveComponentSpec, safeBoard2D, selectPadForProfile, size3DNote };
+export { LIGHT_K, T, build3D, dispose3D, draw3, drawCrossSectionProfile, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, render3D, renderBoard2D, statusCol, buildComponent3DObject, buildComponentMeshes3D, calcPadOffsetAndGeom, calcShapeFactor, createSolderPasteGeometry, diag3D, getRealPasteMat, getSolderGrainTexture, pick, resolveComponentSpec, safeBoard2D, selectPadForProfile, size3DNote };

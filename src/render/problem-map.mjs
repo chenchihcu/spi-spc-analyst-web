@@ -4,7 +4,7 @@ import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } f
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
 import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
-import { T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, statusCol } from "./view3d.mjs";
+import { LIGHT_K, T, draw3, ensureThree, ext3D, fit3D, loadScript, pos3D, pos3DNote, statusCol } from "./view3d.mjs";
 import { curRun } from "../ui/data-import.mjs";
 import { runSrc } from "../ui/records-db.mjs";
 import { APP, getExtStats, zoneCounts } from "../next/shell.mjs";
@@ -54,7 +54,7 @@ async function capture3DRaw(){
     }
   }
   const testCv=document.createElement("canvas");
-  const hasGl=!!(testCv.getContext&&(testCv.getContext("webgl")||testCv.getContext("experimental-webgl")));
+  const hasGl=!!(testCv.getContext&&(testCv.getContext("webgl2")));
   if(!hasGl)return{ok:false,reason:"環境不支援 WebGL"};
 
   if(!window.THREE){try{await ensureThree()}catch(e){}}
@@ -65,11 +65,11 @@ async function capture3DRaw(){
     offCv=document.createElement("canvas");
     offCv.width=1100;offCv.height=620;
     offRenderer=new THREE.WebGLRenderer({canvas:offCv,antialias:true,alpha:true});
-    offRenderer.setSize(1100,620,false);
+    offRenderer.outputColorSpace=THREE.LinearSRGBColorSpace;offRenderer.setSize(1100,620,false);
     const offScene=new THREE.Scene();
     const offCam=new THREE.PerspectiveCamera(38,1100/620,0.1,500);let offFit=fit3D(60);
-    offScene.add(new THREE.HemisphereLight(0xffffff,0x334433,0.85));
-    const dl=new THREE.DirectionalLight(0xffffff,0.85);dl.position.set(-30,60,40);offScene.add(dl);
+    offScene.add(new THREE.HemisphereLight(0xffffff,0x334433,0.85*LIGHT_K));
+    const dl=new THREE.DirectionalLight(0xffffff,0.85*LIGHT_K);dl.position.set(-30,60,40);offScene.add(dl);
     const root=new THREE.Group();offScene.add(root);
     const all=S.rows,P=all&&all.length?pos3D(all):new Map();
     if(P.size){
@@ -164,7 +164,13 @@ function ensureJsPdf(){
     .catch(e=>{jspdfP=null;throw e}));
 }
 
-let pdfFontRegB64=null,pdfFontBoldB64=null;
+/* PDF 中文字型兩套：精簡（系統用字與常見名稱，約 0.8 MB）先載；內容有精簡以外的字才載完整（約 6.3 MB）。字形同一來源，版面不變。
+   字集與建置方式見 tools/build-font.md */
+const PDF_FONTS={
+  core:["vendor/NotoSansTC-400-core.c90b27ac.ttf","vendor/NotoSansTC-700-core.4d2a974c.ttf"],
+  full:["vendor/NotoSansTC-400.5b3c86b4.ttf","vendor/NotoSansTC-700.8a7ba365.ttf"]
+};
+const pdfFontB64={};
 function arrayBufferToBase64(buffer){
   let binary="";
   const bytes=new Uint8Array(buffer),len=bytes.byteLength;
@@ -177,26 +183,52 @@ async function fetchFontAsBase64(url){
   const buf=await resp.arrayBuffer();
   return arrayBufferToBase64(buf);
 }
-async function ensurePdfFonts(doc){
-  /* 離線版的中文字型以 base64 內嵌在 window.SPI_PDF_FONTS */
-  const emb=window.SPI_PDF_FONTS;if(emb&&emb.reg&&emb.bold){pdfFontRegB64=pdfFontRegB64||emb.reg;pdfFontBoldB64=pdfFontBoldB64||emb.bold}
-  if(!pdfFontRegB64)pdfFontRegB64=await fetchFontAsBase64("vendor/NotoSansTC-400.05938ae2.ttf");
-  if(!pdfFontBoldB64)pdfFontBoldB64=await fetchFontAsBase64("vendor/NotoSansTC-700.a3c0c50b.ttf");
-  doc.addFileToVFS("NotoSansTC-Regular.ttf",pdfFontRegB64);
+/* 離線版的完整字型以 base64 內嵌在 window.SPI_PDF_FONTS */
+function embeddedPdfFonts(){const e=typeof window!=="undefined"&&window.SPI_PDF_FONTS;return e&&e.reg&&e.bold?[e.reg,e.bold]:null}
+async function ensurePdfFonts(doc,set="full"){
+  if(!pdfFontB64[set])pdfFontB64[set]=(set==="full"&&embeddedPdfFonts())||await Promise.all(PDF_FONTS[set].map(fetchFontAsBase64));
+  const [reg,bold]=pdfFontB64[set];
+  doc.addFileToVFS("NotoSansTC-Regular.ttf",reg);
   doc.addFont("NotoSansTC-Regular.ttf","NotoSansTC","normal");
-  doc.addFileToVFS("NotoSansTC-Bold.ttf",pdfFontBoldB64);
+  doc.addFileToVFS("NotoSansTC-Bold.ttf",bold);
   doc.addFont("NotoSansTC-Bold.ttf","NotoSansTC","bold");
   doc.setFont("NotoSansTC","normal");
 }
 
+/* 使用者自己的文字（回合、工單、座標檔、焊墊與元件名稱、AI 結果）；產生前先看有沒有精簡字型以外的字 */
+function* pdfUserTexts(ctx){
+  yield S.source;yield S.ai;
+  for(const o of [ctx.src,ctx.place])if(o)for(const v of Object.values(o))if(typeof v==="string"&&v.length<2000)yield v;
+  for(const z of (S.step&&S.step.zones)||[])yield z.name;
+  for(const r of S.rows||[]){yield r.board;yield r.pad;yield r.group;yield r.comp}
+}
+/* 精簡與完整字型只差在漢字與假名；缺的是其他符號時換完整字型也沒有，維持逐字補圖 */
+const CJK=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+function fontLacks(codeMap,text,cjkOnly){
+  if(!codeMap||typeof text!=="string")return false;
+  for(const ch of text){const cp=ch.codePointAt(0);if(cp>126&&!(String(cp) in codeMap)&&(!cjkOnly||CJK.test(ch)))return true}
+  return false;
+}
 async function generateReportPdfBlob(opts={}){
   const jsPDF=await ensureJsPdf();
-  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
-  await ensurePdfFonts(doc);
-
-  const missingGlyphs=new Set();
   /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒給時取現行版目前回合 */
   const ctx=opts.ctx||{src:runSrc(curRun()),place:null,sha:curRun()&&curRun().info&&curRun().info.sha256};
+  if(!embeddedPdfFonts()&&!pdfFontB64.full){
+    const res=await buildReportPdf(jsPDF,opts,ctx,"core");
+    if(res&&!res.missingGlyphs.some(ch=>CJK.test(ch)))return res;
+  }
+  return buildReportPdf(jsPDF,opts,ctx,"full");
+}
+/* 精簡字型缺字時回傳 null（產生前就看得出來）或 missingGlyphs 含漢字或假名，由上面改用完整字型重做 */
+async function buildReportPdf(jsPDF,opts,ctx,fontSet){
+  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
+  await ensurePdfFonts(doc,fontSet);
+  if(fontSet==="core"){
+    const cm=doc.getFont()?.metadata?.cmap?.unicode?.codeMap;
+    for(const t of pdfUserTexts(ctx))if(fontLacks(cm,t,true))return null;
+  }
+
+  const missingGlyphs=new Set();
   const A=S.A,F=scopedFindings(),res=currentAnalysisResult(),ov=res.verdict||overallVerdict(S,F),src=ctx.src;
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
@@ -564,7 +596,10 @@ async function generateReportPdfBlob(opts={}){
     doc.setTextColor(130,130,130);
     if(i>1){
       doc.text("SPI·SPC 製程分析報告",14,10);
-      doc.text(`回合：${S.source}`,196,10,{align:"right"});
+      /* 有缺字時由 printText 逐字補圖（靠右位置以字數估算） */
+      const srcLine=`回合：${S.source}`;
+      if(fontLacks(doc.getFont()?.metadata?.cmap?.unicode?.codeMap,srcLine))printText(srcLine,Math.max(80,196-[...srcLine].length*8*0.352778),10,{size:8,color:[130,130,130]});
+      else doc.text(srcLine,196,10,{align:"right"});
       doc.setDrawColor(220,225,230);doc.line(14,12,196,12);
     }
     doc.setDrawColor(220,225,230);doc.line(14,287,196,287);
