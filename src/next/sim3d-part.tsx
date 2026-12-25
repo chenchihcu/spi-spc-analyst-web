@@ -214,7 +214,7 @@ export function PartStats(props: { t: Sim3dTerrain; comp: number }) {
 
 /** 各焊墊在選取的板上的最低～最高（橫條）與平均（圓點）；點一列選這個焊墊 */
 export function PadRanges(props: { p: Sim3dPart; metric: TerrainMetric; pad: string | null; onPad: (pad: string, item: number) => void }) {
-  const { p, metric } = props, [ref, W] = useFitWidth(), RH = 22, L = 84, R = 16, T = 8, B = 38, H = T + p.pads.length * RH + B;
+  const { p, metric } = props, [ref, W] = useFitWidth(), RH = 22, L = 84, R = 16, T = 40, B = 6, H = T + p.pads.length * RH + B;
   const lims = [["LSL", p.spec?.lsl], ["USL", p.spec?.usl]].filter((q): q is [string, number] => typeof q[1] === "number" && Number.isFinite(q[1]));
   const lo0 = Math.min(...p.pads.map((q) => q.min), ...lims.map((q) => q[1])), hi0 = Math.max(...p.pads.map((q) => q.max), ...lims.map((q) => q[1])), g = (hi0 - lo0) * 0.05 || 1, lo = Math.max(0, lo0 - g), hi = hi0 + g;
   const x = (v: number) => L + ((v - lo) / (hi - lo)) * (W - L - R), tk = niceTicks(lo, hi, 5), out = (v: number) => lims.some(([n, u]) => (n === "LSL" ? v < u : v > u));
@@ -224,7 +224,7 @@ export function PadRanges(props: { p: Sim3dPart; metric: TerrainMetric; pad: str
         {tk.ticks.map((t) => (
           <g key={t}>
             <line x1={x(t)} x2={x(t)} y1={T} y2={H - B} className="grid" />
-            <text x={x(t)} y={H - B + 16} className="tick" textAnchor="middle">{fmt(t, tk.digits)}</text>
+            <text x={x(t)} y={T - 7} className="tick" textAnchor="middle">{fmt(t, tk.digits)}</text>
           </g>
         ))}
         {lims.map(([n, u]) => <line key={n} x1={x(u)} x2={x(u)} y1={T} y2={H - B} className="lim" />)}
@@ -241,7 +241,7 @@ export function PadRanges(props: { p: Sim3dPart; metric: TerrainMetric; pad: str
             </g>
           );
         })}
-        <text x={(L + W - R) / 2} y={H - 4} className="atitle" textAnchor="middle">{METRIC[metric][0]}（{METRIC[metric][1]}）</text>
+        <text x={(L + W - R) / 2} y={14} className="atitle" textAnchor="middle">{METRIC[metric][0]}（{METRIC[metric][1]}）</text>
       </svg>
     </div>
   );

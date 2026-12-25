@@ -17,13 +17,13 @@ async function canvasStats(page) {
     let green = 0;
     for (let i = 0; i < d.length; i += 4) {
       colors.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3);
-      if (d[i + 1] > d[i] + 8 && d[i + 1] > d[i + 2]) green++; // 板面底色是綠色
+      if (d[i + 1] > d[i] + 4 && d[i + 1] > d[i + 2]) green++; // 板面底色是淡綠色
     }
     return { colors: colors.size, board: green / (d.length / 4) };
   }, png.toString('base64'));
 }
 
-test('[AC-3D] 真實瀏覽器：開啟 3D 只載入一個本站元件檔，場景有畫出來、可切換外觀、旋轉與點選；PDF 只載精簡字型', async ({ page }) => {
+test('[AC-3D] 真實瀏覽器：開啟 3D 只載入一個本站元件檔，場景有畫出來、可旋轉、點零件看特寫；PDF 只載精簡字型', async ({ page }) => {
   const vendor = [];
   const csp = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/vendor/')) vendor.push(u.pathname); });
@@ -44,23 +44,28 @@ test('[AC-3D] 真實瀏覽器：開啟 3D 只載入一個本站元件檔，場�
 
   await expect.poll(async () => (await canvasStats(page)).colors, { message: '3D 場景有多種顏色' }).toBeGreaterThan(40);
   const real = await canvasStats(page);
-  expect(real.board, '看得到綠色板面').toBeGreaterThan(0.05);
+  expect(real.board, '看得到淡綠色板面').toBeGreaterThan(0.05);
 
-  await page.getByRole('button', { name: '品質熱圖' }).click();
-  await expect.poll(async () => (await canvasStats(page)).colors).toBeGreaterThan(40);
+  // 預設是全板地形；繪製次數固定在 20 次以內
+  const calls = () => page.locator('#view3d canvas').evaluate((c) => Number(c.dataset.calls));
+  await expect(page.locator('#view3d')).toContainText('依量測值模擬，非掃描影像');
+  await expect(page.locator('#view3d')).toContainText('柱高＝體積和同封裝平均的差');
+  expect(await calls()).toBeLessThanOrEqual(20);
 
-  // 拖曳旋轉後畫面不同
+  // 旋轉後畫面不同
   const canvas = page.locator('#view3d canvas');
   const before = await canvas.screenshot();
-  await canvas.scrollIntoViewIfNeeded();
-  const box = await canvas.boundingBox();
-  if (!(await page.evaluate(() => document.documentElement.dataset.layout === 'phone'))) {
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 10, { steps: 4 });
-    await page.mouse.up();
-    await expect.poll(async () => Buffer.compare(before, await canvas.screenshot())).not.toBe(0);
-  }
+  await page.getByRole('button', { name: '向右轉' }).click();
+  await expect.poll(async () => Buffer.compare(before, await canvas.screenshot())).not.toBe(0);
+
+  // 清單點零件 → 特寫；靠近看焊墊 → 換成焊墊錫膏
+  await page.getByTestId('sim3d-top').locator('tbody button').first().click();
+  await expect(page.getByTestId('sim3d-ranges')).toBeVisible();
+  await page.getByRole('button', { name: '靠近看焊墊' }).click();
+  await expect(page.locator('#view3d')).toContainText('高度放大 4 倍');
+  await expect.poll(async () => (await canvasStats(page)).colors).toBeGreaterThan(10);
+  expect(await calls()).toBeLessThanOrEqual(20);
+  await expect(page.locator('#view3d .webgl-fallback')).toHaveCount(0);
 
   // PDF：含 3D 快照與中文字型
   await page.getByRole('button', { name: '比較與報告' }).click();
