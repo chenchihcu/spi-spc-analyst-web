@@ -9177,11 +9177,12 @@ function aoiCorr(st,aoi,m,bw){
   const boardsIntersect=new Set([...boardsA].filter(b=>boardsSPI.has(b)));
   const boardsAOI=boardsA.size,boardsMatched=boardsIntersect.size;
 
-  const padNG=new Set(),compNG=new Set(),codes={};
+  /* 有焊墊就只算那個焊墊；只有元件位號時才擴大到整顆元件（compOnlyNG 記幾筆，畫面要說明） */
+  const padNG=new Set(),compNG=new Set(),codes={};let compOnlyNG=0;
   aoi.forEach(a=>{if(a.ng){
     const bStr=String(a.board||"").trim();
     if(a.pad)padNG.add(bStr+"|"+normPadKey(a.pad));
-    if(a.comp)compNG.add(bStr+"|"+String(a.comp).trim().toUpperCase());
+    else if(a.comp){compNG.add(bStr+"|"+String(a.comp).trim().toUpperCase());if(boardsIntersect.has(bStr))compOnlyNG++;}
     codes[a.code||"NG"]=(codes[a.code||"NG"]||0)+1;
   }});
 
@@ -9196,14 +9197,18 @@ function aoiCorr(st,aoi,m,bw){
     return {v:r[m],ng:isNG};
   });
 
-  if(R.length<30)return {n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length};
+  /* 不良的焊墊在同一片板的 SPI 資料裡找不到：不猜，回報筆數 */
+  const spiPads=new Set(matchedBoardRows.map(r=>String(r.board||"").trim()+"|"+normPadKey(r.pad)));
+  const ngUnmatched=aoiList.filter(a=>a.ng&&a.pad&&boardsIntersect.has(String(a.board||"").trim())&&!spiPads.has(String(a.board||"").trim()+"|"+normPadKey(a.pad))).length;
+
+  if(R.length<30)return {compOnlyNG,ngUnmatched,n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length};
   const vs=R.map(r=>r.v),[vLo,vHi]=minMax(vs,v=>v),lo=Math.floor(vLo/bw)*bw,hi=Math.ceil(vHi/bw)*bw,bins=[];
   for(let x=lo;x<hi;x+=bw){const inb=R.filter(r=>r.v>=x&&r.v<x+bw),k=inb.filter(r=>r.ng).length;bins.push({lo:x,hi:x+bw,n:inb.length,k,rate:inb.length?k/inb.length:NaN,ci:wilson(k,inb.length)});}
   const sp=st.specs[m],tgt=specTgtFallback(sp,mean(vs)),ci=bins.findIndex(b=>tgt>=b.lo&&tgt<b.hi);
   const cen=bins.filter((b,i)=>Math.abs(i-ci)<=1),cn=cen.reduce((s,b)=>s+b.n,0),ck=cen.reduce((s,b)=>s+b.k,0),base=cn?ck/cn:NaN,thr=Math.max(3*base,base+.005);
   let L=ci,H=ci;while(L>0&&bins[L-1].n>=20&&bins[L-1].rate<=thr)L--;while(H<bins.length-1&&bins[H+1].n>=20&&bins[H+1].rate<=thr)H++;
   const ngv=R.filter(r=>r.ng).map(r=>r.v),okv=R.filter(r=>!r.ng).map(r=>r.v),inSpec=sp&&hasAnySpec(sp)?R.filter(r=>r.ng&&(!hasLsl(sp)||r.v>=sp.lsl)&&(!hasUsl(sp)||r.v<=sp.usl)).length:NaN;
-  return {n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length,bins,base,thr,win:ci>=0?[bins[L].lo,bins[H].hi]:null,nNG:ngv.length,ngMean:ngv.length?mean(ngv):NaN,okMean:okv.length?mean(okv):NaN,escape:ngv.length?inSpec/ngv.length:NaN,codes,welch:welch(ngv,okv)}}
+  return {compOnlyNG,ngUnmatched,n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length,bins,base,thr,win:ci>=0?[bins[L].lo,bins[H].hi]:null,nNG:ngv.length,ngMean:ngv.length?mean(ngv):NaN,okMean:okv.length?mean(okv):NaN,escape:ngv.length?inSpec/ngv.length:NaN,codes,welch:welch(ngv,okv)}}
 
 /* core/doe.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 /* ============ 印刷參數 DOE ============ */
