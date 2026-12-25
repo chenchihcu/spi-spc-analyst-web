@@ -97,6 +97,8 @@ export interface SimModel {
   has: { offset: boolean; peak: boolean; bridge: boolean };
   /** 整個檔案的體積是不是由 面積 × 高度 算出 */
   derived: boolean;
+  /** 比較對象的名稱：群組來自封裝時是「同封裝」；群組由位號字首等推得時是「同群組」。沒有封裝的單顆零件自成一組，不會被比較 */
+  peer: "同封裝" | "同群組";
 }
 
 /** 位置與開孔由呼叫端（引擎）用既有函式解出，這裡不重寫優先順序 */
@@ -153,6 +155,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
   const items: SimItem[] = [], index = new Map<string, number>(), byRow = new Map<Row, number>(), rowsOf = new Map<string, Row[]>();
   const count = { pads: 0, measured: 0, gerber: 0, gerberPart: 0, chip: 0, grid: 0, blocks: 0, blockPads: 0, noPos: 0, sizeAssumed: 0, sizeChip: 0, odd: 0, oddComps: 0 };
   const has = { offset: false, peak: false, bridge: false };
+  let peer: SimModel["peer"] = "同封裝";
   const cids: string[] = [], none = new Set<string>(), oddComp = new Set<string>();
   for (const r of rows) {
     let list = rowsOf.get(r.board);
@@ -160,6 +163,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
     list.push(r);
     if (isNum(r.offx) || isNum(r.offy)) has.offset = true;
     if (isNum(r.peaking)) has.peak = true;
+    if (r.groupBasis === "prefix" || r.groupBasis === "other") peer = "同群組";
     if (isNum(r.bridgemargin) || isNum(r.bridgegap)) has.bridge = true;
     const id = padId(r);
     if (none.has(id)) continue;
@@ -195,7 +199,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
   count.oddComps = oddComp.size;
   sizeBlocks(items);
   const { comps, compOf: compIdx } = compsOf(items, cids);
-  return { items, byRow, comps, compOf: compIdx, boards: [...rowsOf.keys()], rowsOf, box: boxOf(items), count, has, derived };
+  return { items, byRow, comps, compOf: compIdx, boards: [...rowsOf.keys()], rowsOf, box: boxOf(items), count, has, derived, peer };
 }
 
 function compsOf(items: SimItem[], cids: string[]): { comps: SimComp[]; compOf: number[] } {

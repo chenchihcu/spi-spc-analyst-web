@@ -111,10 +111,10 @@ export function simTerrain(st, A, pick, o, layout) {
   const has = Object.fromEntries(Object.keys(METRIC_NAME).map((k) => [k, T.cols.some((c) => c.stats[k])]));
   if (!has[o.metric]) return { ...base, model, has, err: `檔案沒有${METRIC_NAME[o.metric]}，無法畫地形` };
   const colors = T.cols.map((c) => { if (c.rel == null) return C.none; const t = Math.min(1, Math.abs(c.rel) / TERRAIN_FULL); return mix(P.mid, c.rel < 0 ? P.lo : P.hi, t); });
-  const ref = o.base === "peer" ? "同封裝平均" : "規格目標", thk = [...new Set(model.comps.map((c) => c.thk))], one = thk.length === 1;
+  const ref = o.base === "peer" ? model.peer + "平均" : "規格目標", thk = [...new Set(model.comps.map((c) => c.thk))], one = thk.length === 1;
   const step = o.metric === "height" ? (one ? `${+(thk[0] * SCALE_PCT / 100).toFixed(1)} µm` : `鋼板厚度的 ${SCALE_PCT}%`) : `${SCALE_PCT} 個百分點`;
   const legend = [[mix(P.mid, P.lo, 1), `低於${ref}`], [mix(P.mid, P.hi, 1), `高於${ref}`]];
-  if (T.noPeer) legend.push([C.none, `同封裝不到 5 顆，不比較（${T.noPeer} 顆）`]);
+  if (T.noPeer) legend.push([C.none, `${model.peer}不到 5 顆，不比較（${T.noPeer} 顆）`]);
   const notes = [], c = model.count, w = model.box.x1 - model.box.x0, d = model.box.y1 - model.box.y0;
   if (c.grid) notes.push(`${c.grid} 個焊墊沒有座標，依序排列，柱子不在實際位置`);
   if (c.noPos) notes.push(`${c.noPos} 個焊墊沒有任何座標，未畫出`);

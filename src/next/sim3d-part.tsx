@@ -184,7 +184,7 @@ export function PartStats(props: { t: Sim3dTerrain; comp: number }) {
           <tr>
             <th>項目</th>
             <th className="num">平均</th>
-            <th className="num">同封裝平均</th>
+            <th className="num">{t.model.peer}平均</th>
             <th className="num">差</th>
             <th className="num">規格目標</th>
             {multi && <th className="num">各板最低～最高</th>}
@@ -207,7 +207,7 @@ export function PartStats(props: { t: Sim3dTerrain; comp: number }) {
           })}
         </tbody>
       </table>
-      <p className="mute small">{c.group}：{n} 顆{n < 5 ? "，不到 5 顆，不和同封裝比較" : "同封裝零件（含這一顆）"}</p>
+      <p className="mute small">{c.group}：{n} 顆{n < 5 ? `，不到 5 顆，不和${t.model.peer}比較` : `${t.model.peer}零件（含這一顆）`}</p>
     </div>
   );
 }

@@ -198,7 +198,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
             {mode === "terrain" ? (
               <>
                 <Seg label="項目" value={metric} opts={TM.filter(([k]) => !t || t.has[k])} set={setMetric} />
-                <Seg label="和誰比" value={cmpBase} opts={[["peer", "同封裝平均"], ["target", "規格目標"]] as const} set={setCmpBase} />
+                <Seg label="和誰比" value={cmpBase} opts={[["peer", (model ? model.peer : "同封裝") + "平均"], ["target", "規格目標"]] as const} set={setCmpBase} />
               </>
             ) : (
               <Seg label="著色" value={multi && color === "density" ? "judge" : color} opts={multi ? COLORS.slice(0, 4) : COLORS} set={setColor} disabled={dis} />

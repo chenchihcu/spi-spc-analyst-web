@@ -241,3 +241,12 @@ test("3D 檢視的失敗處理：建不出 WebGL 時丟出例外且不留空畫�
   assert.deepEqual(closed.sort(), ["renderer", "resize"]);
   assert.equal(el.querySelector("canvas"), null, "關閉後移除畫布");
 });
+
+test("比較對象的名稱：群組來自封裝寫「同封裝」，由位號字首推得寫「同群組」，不把字首說成封裝", () => {
+  const as = (basis) => buildSimModel(rowsOf(1).map((r) => ({ ...r, groupBasis: basis })), deps).peer;
+  assert.equal(as("package"), "同封裝");
+  assert.equal(as("prefix"), "同群組");
+  assert.equal(as("other"), "同群組");
+  const mixed = rowsOf(1).map((r) => ({ ...r, groupBasis: r.comp === "J1" ? "refdes" : "package" }));
+  assert.equal(buildSimModel(mixed, deps).peer, "同封裝", "少數零件沒有封裝時自成一組、不比較，名稱不變");
+});
