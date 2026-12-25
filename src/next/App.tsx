@@ -365,6 +365,7 @@ export function App() {
       // 已知厚度（橫排時回答的、換座標檔前填的）直接帶入製程資料，不必再填一次
       const base = opt.stencil ? withThk(r) : NO_META;
       const extra = place ? { notes: [placeNote(place)], place: { part: place.rec.part, rev: place.rec.rev } } : { notes: [] as string[], place: null };
+      if (prev && prev.layout) extra.notes.push("板面圖檔：重新讀檔後要到「鋼板設定」重新套用，目前沒有使用");
       if (replaceId != null && runsNow.current.some((x) => x.id === replaceId)) {
         // 換座標檔：同一個本機檔重新讀取，取代原回合，製程資料保留
         setRuns((old) => old.map((x) => (x.id === replaceId ? r : x)));

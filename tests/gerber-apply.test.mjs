@@ -102,3 +102,12 @@ test("分享連結不帶鋼板檔開孔與圖檔內容", async () => {
   assert.equal(pack.runs[0].cfg.aperture.file, undefined);
   assert.ok(!JSON.stringify(pack).includes("geom"));
 });
+
+test("換座標檔重讀同一個檔案：圖檔開孔不沿用（要重新對應），使用者自己填的開孔保留", async () => {
+  const E = await loadEngine();
+  const prev = E.sampleRuns()[0], next = E.sampleRuns()[0];
+  const kept = E.withPreservedCfg(next, { ...prev, cfg: { ...prev.cfg, aperture: { groups: { G1: { red: -5 } }, file: { "k": { L: 1, W: 1 } } } }, layout: {} }, 120);
+  assert.equal(kept.cfg.aperture.file, undefined);
+  assert.deepEqual(kept.cfg.aperture.groups.G1, { red: -5 });
+  assert.equal(kept.layout, undefined);
+});

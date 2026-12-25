@@ -97,7 +97,9 @@ export function withPreservedCfg(next, prev, stencilOpt) {
     if (k in pc) cfg[k] = clone(pc[k]); else delete cfg[k];
   }
   const groups = { ...clone((pc.aperture && pc.aperture.groups) || {}), ...clone((next.cfg.aperture && next.cfg.aperture.groups) || {}) };
-  cfg.aperture = { ...clone(pc.aperture || {}), groups };
+  // 板面圖檔（Gerber）的開孔是依舊的量測列與座標對出來的，重讀後要重新套用，不能沿用
+  const { file: _file, ...ap } = pc.aperture || {};
+  cfg.aperture = { ...clone(ap), groups };
   if (pc.geometryPads != null) cfg.geometryPads = clone(pc.geometryPads);
   else if (next.cfg.geometryPads == null) delete cfg.geometryPads;
   const prevThk = Number(pc.stencil), optThk = Number(stencilOpt);
