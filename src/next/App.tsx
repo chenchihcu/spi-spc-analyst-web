@@ -2276,6 +2276,12 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                 {roll.slope != null ? (roll.slope < -0.02 ? `，衰退斜率 ${fmt(roll.slope, 3)}／板` : roll.slope > 0.02 ? `，上升斜率 +${fmt(roll.slope, 3)}／板` : "，趨勢平穩") : ""}
                 {roll.downgraded ? "（總板數少於所選視窗，已自動調整）" : ""}
               </p>
+              {roll.byGroup && (
+                <p className="small" data-testid="roll-group">
+                  各群組的規格不同，每個視窗取最差的群組：{[...new Set(roll.pts.map((p) => p.group).filter(Boolean))].join("、")}
+                  {roll.noSpec?.length ? `；${roll.noSpec.join("、")} 沒有雙邊規格，沒有列入` : ""}
+                </p>
+              )}
               <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Cpk" label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
               <Legend>藍線是各視窗的 Cpk，紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
