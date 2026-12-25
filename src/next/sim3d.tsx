@@ -1,208 +1,138 @@
-/* 展示層：第 3 層「3D 錫膏模擬」。先看全板地形（各零件和同封裝比差多少），點零件看特寫，再切到焊墊錫膏。
-   數字、顏色與說明來自 engine 的 sim3dTerrain／sim3dView／sim3dPart（和 3D 快照、PDF 同一份），場景由 render/sim3d-scene.mjs 畫。
-   量到的照實畫，推估的寫明，沒有依據的不畫。 */
+/* 展示層：第 3 層「3D 錫膏模擬」。場景、側欄說明、本板不良表與剖面圖都由現行版 render/view3d.mjs 畫在下面這些固定 id 的元素裡
+   （同一份程式，數字與畫面和現行版相同）；這裡只放操作列與「本板 vs 全體」表。 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { boardVsAll, createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } from "./engine.mjs";
-import type { Run, Scope, Sim3dTerrain, Sim3dView, SimColor, SimViewer } from "./engine.mjs";
+import { boardVsAll, dispose3d, rebuild3d, redrawProfile, show3d } from "./engine.mjs";
+import type { Run, Scope, Sim3dOpts, Sim3dState } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
-import { SIM_STAMP } from "../app/sim3d.mts";
-import type { TerrainBase, TerrainMetric } from "../app/sim3d.mts";
 import { fmt, errText } from "../app/format.mts";
-import { Defects, Extremes, PartCharts, PartStats, Profile, Readout, Seg } from "./sim3d-part.tsx";
 
 /** 3D 逐板播放每片停留時間（毫秒） */
 const PLAY_STEP_MS = 900;
-/** 高度放大倍率：全板時焊墊只有幾個像素，要放大才看得出高低；靠近看時用小倍率，接近真實比例 */
-const EXAG = { board: 20, near: 4 };
-const NO_GL = "此裝置或瀏覽器無法啟用 WebGL 3D 檢視，請改看上方的板面位置圖。";
-/** 3D 元件已在就不必再探；讀 window.THREE 出錯時往外丟，由「重試」處理 */
-function canWebgl(): boolean {
-  if ((window as { THREE?: unknown }).THREE) return true;
-  const c = document.createElement("canvas");
-  return Boolean(c.getContext && c.getContext("webgl2"));
+
+
+function Seg<K extends string>(props: { label: string; value: K; opts: readonly (readonly [K, string])[]; set: (v: K) => void; disabled?: boolean }) {
+  return (
+    <div className="seg3" role="group" aria-label={props.label}>
+      <span className="mute small">{props.label}</span>
+      {props.opts.map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={props.value === k} disabled={props.disabled} onClick={() => props.set(k)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
 }
-const COLORS = [["judge", "判定"], ["volume", "體積"], ["height", "高度"], ["area", "面積"], ["density", "不良密度"]] as const;
-const TM = [["volume", "體積"], ["height", "高度"], ["area", "面積"]] as const;
-type Src = "all" | "range" | "one";
-const asTerrain = (m: string): TerrainMetric => (m === "area" ? "area" : m === "height" || m === "hpct" ? "height" : "volume");
 
-/** link：和板面位置圖共用的選取。level 是位置圖的單位（焊墊或零件），key 是選到的那個 */
-export interface SimLink { level: "pad" | "comp" | "none"; key: string | null; onPick: (key: string | null) => void }
+type Look = Required<Omit<Sim3dOpts, "metric" | "board">>;
+const LOOK0: Look = { colorMode: "status", sim3dMode: "real", comp3dMode: "off", exag: 20, ghost: true, bridgeWarn: true, csAxis: "X" };
 
-export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board: string | null; link: SimLink }) {
+export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board: string | null }) {
   const [on, setOn] = useState(false);
-  const [mode, setMode] = useState<"terrain" | "pads">("terrain");
-  const [src, setSrc] = useState<Src>("all");
   const [board, setBoard] = useState<string | null>(props.board);
-  const [range, setRange] = useState<[string, string] | null>(null);
-  // 頁面上方選了板，3D 也換成那片；取消選取就回到全部平均
-  useEffect(() => { if (props.board) { setBoard(props.board); setSrc("one"); } else setSrc("all"); }, [props.board]);
-  const [metric, setMetric] = useState<TerrainMetric>(asTerrain(props.metric));
-  useEffect(() => setMetric(asTerrain(props.metric)), [props.metric]);
-  const [cmpBase, setCmpBase] = useState<TerrainBase>("peer");
-  const [color, setColor] = useState<SimColor>("judge");
-  const [exag, setExag] = useState(EXAG);
-  const [gain, setGain] = useState(1);
-  const [near, setNear] = useState(false);
-  const [look, setLook] = useState({ aperture: false, outline: false, bridge: true });
-  const [comp, setComp] = useState<number | null>(null);
-  const [item, setItem] = useState<number | null>(null);
-  const [pad, setPad] = useState<string | null>(null);
+  useEffect(() => { if (props.board) setBoard(props.board); }, [props.board]);
+  const [st, setSt] = useState<Sim3dState | null>(null);
+  const [look, setLook] = useState<Look>(LOOK0);
   const [play, setPlay] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  const [noGl, setNoGl] = useState("");
   const [retry, setRetry] = useState(0);
-  const [ready, setReady] = useState(false);
-  const host = useRef<HTMLDivElement | null>(null);
-  const viewer = useRef<SimViewer | null>(null);
+  const ready = useRef(false);
+  const opts = (b: string | null): Sim3dOpts => ({ metric: props.metric, board: b, ...look });
 
-  // 用哪些板：先向引擎要板序，再決定一段或單片
-  const first = useMemo(() => (on ? sim3dTerrain(props.run, props.scope, { boards: null, metric, base: cmpBase }) : null), [on, props.run, props.scope, metric, cmpBase]);
-  const all = first ? first.boards : [], worst = first ? first.worst : null;
-  const [r0, r1] = range && all.includes(range[0]) && all.includes(range[1]) ? range : [all[0], all[Math.min(9, all.length - 1)]];
-  const one = board && all.includes(board) ? board : worst;
-  const use = useMemo(() => (src === "all" ? null : src === "one" ? (one ? [one] : null) : all.slice(Math.min(all.indexOf(r0), all.indexOf(r1)), Math.max(all.indexOf(r0), all.indexOf(r1)) + 1)), [src, one, r0, r1, first]);
-  // 地形與焊墊錫膏各自計算；模型（位置、開孔）由引擎暫存，換板與換色只更新數值
-  const tRes = useMemo(() => (!on ? null : use ? sim3dTerrain(props.run, props.scope, { boards: use, metric, base: cmpBase }) : first), [on, use, first]);
-  const pRes = useMemo(() => (on && mode === "pads" ? sim3dView(props.run, props.scope, { metric: props.metric, boards: use || all, color }) : null), [on, mode, use, first, color, props.metric]);
-  const t = tRes && tRes.err === undefined ? (tRes as Sim3dTerrain) : null, v = pRes && pRes.err === undefined ? (pRes as Sim3dView) : null;
-  const bad = mode === "terrain" ? tRes : pRes, dis = mode === "terrain" ? !t : !v, view = mode === "terrain" ? t : v;
-  const model = view ? view.model : null, ex = near ? exag.near : exag.board, multi = Boolean(view && view.use.length > 1);
-
-  // 開啟：載入 three.js 並建立檢視。失敗時顯示原因與「重試」，不會一直停在「載入中」（健檢 M13）；沒有 WebGL 時其他資訊照常顯示
-  const pick = useRef<(i: number | null) => void>(() => {});
+  // 開啟：載入 three.js 並畫第一次；之後設定或板改變就重建場景。
+  // 第一次載入失敗時顯示原因與「重試」，不會一直停在「載入中」；載入期間設定改了或離開畫面，舊的結果丟掉（健檢 M13）
   useEffect(() => {
     if (!on) return;
-    let alive = true;
-    setLoading(true); setErr("");
-    // 沒有 WebGL 就不下載 3D 元件，直接說明；讀值與清單照常顯示
-    Promise.resolve()
-      .then(() => (canWebgl() ? loadThree() : null))
-      .then((three) => {
-        if (!alive || !host.current) return;
-        if (!three) { setNoGl(NO_GL); setLoading(false); return; }
-        try {
-          viewer.current = createViewer(three, host.current, {
-            onPick: (i) => pick.current(i),
-            onLost: () => setNoGl("3D 繪圖內容已被裝置釋放，回到這一頁或重新整理後會重畫。"),
-            onRestored: () => setNoGl(""),
-          });
-          setNoGl(""); setReady(true);
-        } catch { setNoGl(NO_GL); }
-        setLoading(false);
-      })
-      .catch((e: unknown) => { if (alive) { setLoading(false); setErr(errText(e)); } });
-    return () => { alive = false; setReady(false); if (viewer.current) { viewer.current.dispose(); viewer.current = null; } };
-  }, [on, retry]);
+    if (!ready.current) {
+      let alive = true;
+      setLoading(true);
+      setErr("");
+      show3d(props.run, props.scope, opts(board))
+        .then((r) => {
+          if (!alive) return;
+          ready.current = true;
+          setSt(r);
+          setLoading(false);
+          if (r.board !== board) setBoard(r.board);
+        })
+        .catch((e: unknown) => {
+          if (!alive) return;
+          setLoading(false);
+          setErr(errText(e));
+        });
+      return () => {
+        alive = false;
+      };
+    }
+    try {
+      const r = rebuild3d(props.run, props.scope, opts(board));
+      setSt(r);
+      setErr("");
+      if (r.board !== board) setBoard(r.board);
+    } catch (e) {
+      setErr(errText(e));
+    }
+  }, [on, props.run, props.scope, props.metric, board, look, retry]);
 
-  const focusOn = useRef<number[] | null>(null);
-  useEffect(() => { if (ready && viewer.current && view) viewer.current.setModel(mode === "terrain" ? (view as Sim3dTerrain).map : model, view.palette, mode); }, [ready, model, mode]);
+  useEffect(() => () => dispose3d(), []);
+
+  // 逐板播放：每 PLAY_STEP_MS 換下一片（與現行版相同）
   useEffect(() => {
-    const w = viewer.current;
-    if (!ready || !w || !view) return;
-    if (mode === "terrain") w.setFrame(view as Sim3dTerrain, { gain }); else w.setFrame(view as Sim3dView, { ...look, exag: ex, near });
-    if (focusOn.current) { w.focus(focusOn.current); focusOn.current = null; }
-    // 畫完讀回畫面：WebGL 畫不出東西時寫明原因，不留空白
-    const why = diag3D(w.check());
-    setNoGl(why ? why + "請改看上方的板面位置圖。" : "");
-  }, [ready, view, mode, look, ex, near, gain]);
-  useEffect(() => { if (viewer.current) viewer.current.select(mode === "terrain" ? comp : item ?? (comp != null && model && model.comps[comp] ? model.comps[comp].items : null)); }, [ready, mode, comp, item, model]);
+    if (!play || !st || !st.boards.length) return;
+    const t = setInterval(() => {
+      const B = st.boards, i = (B.indexOf(board || "") + 1) % B.length;
+      setBoard(B[i]);
+    }, PLAY_STEP_MS);
+    return () => clearInterval(t);
+  }, [play, st, board]);
 
-  // 換資料：取消選取。位置圖已選了零件或焊墊時，3D 跟著選同一個
-  const lk = props.link;
-  useEffect(() => { setComp(null); setItem(null); setPad(null); setNear(false); }, [model]);
-  const lastKey = useRef<string | null>(null);
-  useEffect(() => {
-    const had = lastKey.current;
-    lastKey.current = lk.key;
-    if (lk.key == null && had != null) { setComp(null); setItem(null); setPad(null); }
-    if (!model || lk.key == null) return;
-    const i = lk.level === "pad" ? model.items.findIndex((x) => x.kind === "pad" && x.key === lk.key) : -1, c = i >= 0 ? model.compOf[i] : model.comps.findIndex((x) => x.comp === lk.key);
-    if (c < 0) return;
-    setComp(c);
-    if (i >= 0) { setItem(i); setPad(model.items[i].key); } else if (c !== comp) { setItem(null); setPad(null); }
-  }, [model, lk.key, lk.level]);
-  /** 選一顆零件（可再指定焊墊），位置圖選到同一個 */
-  const choose = (c: number | null, i: number | null = null, name: string | null = null) => {
-    setComp(c); setItem(i); setPad(name);
-    if (!model || c == null) return;
-    if (lk.level === "comp") lk.onPick(model.comps[c].comp);
-    else if (lk.level === "pad" && name) lk.onPick(name);
-  };
-  pick.current = (i) => {
-    if (i == null || !model) return;
-    if (mode === "terrain") choose(i); else { const it = model.items[i]; choose(model.compOf[i], i, it.kind === "pad" ? it.key : null); }
-  };
-  /** 切到焊墊錫膏並靠近這顆零件 */
-  const closeUp = (c: number, i: number | null = null, name: string | null = null) => {
-    if (!model) return;
-    choose(c, i ?? (model.comps[c].items.length === 1 ? model.comps[c].items[0] : null), name);
-    setNear(true); focusOn.current = model.comps[c].items;
-    if (mode === "terrain") setMode("pads"); else if (viewer.current) { viewer.current.focus(focusOn.current); focusOn.current = null; }
-  };
-  const whole = (kind: "board" | "top") => { setNear(false); if (viewer.current) viewer.current.view(kind); };
-  const swap = (m: "terrain" | "pads") => { if (m !== mode) { setNear(false); setMode(m); } };
-
-  // 逐板播放：每 PLAY_STEP_MS 換下一片
-  useEffect(() => {
-    if (!play || src !== "one" || !all.length) return;
-    const h = setInterval(() => setBoard(all[(all.indexOf(one || "") + 1) % all.length]), PLAY_STEP_MS);
-    return () => clearInterval(h);
-  }, [play, src, one, first]);
-
-  const part = useMemo(() => (on && t && comp != null && comp < t.model.comps.length ? sim3dPart(props.run, props.scope, { boards: t.use, comp, metric }) : null), [on, t, comp, metric]);
-  const cur = src === "one" && view ? view.board : null;
-  const cmp = useMemo(() => (on && cur ? boardVsAll(props.run, props.scope, props.metric, cur) : null), [on, cur, props.run, props.scope, props.metric]);
-  const sel = v && item != null ? v.model.items[item] : null, val = v && item != null ? v.vals[item] : null;
-  const opts = all.map((b) => <option key={b}>{b}</option>);
+  const cmp = useMemo(() => (on && st && st.board ? boardVsAll(props.run, props.scope, props.metric, st.board) : null), [on, st, props.run, props.scope, props.metric]);
+  const set = <K extends keyof Look>(k: K, v: Look[K]) => setLook((o) => ({ ...o, [k]: v, ...(k === "colorMode" && v === "density" && o.sim3dMode === "real" ? { sim3dMode: "heatmap" } : {}) }));
+  const dis = !st || !st.ok;
 
   return (
     <div className="card sim3d" data-testid="sim3d">
       <div className="card-head">
         <h2>3D 錫膏模擬</h2>
-        <span className="mute small">{SIM_STAMP}</span>
+        <span className="mute small">依量測值重建，屬視覺化近似，非實際 3D 點雲</span>
       </div>
       {!on ? (
         <div className="charts">
           <button type="button" className="btn" onClick={() => setOn(true)} data-testid="sim3d-open">
             開啟 3D 模擬
           </button>
-          <span className="mute small">先看全板哪一區和別處不同，再點零件看焊墊。第一次開啟要載入 3D 元件（約 540 KB）。</span>
+          <span className="mute small">第一次開啟要載入 3D 元件（約 540 KB）。</span>
         </div>
       ) : (
         <>
           <div className="charts sim3d-bar">
-            <Seg label="檢視" value={mode} opts={[["terrain", "全板地形"], ["pads", "焊墊錫膏"]] as const} set={swap} />
-            <Seg label="資料" value={src} opts={[["all", all.length ? `全部 ${all.length} 片平均` : "全部平均"], ["range", "一段板序"], ["one", "單片"]] as const} set={(s) => { setPlay(false); setSrc(s); }} disabled={!all.length} />
-            {src === "range" && (
-              <label>
-                板序
-                <select value={r0 ?? ""} onChange={(e) => setRange([e.target.value, r1])} aria-label="板序起點">{opts}</select>
-                到
-                <select value={r1 ?? ""} onChange={(e) => setRange([r0, e.target.value])} aria-label="板序終點">{opts}</select>
-              </label>
-            )}
-            {src === "one" && (
-              <>
-                <label>
-                  板
-                  <select value={one ?? ""} onChange={(e) => setBoard(e.target.value)} aria-label="3D 模擬的板">{opts}</select>
-                </label>
-                <button type="button" className="btn" disabled={!worst} onClick={() => setBoard(worst)}>跳到最差板</button>
-                <button type="button" className="btn" aria-pressed={play} onClick={() => setPlay(!play)}>{play ? "停止播放" : "逐板播放"}</button>
-              </>
-            )}
-          </div>
-          <div className="charts sim3d-bar">
-            {mode === "terrain" ? (
-              <>
-                <Seg label="項目" value={metric} opts={TM.filter(([k]) => !t || t.has[k])} set={setMetric} />
-                <Seg label="和誰比" value={cmpBase} opts={[["peer", (model ? model.peer : "同封裝") + "平均"], ["target", "規格目標"]] as const} set={setCmpBase} />
-              </>
-            ) : (
-              <Seg label="著色" value={multi && color === "density" ? "judge" : color} opts={multi ? COLORS.slice(0, 4) : COLORS} set={setColor} disabled={dis} />
-            )}
+            <label>
+              板
+              <select value={board ?? ""} disabled={dis} onChange={(e) => setBoard(e.target.value)} aria-label="3D 模擬的板">
+                {(st ? st.boards : []).map((b) => (
+                  <option key={b}>{b}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn" disabled={!st || !st.ok || !st.worst} onClick={() => st && st.worst && setBoard(st.worst)}>
+              跳到最差板
+            </button>
+            <button type="button" className="btn" aria-pressed={play} disabled={dis} onClick={() => setPlay(!play)}>
+              {play ? "停止播放" : "逐板播放"}
+            </button>
+            <Seg label="外觀" value={look.sim3dMode} opts={[["real", "真實外觀"], ["heatmap", "品質熱圖"]] as const} set={(v) => set("sim3dMode", v)} disabled={dis} />
+            <Seg label="零件" value={look.comp3dMode} opts={[["off", "隱藏"], ["semi", "佔位外框"], ["solid", "實心"]] as const} set={(v) => set("comp3dMode", v)} disabled={dis} />
+            <Seg label="著色" value={look.colorMode} opts={[["status", "判定"], ["height", "高度偏差"], ["volume", "體積偏差"], ["density", "不良密度"]] as const} set={(v) => set("colorMode", v)} disabled={dis} />
+            <label>
+              高度放大 {look.exag}×
+              <input type="range" min={5} max={60} step={1} value={look.exag} disabled={dis} onChange={(e) => set("exag", Number(e.target.value))} aria-label="高度放大" />
+            </label>
+            <label>
+              <input type="checkbox" checked={look.ghost} disabled={dis} onChange={(e) => set("ghost", e.target.checked)} /> 鋼板開孔標稱外框
+            </label>
+            <label>
+              <input type="checkbox" checked={look.bridgeWarn} disabled={dis} onChange={(e) => set("bridgeWarn", e.target.checked)} /> 橋接警戒圈
+            </label>
           </div>
           {loading && <p className="mute small">載入 3D 元件中…</p>}
           {err && (
@@ -213,114 +143,42 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
               </button>
             </p>
           )}
-          {bad && bad.err !== undefined && <p className="err" role="alert" data-testid="sim3d-na">{bad.err}</p>}
-          <div className="view3d" id="view3d" hidden={dis} ref={host} data-testid="view3d" role="group" aria-label={mode === "terrain" ? "全板地形，左右拖曳旋轉，點柱子看零件" : "錫膏 3D 模擬，左右拖曳旋轉，點選錫膏看量測值"}>
-            {noGl && <p className="webgl-fallback" role="status">{noGl}</p>}
-            <p className="stamp3">
-              {view && view.name} · {SIM_STAMP}
-              <br />
-              {mode === "terrain" && t ? `柱高＝${METRIC_TEXT[metric]}和${t.ref}的差` : `高度放大 ${ex} 倍`}
-            </p>
-            <div className="view3d-ctl" role="group" aria-label="3D 視角">
-              <button type="button" className="btn sm" onClick={() => viewer.current?.zoom(1.35)} aria-label="放大">＋</button>
-              <button type="button" className="btn sm" onClick={() => viewer.current?.zoom(1 / 1.35)} aria-label="縮小">－</button>
-              <button type="button" className="btn sm" onClick={() => viewer.current?.turn(-Math.PI / 8)} aria-label="向左轉">↺</button>
-              <button type="button" className="btn sm" onClick={() => viewer.current?.turn(Math.PI / 8)} aria-label="向右轉">↻</button>
-              <button type="button" className="btn sm" onClick={() => whole("board")}>全板</button>
-              <button type="button" className="btn sm" onClick={() => whole("top")}>俯視</button>
+          <div className="legend3" id="leg3d" />
+          <div id="grid3dWarn" className="warnbox" style={{ display: "none" }}>
+            無實際印刷位置座標：<span id="grid3dCount" />焊墊依序排列為示意網格，與實際板面印刷佈局不符。
+          </div>
+          <div className="view3d" id="view3d" aria-label="錫膏沉積 3D 模擬，拖曳旋轉、滾輪縮放、點選焊墊看數據" data-testid="view3d">
+            <div className="hud" id="hud">
+              拖曳旋轉 · 滾輪或雙指縮放 · 點選錫膏看量測值
             </div>
           </div>
-          {view && (
-            <>
-              {mode === "terrain" && t ? <TerrainLegend t={t} /> : v && <Legend v={v} look={look} near={near} />}
-              <div className="charts sim3d-bar">
-                {mode === "terrain" ? (
-                  <label>
-                    柱高 {fmt(gain, 1)} 倍
-                    <input type="range" min={0.5} max={3} step={0.5} value={gain} onChange={(e) => setGain(Number(e.target.value))} aria-label="柱高倍率" />
-                  </label>
-                ) : (
-                  <>
-                    <label>
-                      高度放大 {ex} 倍
-                      <input type="range" min={1} max={60} step={1} value={ex} onChange={(e) => { const n = Number(e.target.value); setExag((o) => (near ? { ...o, near: n } : { ...o, board: n })); }} aria-label="高度放大倍率" />
-                    </label>
-                    <label>
-                      <input type="checkbox" checked={look.aperture} onChange={(e) => setLook((o) => ({ ...o, aperture: e.target.checked }))} /> 鋼板開孔
-                    </label>
-                    <label>
-                      <input type="checkbox" checked={look.outline} onChange={(e) => setLook((o) => ({ ...o, outline: e.target.checked }))} /> 零件外框
-                    </label>
-                    {view.model.has.bridge && (
-                      <label>
-                        <input type="checkbox" checked={look.bridge} onChange={(e) => setLook((o) => ({ ...o, bridge: e.target.checked }))} /> 連錫風險圈
-                      </label>
-                    )}
-                  </>
-                )}
-                <span className="mute small">拖曳旋轉，按住 Shift 拖曳移動，⌘／Ctrl＋滾輪或雙指縮放</span>
-              </div>
-              {view.notes.length > 0 && (
-                <div className="warnbox" data-testid="sim3d-notes">
-                  <b>推估與示意的部分</b>
-                  <ul>
-                    {view.notes.map((n) => (
-                      <li key={n}>{n}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-          {t && (
-            <div data-testid="sim3d-part">
-              {comp != null && part ? (
-                <>
-                  <div className="card-head">
-                    <h3>零件 {t.model.comps[comp].comp} <small>{t.name} · {t.model.comps[comp].pads} 個焊墊</small></h3>
-                    <div className="charts">
-                      <button type="button" className="btn sm" onClick={() => closeUp(comp, item, pad)}>靠近看焊墊</button>
-                      <button type="button" className="btn sm ghost" onClick={() => { choose(null); lk.onPick(null); }}>取消選取</button>
-                    </div>
-                  </div>
-                  <PartStats t={t} comp={comp} />
-                  {t.model.comps[comp].odd && (
-                    <p className="warnbox" data-testid="sim3d-odd">
-                      這顆零件的機台體積是面積 × 高度的 {oddText(t, comp)}，每片板都一樣。推論：這裡的體積基準和別處不同，不代表真的少錫或多錫。
-                    </p>
-                  )}
-                  <PartCharts p={part} metric={metric} name={t.name} comp={t.model.comps[comp].comp} pad={pad} onPad={(name, i) => choose(comp, i, name)} onBoard={(b) => { setBoard(b); setSrc("one"); }} />
-                </>
-              ) : (
-                <p className="mute" data-testid="sim3d-hint">點 3D 上的零件、下方清單或板面位置圖，看它的每個焊墊和逐板走勢</p>
-              )}
-            </div>
-          )}
-          {v && sel && (
-            <div className="two">
-              <Readout v={v} item={sel} val={val} />
-              <Profile v={v} item={sel} val={val} run={props.run} />
-            </div>
-          )}
-          {mode === "terrain" && t && (
-            <div className="subpanel">
-              <h3>和{t.ref}差最多的零件 <small>{t.name} · {METRIC_TEXT[metric]}，前 30 顆</small></h3>
-              <Extremes t={t} sel={comp} onPick={(i) => choose(i)} />
-            </div>
-          )}
-          {v && (
-            <div className="subpanel">
+          <div className="subpanel">
+            <div className="card-head">
               <h3>
-                {multi ? "不良焊墊" : "本板不良焊墊"} <small data-testid="sim3d-def-n">{v.name} · {v.defects.length} 處</small> <small>{multi ? "超出規格的板數多的排前面" : "嚴重的排前面"}</small>
+                焊墊剖面 <small id="csPadTitle">點選 3D 焊墊查看</small>
               </h3>
-              {v.defects.length ? <Defects v={v} onPick={(i) => { const it = v.model.items[i]; closeUp(v.model.compOf[i], i, it.kind === "pad" ? it.key : null); }} /> : <p className="mute small">沒有超出規格的焊墊</p>}
+              <Seg label="剖面" value={look.csAxis as "X" | "Y"} opts={[["X", "X 軸"], ["Y", "Y 軸"]] as const} set={(v) => { setLook((o) => ({ ...o, csAxis: v })); redrawProfile(v); }} disabled={dis} />
             </div>
-          )}
-          {cmp && (
+            <div className="cs-box">
+              <canvas id="cProfile" width={460} height={190} role="img" aria-label="焊墊 2D 剖面切片曲線圖" className="cs-profile" />
+            </div>
+            <div id="csLegend" className="mute small cs-legend" />
+          </div>
+          <div className="subpanel" style={{ marginTop: 12 }}>
+            <div className="card-head">
+              <h3>
+                本板不良焊墊 <small id="boardDefSub" />
+              </h3>
+            </div>
             <div className="scroll tbl3">
+              <table id="boardDefTbl" />
+            </div>
+          </div>
+          {cmp && (
+            <div className="scroll">
               <table aria-label="本板 vs 全體" data-testid="sim3d-cmp">
                 <caption className="mute small">
-                  本板 {cur} vs 全體：各元件群組的平均{METRICS[cmp.metric] ? `${METRICS[cmp.metric].short}（${METRICS[cmp.metric].unit}）` : ""}
+                  本板 {st && st.board} vs 全體：各元件群組的平均{METRICS[cmp.metric] ? `${METRICS[cmp.metric].short}（${METRICS[cmp.metric].unit}）` : ""}
                 </caption>
                 <thead>
                   <tr>
@@ -348,47 +206,6 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
           )}
         </>
       )}
-    </div>
-  );
-}
-
-const METRIC_TEXT: Record<TerrainMetric, string> = { volume: "體積", height: "高度", area: "面積" };
-/** 對不上的焊墊比值範圍，例如 80%～83% */
-function oddText(t: Sim3dTerrain, comp: number): string {
-  const q = t.model.comps[comp].items.map((i) => t.model.items[i].odd).filter((o): o is number => o != null).map((o) => o * 100), lo = Math.min(...q), hi = Math.max(...q);
-  return hi - lo < 1 ? `${fmt(lo, 0)}%` : `${fmt(lo, 0)}%～${fmt(hi, 0)}%`;
-}
-const sq = (background: string) => <i className="sq" style={{ background }} />;
-const line = (color: string, round = false) => <i className="sq ln" style={{ borderColor: color, borderRadius: round ? "50%" : 2 }} />;
-
-function TerrainLegend(props: { t: Sim3dTerrain }) {
-  const { t } = props, n = t.model.comps.filter((c) => c.odd).length;
-  return (
-    <div className="legend3" data-testid="sim3d-legend">
-      {t.legend.map(([c, s]) => (
-        <span key={s}>{sq(c)}{s}</span>
-      ))}
-      <span>{line(t.palette.edge)}板角線框的高度＝差 {t.step}</span>
-      {n > 0 && <span>{line(t.palette.odd)}體積和面積 × 高度對不上（{n} 顆）</span>}
-      <span>一格 20 mm；柱子越高差越多，粗細是示意</span>
-    </div>
-  );
-}
-
-function Legend(props: { v: Sim3dView; look: { aperture: boolean; outline: boolean; bridge: boolean }; near: boolean }) {
-  const { v } = props, c = v.model.count;
-  return (
-    <div className="legend3" data-testid="sim3d-legend">
-      {v.legend.map(([col, t]) => (
-        <span key={t}>{sq(col)}{t}</span>
-      ))}
-      {c.blocks > 0 && <span>{line(v.palette.edge)}整顆零件的平均，中央直線是各焊墊最低到最高</span>}
-      {!props.near && v.bad.some(Boolean) && <span>{line(v.palette.bad, true)}有不良焊墊的零件</span>}
-      {props.near && v.use.length > 1 && c.pads > 0 && <span>{line(v.palette.edge)}中央直線是這個焊墊在各板的最低到最高</span>}
-      {!props.near && c.odd > 0 && <span>{line(v.palette.odd)}體積和面積 × 高度對不上（{c.oddComps} 顆零件、{c.odd} 個焊墊）</span>}
-      {props.look.aperture && <span>{line(v.palette.aperture)}鋼板開孔，厚度 {v.thk.map((t) => fmt(t, 0)).join("、")} µm</span>}
-      {v.model.has.bridge && props.look.bridge && <span>{line(v.palette.warn, true)}連錫風險</span>}
-      {v.model.has.peak && <span>{sq(v.palette.peak)}拉尖高度（位置不明，畫在上方）</span>}
     </div>
   );
 }
