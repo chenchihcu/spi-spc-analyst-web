@@ -24,6 +24,7 @@ import { binMembers, buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
+import { STENCIL_MAX_UM, STENCIL_MIN_UM } from "../app/trace.mts";
 import { specTgtFallback } from "../domain/scope.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
 import { loadSpiKbRules } from "../infra/kb-rules.mjs";
@@ -58,13 +59,11 @@ export function sampleRuns() {
 export function runFromCsv(name, text, opt = {}) {
   const b = parseCSV(text, 5, decOpt(opt.decimalSep));
   if (!b || !b.rows || !b.rows.length) throw new Error("檔案裡沒有讀到量測資料");
-  return makeRun(name, b.rows, b.metrics && b.metrics.length ? b.metrics : BASE_METRICS, {}, false);
+  return makeRun(name, b.rows, b.metrics && b.metrics.length ? b.metrics : BASE_METRICS, thkOk(Number(opt.stencil)) ? { stencil: Number(opt.stencil) } : {}, false);
 }
 
 /** 逗號含糊時使用者選的意思（comma＝小數點、dot＝千分位）；沒選就是 auto，由 buildRows 判斷或丟 code="decimal_sep" */
 const decOpt = (d) => (d === "comma" || d === "dot" ? { decimalSep: d } : {});
-/** 鋼板厚度合理範圍（µm） */
-const STENCIL_MIN_UM = 30, STENCIL_MAX_UM = 300;
 /** 分享連結最多還原幾個回合（與介面同時開啟的回合上限一致） */
 const SHARE_MAX_RUNS = 6;
 const thkOk = (t) => Number.isFinite(t) && t >= STENCIL_MIN_UM && t <= STENCIL_MAX_UM;
