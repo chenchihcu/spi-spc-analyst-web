@@ -11,11 +11,11 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compLabel, compsOf, doeSampleRun, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withPreservedCfg, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
-import type { LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
-import type { Trend } from "../app/compare.mts";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, layoutShapes, layoutSummary, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withPreservedCfg, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
+import type { LayoutInfo, LayoutShape, LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
+import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, ItemPick, Run, Scope, StatsList, View } from "./engine.mjs";
+import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, Run, Scope, StatsList, View } from "./engine.mjs";
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
@@ -32,8 +32,7 @@ import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
 import { RecordsModal } from "./records.tsx";
-import { ErrorBoundary, ErrorCard } from "./error-boundary.tsx";
-import { CalcCard, CalcNote, useCalc, useCalcs } from "./use-calc.tsx";
+import { ErrorBoundary, ErrorCard, useCalc } from "./error-boundary.tsx";
 import { fmt, fmtInt, fmtP, fmtPEq, fmtPv, errText } from "../app/format.mts";
 import { downloadBlob } from "./download.mts";
 
@@ -109,11 +108,6 @@ export function App() {
   // 板面位置圖只看某個失效模式（從 1 總覽的柏拉圖點進來，或在位置圖上選）
   const [mode, setMode] = useState<string | null>(null);
 
-  // 讀檔在背景進行，期間回合可能已增減或改設定；讀完要接在當下的回合上，不是開始讀時的
-  const runsNow = useRef(runs);
-  runsNow.current = runs;
-  const [reading, setReading] = useState("");
-
   const run = runs.find((r) => r.id === runId) ?? null;
   const cur = (run && meta[run.id]) || NO_META;
   const { locked, notes } = cur;
@@ -139,32 +133,47 @@ export function App() {
   }, [detectKey]);
   /** 計算失敗後按「重試」時加一 */
   const [calcRetry, setCalcRetry] = useState(0);
+  const [view, viewErr] = useCalc<View>(() => (run && started && !detectPending ? computeView(run, scope) : null), [run, started, scope, detectPending], calcRetry);
+  const [item, itemErr] = useCalc<ItemView>(
+    () => (run && started && !detectPending && layer === "l2" ? computeItem(run, scope, { metric, chart, pad }) : null),
+    [run, started, layer, scope, metric, chart, pad, detectPending], calcRetry,
+  );
+  // 直方圖點長條時才算該區間的量測列（同一份分箱）
+  const binRows = useMemo(() => (run && started && !detectPending ? (i: number) => computeBinRows(run, scope, { metric, chart, pad }, i) : undefined), [run, started, scope, metric, chart, pad, detectPending]);
   const [dims, setDims] = useState("area,height");
+  const [ext, extErr] = useCalc<ControlExt>(
+    () => (run && started && !detectPending && layer === "l2" ? computeControlExt(run, scope, { metric, dims: dims.split(",") }) : null),
+    [run, started, layer, scope, metric, dims, detectPending], calcRetry,
+  );
   const [diagSel, setDiagSel] = useState<DiagSel>({ matrixBy: "comp", boxBy: "group", factor: "pressure" });
+  const [issx, issxErr] = useCalc<IssueExt>(
+    () => (run && started && !detectPending && (layer === "l2" || layer === "l3" || layer === "l4") ? computeIssueExt(run, scope, { metric, ...diagSel }) : null),
+    [run, started, layer, scope, metric, diagSel, detectPending], calcRetry,
+  );
   const [boxBy, setBoxBy] = useState("board");
   const [win, setWin] = useState(5);
+  const [capx, capxErr] = useCalc<CapExt>(
+    () => (run && started && !detectPending && layer === "l2" ? computeCapExt(run, scope, { metric, boxBy, win }) : null),
+    [run, started, layer, scope, metric, boxBy, win, detectPending], calcRetry,
+  );
+  const [detail, detailErr] = useCalc<DetailView>(
+    () => (run && started && !detectPending && layer === "l3" ? computeDetail(run, scope, { metric, board, pad: spot }) : null),
+    [run, started, layer, scope, metric, board, spot, detectPending], calcRetry,
+  );
   const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
-  // 各頁只算自己要用的；超過 2 萬筆時在背景算（use-calc.tsx）
-  const on = !!run && started && !detectPending;
-  const l2 = on && layer === "l2", l3 = on && layer === "l3", l4 = on && layer === "l4";
-  const calc = useCalcs(run ? [run] : [], {
-    computeView: on ? [scope] : null,
-    computeItem: l2 ? [scope, { metric, chart, pad }] : null,
-    computeControlExt: l2 ? [scope, { metric, dims: dims.split(",") }] : null,
-    computeCapExt: l2 ? [scope, { metric, boxBy, win }] : null,
-    computeIssueExt: l2 || l3 || l4 ? [scope, { metric, ...diagSel }] : null,
-    computeDetail: l3 ? [scope, { metric, board, pad: spot }] : null,
-    computeStatsList: l3 ? [scope, { metric }] : null,
-    computeDeepExt: l4 ? [scope, { metric, ...deepSel }] : null,
-    computeRelations: l4 ? [scope, { metric }] : null,
-  }, calcRetry, `${layer}|${JSON.stringify(scope)}`);
-  const { computeView: view, computeItem: item, computeControlExt: ext, computeCapExt: capx, computeIssueExt: issx, computeDetail: detail, computeStatsList: stats, computeDeepExt: deep, computeRelations: relations } = calc.values;
-  const calcErr = calc.err;
-  // 直方圖點長條時才算該區間的量測列（同一份分箱）
-  const nextBins = useMemo<BinsOf | undefined>(() => (run && l2 ? { run, scope, pick: { metric, chart, pad } } : undefined), [run, l2, scope, metric, chart, pad]);
-  // 計算中畫面還是上一次的直方圖，點長條也要用上一次的項目
-  const shownBins = useRef(nextBins);
-  if (!calc.pending) shownBins.current = nextBins;
+  const [deep, deepErr] = useCalc<DeepExt>(
+    () => (run && started && !detectPending && layer === "l4" ? computeDeepExt(run, scope, { metric, ...deepSel }) : null),
+    [run, started, layer, scope, metric, deepSel, detectPending], calcRetry,
+  );
+  const [stats, statsErr] = useCalc<StatsList>(
+    () => (run && started && !detectPending && layer === "l3" ? computeStatsList(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric, detectPending], calcRetry,
+  );
+  const [relations, relationsErr] = useCalc<RelationsView>(
+    () => (run && started && !detectPending && layer === "l4" ? computeRelations(run, scope, { metric }) : null),
+    [run, started, layer, scope, metric, detectPending], calcRetry,
+  );
+  const calcErr = viewErr || itemErr || extErr || issxErr || capxErr || detailErr || deepErr || statsErr || relationsErr;
 
   /** 製程資料寫在目前回合；範例的兩個回合是同一批試產，一起更新 */
   function setTrace(t: TraceInfo) {
@@ -194,6 +203,15 @@ export function App() {
   /** 從「鋼板設定」改厚度：製程資料跟著改；雲端帶入的厚度改過後就不再是紀錄的值，解除鎖定 */
   function onStencilRun(next: Run) {
     setRuns((old) => old.map((r) => (r.id === next.id ? next : r)));
+    if (run && next.layout !== run.layout) {
+      // 面積比換了來源：舊開孔算出的 AI 結論不留，資料說明寫明目前用的圖檔
+      setAiMap(({ [next.id]: _old, ...rest }) => rest);
+      const L = next.layout ? layoutSummary(next.layout) : null;
+      setMeta((m) => {
+        const c = m[next.id] || NO_META;
+        return { ...m, [next.id]: { ...c, notes: [...c.notes.filter((n) => !n.startsWith("板面圖檔：")), ...(L ? [`板面圖檔：${L.text}`] : [])] } };
+      });
+    }
     if (run && next.cfg.stencil === run.cfg.stencil) return;
     setAiMap(({ [next.id]: _old, ...rest }) => rest);
     setMeta((m) => {
@@ -217,7 +235,7 @@ export function App() {
 
   /** 範例資料取代目前全部回合；本機檔案與雲端紀錄加成新回合（範例回合先移除），最多 MAX_RUNS 個 */
   function loadRuns(list: Run[], sample: boolean, m?: RunMeta | ((r: Run) => RunMeta)) {
-    const keep = sample ? [] : runsNow.current.filter((r) => !r.sample);
+    const keep = sample ? [] : runs.filter((r) => !r.sample);
     const next = [...keep, ...list].slice(-MAX_RUNS);
     pruneLocalSrc(next);
     setRuns(next);
@@ -347,7 +365,6 @@ export function App() {
   async function openFile(name: string, bytes: Uint8Array, opt: FileOpt, place: LocalPlace | null = localPlace, replaceId: number | null = null) {
     setLoadError("");
     setFileAsk(null);
-    setReading(name);
     try {
       const raw = await runFromFile(name, bytes, place ? { ...opt, place: place.parsed, side: place.side } : opt);
       const prev = replaceId != null ? runs.find((x) => x.id === replaceId) : undefined;
@@ -356,7 +373,7 @@ export function App() {
       // 已知厚度（橫排時回答的、換座標檔前填的）直接帶入製程資料，不必再填一次
       const base = opt.stencil ? withThk(r) : NO_META;
       const extra = place ? { notes: [placeNote(place)], place: { part: place.rec.part, rev: place.rec.rev } } : { notes: [] as string[], place: null };
-      if (replaceId != null && runsNow.current.some((x) => x.id === replaceId)) {
+      if (replaceId != null && runs.some((x) => x.id === replaceId)) {
         // 換座標檔：同一個本機檔重新讀取，取代原回合，製程資料保留
         setRuns((old) => old.map((x) => (x.id === replaceId ? r : x)));
         setMeta((m) => {
@@ -372,8 +389,6 @@ export function App() {
       const need = fileNeed(err);
       if (need) setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "", place, replaceId, missing: missingOf(err) });
       else setLoadError(errText(err));
-    } finally {
-      setReading("");
     }
   }
 
@@ -410,12 +425,19 @@ export function App() {
     go("l2");
   }
 
+  // 窄螢幕的頁籤列可左右捲：換頁後把目前頁籤捲到看得見（從頁內連結換頁時也一樣）
+  const orderRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const bar = orderRef.current, on = bar && bar.querySelector<HTMLElement>(".step.on");
+    if (bar && on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  }, [layer]);
+
   return (
     <div className="app">
       <ChartTip />
       <header className="top">
         <div className="brand">SPI·SPC 分析台</div>
-        <nav className="order" aria-label="分析順序">
+        <nav className="order" aria-label="分析順序" ref={orderRef}>
           {LAYERS.map((l) => (
             <button
               key={l.key}
@@ -480,7 +502,7 @@ export function App() {
                             {r.name}
                           </button>
                           {r.id === runId && facts && (
-                            <ul>
+                            <ul className="leaves">
                               {facts.groups.map((g) => (
                                 <li key={g}>
                                   <button
@@ -509,7 +531,6 @@ export function App() {
           <ErrorBoundary what={LAYERS.find((l) => l.key === layer)?.label || "分析"} resetKey={`${layer}|${runId}|${JSON.stringify(scope)}|${metric}`}>
           {layer === "load" && (
             <LoadPage
-              reading={reading}
               run={run}
               facts={facts}
               trace={trace}
@@ -554,10 +575,9 @@ export function App() {
           {layer !== "load" && run && calcErr != null && (
             <ErrorCard what={LAYERS.find((l) => l.key === layer)?.label || "分析"} error={calcErr} keep="已載入的資料仍保留，可以重試、換頁或回到「載入資料」。" onRetry={() => setCalcRetry((n) => n + 1)} />
           )}
-          {layer !== "load" && run && started && calcErr == null && <ScopeBar run={run} scope={scope} setScope={setScope} view={view} />}
-          {layer !== "load" && run && calc.pending && (view ? <CalcNote /> : <CalcCard rows={run.rows.length} />)}
           {layer !== "load" && run && view && (
-            <div className={"calc-body" + (calc.pending ? " busy" : "")} aria-busy={calc.pending}>
+            <>
+              <ScopeBar run={run} scope={scope} setScope={setScope} view={view} />
               {layer === "l1" && (
                 <OverviewPage
                   view={view}
@@ -598,7 +618,7 @@ export function App() {
                     setSpot(k);
                     go("l3");
                   }}
-                  bins={shownBins.current}
+                  binRows={binRows}
                   onBoardPad={(b, p) => {
                     setBoard(b);
                     setSpot(p);
@@ -607,13 +627,13 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
+                <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
               )}
-              {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
+              {layer === "l4" && relations && <RelationsPage rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
                 <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, srcOf: (id) => (meta[id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
               )}
-            </div>
+            </>
           )}
           </ErrorBoundary>
         </main>
@@ -648,6 +668,7 @@ export function App() {
         <ErrorBoundary what="鋼板設定" onClose={() => setShowStencil(false)}>
           <StencilModal
             run={run}
+            board={{ part: trace.part, rev: trace.rev, side: trace.side }}
             onChange={onStencilRun}
             onClose={() => setShowStencil(false)}
           />
@@ -919,8 +940,6 @@ function LoadPage(props: {
   setTrace: (t: TraceInfo) => void;
   check: ReturnType<typeof checkTrace>;
   loadError: string;
-  /** 正在讀取的本機檔名 */
-  reading: string;
   fileAsk: FileAsk | null;
   onFileAnswer: (more: FileOpt) => void;
   onFileCancel: () => void;
@@ -977,7 +996,6 @@ function LoadPage(props: {
           )}
           <LegacyPanel onOpen={props.onOpenLegacy} />
           {props.fileAsk && <FileAskBox ask={props.fileAsk} onAnswer={props.onFileAnswer} onCancel={props.onFileCancel} />}
-          {props.reading && <p className="mute" role="status" aria-live="polite">讀取中：{props.reading}…</p>}
           {props.loadError && <p className="err">{props.loadError}</p>}
           {props.runs.length > 0 && (
             <div className="runs" data-testid="runs">
@@ -1353,16 +1371,15 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   );
 }
 
-function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void; view: View | null }) {
+function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void; view: View }) {
   const { run, scope, setScope, view } = props;
   const facts = runFacts(run);
   const comps = compsOf(run, scope.group);
-  // 計算中還沒有 view：板序範圍與 setScope 同一個換算
-  const [from, to] = view ? view.boardRange : [Math.max(1, scope.from || 1), Math.min(facts.boards.length, scope.to || facts.boards.length)];
+  const [from, to] = view.boardRange;
   const parts = [
     scope.group === "ALL" ? "全部元件群組" : scope.group,
     scope.comp ? `元件 ${compLabel(run, scope.comp)}` : null,
-    from === 1 && to === facts.boards.length ? null : `第 ${from}–${to} 片`,
+    from === 1 && to === view.boardsTotal ? null : `第 ${from}–${to} 片`,
   ].filter(Boolean);
   const boardOpts = facts.boards.map((b, i) => (
     <option key={b} value={i + 1}>
@@ -1400,7 +1417,7 @@ function ScopeBar(props: { run: Run; scope: Scope; setScope: (s: Scope) => void;
         </select>
       </label>
       <span className="now">
-        目前範圍：{parts.join(" ∩ ")}　·　{view ? `${view.overview.boards} 片板、${view.overview.pads.toLocaleString("zh-Hant")} 筆` : "計算中"}
+        目前範圍：{parts.join(" ∩ ")}　·　{view.overview.boards} 片板、{view.overview.pads.toLocaleString("zh-Hant")} 筆
       </span>
       <span className="mute small">區域框選、每 N 片一組、時間工單、自訂群組：之後的階段加入</span>
     </div>
@@ -1678,8 +1695,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
   const setA = (id: number) => props.setSel({ ...props.sel, a: id });
   const setB = (id: number) => props.setSel({ ...props.sel, b: id });
   const setM = (m: string) => props.setSel({ ...props.sel, m });
-  const { value: cmp, pending } = useCalc("computeCompare", a && b ? [a, b] : [], a && b ? [metric] : null);
-  if (a && b && !cmp && pending) return <CalcCard rows={a.rows.length + b.rows.length} />;
+  const cmp = useMemo<CompareView | null>(() => (a && b ? computeCompare(a, b, metric) : null), [a, b, metric]);
   if (!a || !b || !cmp) {
     return (
       <div className="card" data-testid="cmp-none">
@@ -1900,8 +1916,7 @@ function specSource(run: Run) {
 function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string }) {
   const { run, view, scope } = props;
   const { result, overview } = view;
-  const { value: rel } = useCalc("computeRelations", [run], [scope, { metric: props.metric }]);
-  if (!rel) return <CalcCard rows={run.rows.length} />;
+  const rel = useMemo<RelationsView>(() => computeRelations(run, scope, { metric: props.metric }), [run, scope, props.metric]);
   const ver = typeof document !== "undefined" ? document.querySelector("#appVer")?.textContent || "" : "";
   const now = new Date().toLocaleString("zh-TW", { hour12: false });
   const range = [scope.group === "ALL" ? "全部元件" : `元件群組 ${scope.group}`, scope.comp ? `元件 ${compLabel(run, scope.comp)}` : "", `第 ${view.boardRange[0]}–${view.boardRange[1]} 片（共 ${view.boardsTotal} 片）`].filter(Boolean).join("，");
@@ -1982,35 +1997,37 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
         )}
 
         <h2>三、量測項目總表</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>項目</th>
-              <th>規格</th>
-              <th className="num">平均</th>
-              <th className="num">σ</th>
-              <th className="num">Cpk</th>
-              <th className="num">超規</th>
-            </tr>
-          </thead>
-          <tbody data-testid="report-metrics">
-            {overview.metrics.map((m) => (
-              <tr key={m.key}>
-                <th scope="row">
-                  {m.label} <span className="small">{m.unit}</span>
-                </th>
-                <td>{specText(m)}</td>
-                <td className="num">{fmt(m.mean, 1)}</td>
-                <td className="num">{fmt(m.sd, 1)}</td>
-                <td className="num">
-                  {fmt(m.cpk)}
-                  {m.cpkGroup ? ` ${m.cpkGroup}` : ""}
-                </td>
-                <td className="num">{m.outPct == null ? "—" : `${fmt(m.outPct, 1)} %`}</td>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>規格</th>
+                <th className="num">平均</th>
+                <th className="num">σ</th>
+                <th className="num">Cpk</th>
+                <th className="num">超規</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody data-testid="report-metrics">
+              {overview.metrics.map((m) => (
+                <tr key={m.key}>
+                  <th scope="row">
+                    {m.label} <span className="small">{m.unit}</span>
+                  </th>
+                  <td>{specText(m)}</td>
+                  <td className="num">{fmt(m.mean, 1)}</td>
+                  <td className="num">{fmt(m.sd, 1)}</td>
+                  <td className="num">
+                    {fmt(m.cpk)}
+                    {m.cpkGroup ? ` ${m.cpkGroup}` : ""}
+                  </td>
+                  <td className="num">{m.outPct == null ? "—" : `${fmt(m.outPct, 1)} %`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2>四、不良類型</h2>
         {overview.pareto.length === 0 ? (
@@ -2026,26 +2043,28 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
         )}
 
         <h2>五、交叉驗證（{rel.label}）</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>面向</th>
-              <th>來源</th>
-              <th>判定</th>
-              <th>依據</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rel.checks.map((x) => (
-              <tr key={x.k}>
-                <th scope="row">{x.k}</th>
-                <td>{x.src}</td>
-                <td>{({ ok: "一致／正常", warn: "警示", ng: "異常", na: "—" } as Record<string, string>)[x.st]}</td>
-                <td>{x.ev}</td>
+        <div className="scroll">
+          <table className="checks">
+            <thead>
+              <tr>
+                <th>面向</th>
+                <th>來源</th>
+                <th>判定</th>
+                <th>依據</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rel.checks.map((x) => (
+                <tr key={x.k}>
+                  <th scope="row">{x.k}</th>
+                  <td>{x.src}</td>
+                  <td>{({ ok: "一致／正常", warn: "警示", ng: "異常", na: "—" } as Record<string, string>)[x.st]}</td>
+                  <td className="wrap">{x.ev}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </article>
     </>
   );
@@ -2071,7 +2090,7 @@ function ItemPage(props: {
   onGroup: (g: string) => void;
   onBoard: (b: string) => void;
   onPad: (k: string) => void;
-  bins?: BinsOf;
+  binRows?: (i: number) => ReturnType<typeof computeBinRows>;
   onBoardPad?: (board: string, pad: string) => void;
 }) {
   const { item } = props;
@@ -2181,7 +2200,7 @@ function ItemPage(props: {
       {item.cap && item.cap.groups.length > 1 && <CapGroupTable item={item} onGroup={props.onGroup} />}
 
       <div className="two">
-        <DistPanel item={item} bins={props.bins} onBoardPad={props.onBoardPad} />
+        <DistPanel item={item} binRows={props.binRows} onBoardPad={props.onBoardPad} />
         <GroupPanel item={item} onGroup={props.onGroup} />
       </div>
 
@@ -2362,8 +2381,6 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
   );
 }
 
-/** 直方圖點長條時要用的回合、範圍與項目 */
-interface BinsOf { run: Run; scope: Scope; pick: ItemPick }
 interface DiagSel {
   matrixBy: string;
   boxBy: string;
@@ -3013,13 +3030,13 @@ function CapGroupTable(props: { item: ItemView; onGroup: (g: string) => void }) 
   );
 }
 
-function DistPanel(props: { item: ItemView; bins?: BinsOf; onBoardPad?: (board: string, pad: string) => void }) {
+function DistPanel(props: { item: ItemView; binRows?: (i: number) => ReturnType<typeof computeBinRows>; onBoardPad?: (board: string, pad: string) => void }) {
   const d = props.item.dist;
   // 點長條列出落在這個區間的量測列（標準 I11）；換項目或範圍（分箱改變）就收起
   const binKey = `${props.item.metric}|${d.n}|${d.bins.length}|${d.bins[0] ? d.bins[0].lo : ""}`;
   const [pickBin, setPickBin] = useState<{ key: string; i: number } | null>(null);
   const binSel = pickBin && pickBin.key === binKey ? pickBin.i : null;
-  const { value: binRes, pending: binWait } = useCalc("computeBinRows", props.bins ? [props.bins.run] : [], binSel != null && props.bins ? [props.bins.scope, props.bins.pick, binSel] : null);
+  const binRes = useMemo(() => (binSel != null && props.binRows ? props.binRows(binSel) : null), [binSel, props.binRows]);
   const toggleBin = (i: number) => setPickBin(binSel === i ? null : { key: binKey, i });
   // 換項目或範圍時清掉選取；不清的話切回原項目，舊的區間清單會自己重開（#277 code-review）
   useEffect(() => {
@@ -3074,7 +3091,7 @@ function DistPanel(props: { item: ItemView; bins?: BinsOf; onBoardPad?: (board: 
       {bins.length === 0 ? (
         <p className="mute">沒有資料</p>
       ) : (
-        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role={props.bins ? "group" : "img"} data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
+        <svg ref={svgRef} className="hist" viewBox={`0 0 ${W} ${H}`} role={props.binRows ? "group" : "img"} data-testid="hist" data-w={W} aria-label={`直方圖：${d.n} 筆，平均 ${fmt(d.mean)}`}>
           {yt.ticks.filter((v) => Number.isInteger(v)).map((v) => (
             <g key={"y" + v}>
               <line className="grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -3089,15 +3106,15 @@ function DistPanel(props: { item: ItemView; bins?: BinsOf; onBoardPad?: (board: 
               width={Math.max(0, x(b.hi) - x(b.lo) - 2)}
               y={y(b.count)}
               height={H - B - y(b.count)}
-              className={(props.bins && b.count ? "hit" : "") + (binSel === i ? " on" : "")}
+              className={(props.binRows && b.count ? "hit" : "") + (binSel === i ? " on" : "")}
               data-i={i}
-              data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆${props.bins && b.count ? "\n點一下列出這些焊墊" : ""}`}
-              tabIndex={props.bins && b.count ? 0 : undefined}
-              role={props.bins && b.count ? "button" : undefined}
-              aria-label={props.bins && b.count ? `${fmt(b.lo, 1)}–${fmt(b.hi, 1)}，${fmtInt(b.count)} 筆，列出這些焊墊` : undefined}
-              aria-pressed={props.bins && b.count ? binSel === i : undefined}
-              onClick={props.bins && b.count ? () => toggleBin(i) : undefined}
-              onKeyDown={props.bins && b.count ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleBin(i); } } : undefined}
+              data-tip={`${fmt(b.lo, 1)}–${fmt(b.hi, 1)}\n${fmtInt(b.count)} 筆${props.binRows && b.count ? "\n點一下列出這些焊墊" : ""}`}
+              tabIndex={props.binRows && b.count ? 0 : undefined}
+              role={props.binRows && b.count ? "button" : undefined}
+              aria-label={props.binRows && b.count ? `${fmt(b.lo, 1)}–${fmt(b.hi, 1)}，${fmtInt(b.count)} 筆，列出這些焊墊` : undefined}
+              aria-pressed={props.binRows && b.count ? binSel === i : undefined}
+              onClick={props.binRows && b.count ? () => toggleBin(i) : undefined}
+              onKeyDown={props.binRows && b.count ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleBin(i); } } : undefined}
             />
           ))}
           <line className="axis" x1={L} x2={W - R} y1={H - B} y2={H - B} />
@@ -3110,7 +3127,6 @@ function DistPanel(props: { item: ItemView; bins?: BinsOf; onBoardPad?: (board: 
           {vline(tgt, "tgt", "目標", tgtLow)}
         </svg>
       )}
-      {binWait && !binRes && <p className="mute small" role="status">計算這個區間的焊墊中…</p>}
       {binRes && (
         <div className="binlist" data-testid="hist-bin">
           <p className="zoombar small">
@@ -3230,6 +3246,7 @@ function GroupPanel(props: { item: ItemView; onGroup: (g: string) => void }) {
 /* ── 第 3 層「細節」 ─────────────────────────────────────────── */
 
 function DetailPage(props: {
+  layout?: LayoutInfo;
   detail: DetailView;
   metrics: MetricSummary[];
   setMetric: (m: string) => void;
@@ -3277,11 +3294,11 @@ function DetailPage(props: {
       </div>
 
       <div className="two wide-first">
-        <BoardMap detail={d} onSpot={props.setSpot} mode={props.mode} setMode={props.setMode} />
+        <BoardMap detail={d} layout={props.layout} onSpot={props.setSpot} mode={props.mode} setMode={props.setMode} />
         <PadCard detail={d} />
       </div>
 
-      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} />
+      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} link={{ level: d.map.level, key: d.pad ? d.pad.key : null, onPick: props.setSpot }} />
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} spec={(props.metrics.find((m) => m.key === d.metric) || { spec: null }).spec} unit={d.unit} pfm={props.stats?.pfm ?? null} />}
       {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
 
@@ -3424,14 +3441,42 @@ function useMapView(W: number, H: number, key: string) {
   };
 }
 
-function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
+/** 實際焊墊的外形（SVG path）；座標換算由呼叫端提供 */
+function padPath(list: LayoutShape[], X: (x: number) => number, Y: (y: number) => number, k: number) {
+  const n = (v: number) => v.toFixed(2);
+  return list
+    .map((p) => {
+      if (p.c) { const r = n(p.c[2] * k), d = n(p.c[2] * 2 * k); return `M${n(X(p.c[0]) - p.c[2] * k)} ${n(Y(p.c[1]))}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 -${d} 0z`; }
+      return "M" + (p.q || []).map(([x, y]) => `${n(X(x))} ${n(Y(y))}`).join("L") + "z";
+    })
+    .join("");
+}
+/** 放大到這個倍率以上，元件改用實際焊墊外形上色；全板時焊墊太小，維持方塊才看得到、點得到 */
+const REAL_PAD_ZOOM = 2.5;
+
+function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
   const { detail: d } = props;
-  const { points, box, level } = d.map;
+  const { points, level } = d.map;
+  const [showPads, setShowPads] = useState(true);
+  const geo = useMemo(() => layoutShapes(props.layout), [props.layout]);
+  const shapes = showPads && level !== "none" ? geo : null;
+  const box = shapes ? [Math.min(d.map.box[0], shapes.box[0]), Math.min(d.map.box[1], shapes.box[1]), Math.max(d.map.box[2], shapes.box[2]), Math.max(d.map.box[3], shapes.box[3])] : d.map.box;
   const title = d.board ? `板面位置圖：${d.label}（${d.board}）` : `板面位置圖：${d.label}（各板平均）`;
   const W = 680, P = 14;
   const bw = Math.max(box[2] - box[0], 1), bh = Math.max(box[3] - box[1], 1);
   const H = Math.round(Math.min(460, Math.max(220, (W * bh) / bw)));
   const mv = useMapView(W, H, box.join(","));
+  const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
+  const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
+  const X = (x: number) => ox + (x - box[0]) * k;
+  const Y = (y: number) => oy + (box[3] - y) * k;
+  // 整塊板的焊墊只在圖檔或板面範圍改變時重畫
+  const bg = useMemo(
+    () => (shapes ? { pads: padPath(shapes.pads, X, Y, k), outline: shapes.outline.map((q) => `M${X(q[0]).toFixed(2)} ${Y(q[1]).toFixed(2)}L${X(q[2]).toFixed(2)} ${Y(q[3]).toFixed(2)}`).join("") } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shapes, box.join(","), k],
+  );
+  const real = shapes && level === "comp" && mv.view.s >= REAL_PAD_ZOOM ? shapes : null;
   if (level === "none" || !points.length) {
     return (
       <div className="card">
@@ -3444,10 +3489,6 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
       </div>
     );
   }
-  const k = Math.min((W - 2 * P) / bw, (H - 2 * P) / bh);
-  const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
-  const X = (x: number) => ox + (x - box[0]) * k;
-  const Y = (y: number) => oy + (box[3] - y) * k;
   const fill = (p: MapPoint) => (p.t < 0 ? `color-mix(in srgb, var(--lo) ${Math.round(-p.t * 100)}%, var(--panel))` : `color-mix(in srgb, var(--hi) ${Math.round(p.t * 100)}%, var(--panel))`);
   const sel = d.pad ? d.pad.key : null;
   const nBad = points.filter((p) => p.bad).length;
@@ -3490,13 +3531,24 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
         <button type="button" className="btn sm" onClick={mv.zoomIn} disabled={mv.view.s >= 12} aria-label="放大">＋</button>
         <button type="button" className="btn sm" onClick={mv.zoomOut} disabled={mv.view.s <= 1} aria-label="縮小">－</button>
         <button type="button" className="btn sm" onClick={mv.reset} disabled={mv.view.s <= 1}>全板</button>
+        {geo && (
+          <label>
+            <input type="checkbox" checked={showPads} onChange={(e) => setShowPads(e.target.checked)} data-testid="bmap-pads" /> 顯示實際焊墊
+          </label>
+        )}
         <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
       </div>
       <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
+        {bg && shapes && (
+          <g className="gerber" data-testid="bmap-gerber" data-pads={shapes.pads.length} aria-hidden="true">
+            {bg.outline && <path className="edge" d={bg.outline} />}
+            <path className="pads" d={bg.pads} />
+          </g>
+        )}
         {points.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
-          const cls = "spot" + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
+          const cls = "spot" + (shapes ? " geo" : "") + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
           // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）
           const a11y = {
@@ -3511,6 +3563,19 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
               }
             },
           } as const;
+          const own = real ? real.refs[p.key] : undefined;
+          if (real && own) {
+            // 點選範圍仍是整顆元件的方塊，焊墊之間的空隙也點得到
+            const xs = own.flatMap((i) => { const s = real.pads[i]; return s.c ? [s.c[0] - s.c[2], s.c[0] + s.c[2]] : (s.q || []).map((q) => q[0]); });
+            const ys = own.flatMap((i) => { const s = real.pads[i]; return s.c ? [s.c[1] - s.c[2], s.c[1] + s.c[2]] : (s.q || []).map((q) => q[1]); });
+            const x0 = X(Math.min(...xs)), x1 = X(Math.max(...xs)), y0 = Y(Math.max(...ys)), y1 = Y(Math.min(...ys));
+            return (
+              <g key={p.key} className={cls} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y}>
+                <rect className="grab" x={x0 - 2} y={y0 - 2} width={x1 - x0 + 4} height={y1 - y0 + 4} />
+                <path d={padPath(own.map((i) => real.pads[i]), X, Y, k)} />
+              </g>
+            );
+          }
           return p.round ? (
             <circle key={p.key} className={cls} cx={X(p.x)} cy={Y(p.y)} r={w / 2} style={{ fill: fill(p) }} data-key={p.key} data-tip={tip} onClick={() => !mv.wasDrag() && props.onSpot(p.key)} {...a11y} />
           ) : (
@@ -3521,6 +3586,7 @@ function BoardMap(props: { detail: DetailView; onSpot: (k: string) => void; mode
       <p className="small" data-testid="bmap-how">
         每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
         紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
+        {shapes && `底圖是板面圖檔的 ${shapes.pads.length.toLocaleString("zh-Hant")} 個焊墊${level === "comp" ? `；放大到 ${REAL_PAD_ZOOM} 倍以上，元件改以自己的實際焊墊上色，同一顆元件的焊墊同色（座標檔只有元件位置，分不出是哪一腳）` : ""}。`}
       </p>
       <p className="legend">
         <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}
@@ -3640,7 +3706,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
 
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 
-function RelationsPage(props: { big: boolean; rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; onPad?: (board: string | null, pad: string) => void }) {
+function RelationsPage(props: { rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; onPad?: (board: string | null, pad: string) => void }) {
   const { rel } = props;
   return (
     <section className="page l4" aria-labelledby="h-l4">
@@ -3718,7 +3784,7 @@ function RelationsPage(props: { big: boolean; rel: RelationsView; metrics: Metri
           <FmCard fm={props.issx.fm} />
         </div>
       )}
-      {props.deep && <DeepCards big={props.big} x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} onPad={props.onPad} />}
+      {props.deep && <DeepCards x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} onPad={props.onPad} />}
     </section>
   );
 }
