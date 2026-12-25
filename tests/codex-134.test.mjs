@@ -55,7 +55,7 @@ test("第 1 項：取代回合保留原 cfg 開孔／階梯／幾何／規格，
   prev.cfg.geometryPads = ["U2-1", "U2-2"];
   prev.cfg.specs = { ...prev.cfg.specs, volume: { lsl: 55, usl: 145, tgt: 100 } };
   prev.cfg.specSrc = "part";
-  prev.cfg.partSpec = { id: "spec1", part: "P1" };
+  prev.cfg.partSpec = { id: "spec1", part: "P1", groups: {} };
   prev.cfg.specsG = { "U2 BGA": { volume: { lsl: 60, usl: 140, tgt: 100 } } };
   prev.cfg.htol = { lo: 70, hi: 130 };
   prev.cfg.sqDir = "X";
@@ -71,7 +71,7 @@ test("第 1 項：取代回合保留原 cfg 開孔／階梯／幾何／規格，
   assert.deepEqual(kept.cfg.geometryPads, ["U2-1", "U2-2"], "幾何保留");
   assert.deepEqual(kept.cfg.specs.volume, { lsl: 55, usl: 145, tgt: 100 }, "規格保留");
   assert.equal(kept.cfg.specSrc, "part");
-  assert.deepEqual(kept.cfg.partSpec, { id: "spec1", part: "P1" });
+  assert.deepEqual(kept.cfg.partSpec, { id: "spec1", part: "P1", groups: {} });
   assert.deepEqual(kept.cfg.specsG, prev.cfg.specsG);
   assert.deepEqual(kept.cfg.htol, { lo: 70, hi: 130 });
   assert.equal(kept.cfg.sqDir, "X");
@@ -94,8 +94,8 @@ function setVal(w, el, v) {
   Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
   el.dispatchEvent(new w.Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
 }
-async function answerAsk(w, d, values) {
-  const ask = await until(() => d.querySelector("[data-testid=file-ask]"), "補填詢問");
+async function answerAsk(w, d, values, text) {
+  const ask = await until(() => { const a = d.querySelector("[data-testid=file-ask]"); return a && (!text || text.test(a.textContent)) && a; }, "補填詢問");
   const inputs = [...ask.querySelectorAll("input")];
   assert.equal(inputs.length, values.length, `詢問欄位數：${ask.textContent}`);
   inputs.forEach((inp, i) => setVal(w, inp, values[i]));
@@ -124,10 +124,8 @@ test("第 3、4 項：換座標檔途中缺開孔尺寸，補填後沿用座標�
     const buf = enc(csv);
     Object.defineProperty(inp, "files", { configurable: true, value: [{ name: "zsf_TOP.csv", arrayBuffer: async () => buf.buffer.slice(0) }] });
     inp.dispatchEvent(new w.Event("change", { bubbles: true }));
-    await answerAsk(w, d, ["120"]); // 鋼板厚度
-    const apAsk = await until(() => d.querySelector("[data-testid=file-ask]"), "問開孔尺寸");
-    assert.match(apAsk.textContent, /開孔尺寸/);
-    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5", "0.5", "0.5"]); // C1、C2、U1
+    await answerAsk(w, d, ["120"], /鋼板厚度/); // 鋼板厚度
+    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5", "0.5", "0.5"], /開孔尺寸/); // C1、C2、U1
     await until(() => d.querySelector(".readout"), "載入完成");
     assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/);
 
@@ -136,9 +134,7 @@ test("第 3、4 項：換座標檔途中缺開孔尺寸，補填後沿用座標�
     setVal(w, panel.querySelector("[aria-label=座標檔料號]"), "LP");
     const use = await until(() => [...panel.querySelectorAll("li")].find((li) => /LP V1 TOP/.test(li.textContent)), "列出座標檔");
     btn(use, "使用").click();
-    const ask2 = await until(() => d.querySelector("[data-testid=file-ask]"), "換座標檔途中問開孔");
-    assert.match(ask2.textContent, /C0402/);
-    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5"]); // C0402、QFN16
+    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5"], /C0402/); // C0402、QFN16
     const readout = await until(() => { const r = d.querySelector(".readout"); return r && /座標檔：LP V1 TOP/.test(r.textContent) && r; }, "補填後套用座標檔");
     assert.ok(readout);
     assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/, "取代原回合，不多一個");
