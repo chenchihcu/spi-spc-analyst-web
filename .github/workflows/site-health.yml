@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+  # 改到檢查本身時先試跑一次，確認讀得到網址、連得上網站
+  pull_request:
+    paths:
+      - .github/workflows/site-health.yml
+      - tools/site-health.mjs
 
 permissions:
   contents: read
@@ -17,6 +22,8 @@ jobs:
     if: github.repository == 'chenchihcu/spi-spc-analyst-web'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      HAS_KEY: ${{ secrets.GOLDEN_DATA_TOKEN != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -28,7 +35,17 @@ jobs:
         with:
           node-version: 22
 
+      # 網址含個人名稱，放在私人 repo 的 site-url.txt。fork 來的 PR 沒有金鑰，只顯示警告；金鑰到期則這一步失敗並寄信。
+      - name: Read site address (private repository, read only)
+        if: env.HAS_KEY == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: chenchihcu/spi-spc-golden-data
+          token: ${{ secrets.GOLDEN_DATA_TOKEN }}
+          path: .site-config
+          sparse-checkout: site-url.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Check production site
-        env:
-          SITE_URL: ${{ secrets.SITE_URL }}
-        run: node tools/site-health.mjs
+        run: node tools/site-health.mjs .site-config/site-url.txt

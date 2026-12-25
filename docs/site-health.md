@@ -10,13 +10,12 @@
 
 不通知的情況：AI 供應商自己的失敗（`/api/analyze` 回 502）、帳密錯誤、檔案格式不正確、瀏覽器裡的畫面錯誤。
 
-## 設定（一次）
+## 設定
 
-到程式庫的 Settings → Secrets and variables → Actions → New repository secret，名稱 `SITE_URL`，內容是正式站網址（以 `https://` 開頭）。沒設定時排程只顯示警告、不寄信。程式庫與執行紀錄都是公開的，網址不要寫進檔案。
-
-收信：GitHub 個人設定 → Notifications → Actions 要開啟 Email。
-
-設定後到 Actions → Site health → Run workflow 手動執行一次，看到「網站正常」就完成。
+- 網址寫在私人 repo `chenchihcu/spi-spc-golden-data` 的 `site-url.txt`，用既有的唯讀金鑰 `GOLDEN_DATA_TOKEN` 讀取（使用者 2026-12-25 同意）。換網址時改那個檔案。程式庫與執行紀錄都是公開的，網址不要寫進本 repo。
+- 金鑰約一年到期；到期後讀不到網址，檢查會失敗並寄信，換新金鑰即恢復。
+- 收信：GitHub 個人設定 → Notifications → Actions 要開啟 Email。
+- 手動試跑：Actions → Site health → Run workflow。改到檢查程式的 PR 也會自動試跑一次。
 
 ## 收到信以後
 

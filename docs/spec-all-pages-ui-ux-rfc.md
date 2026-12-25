@@ -97,7 +97,7 @@
 
 #### 現況證據
 
-本次頁面觀察為[正式站問題偵測頁](https://spi-spc-analyst.chihfu-chen-tw.workers.dev/#issues)唯讀檢視；呈現邏輯可對照 [`spi-spc.html`](../spi-spc.html) 的 `#p-issues`、`renderIssues()` 與 `renderPmap()`。
+本次頁面觀察為正式站問題偵測頁（`#issues`，網址不公開）唯讀檢視；呈現邏輯可對照 [`spi-spc.html`](../spi-spc.html) 的 `#p-issues`、`renderIssues()` 與 `renderPmap()`。
 
 - **FACT — 正式站唯讀畫面**：問題偵測頁提供問題總數與嚴重度摘要、板／元件群組問題地圖、嚴重度和面向篩選、展開／收合證據卡、逐批顯示，以及 Markdown／CSV／XLSX 匯出。畫面標示 v10.11.2；正式站版本標籤與本機程式碼的精確對應未驗證。
 - **FACT — 修正前水平溢出重現**：在正式站 v10.11.2 的 `#issues` 頁，以唯讀瀏覽器設定視口後量測到以下整頁寬度。`clientWidth` 與 `innerWidth` 相差為瀏覽器垂直捲軸保留的寬度；四個視口皆是 `documentElement.scrollWidth > clientWidth`。
