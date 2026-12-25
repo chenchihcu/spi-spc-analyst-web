@@ -4,12 +4,12 @@ import { currentAnalysisResult, nextFrame, scopedFindings } from "../render/issu
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
 import { initAiPage } from "../ui/ai.mjs";
-import { updateSettingsUi } from "../ui/boot-share.mjs";
+import { updateSettingsUi } from "../next/boot-share.mjs";
 import { PLACE, closeModal, curRun, openModal, renderRuns, saveRunsSoon, toast } from "../ui/data-import.mjs";
 import { $ } from "./dom.mjs";
 import { RecDB, runSrc, srcLine, updateLoadStates } from "../ui/records-db.mjs";
 import { boardStatsCsvFile, defectPadsCsvFile } from "../render/export-data.mjs";
-import { APP, zoneCounts } from "../ui/shell.mjs";
+import { APP, zoneCounts } from "../next/shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
 function reportMd(place=PLACE,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;

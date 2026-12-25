@@ -7,7 +7,7 @@ import { divColor, inkOn } from "./pareto-cross.mjs";
 import { esc, toast } from "../ui/data-import.mjs";
 import { $, $$, css } from "../next/dom.mjs";
 import { save } from "../next/report-export.mjs";
-import { ZCOL, baseOpts, chartCaptionFontPx, charts, fillSelect, getExtStats, mk, normalizeRelChart, persist, recompute, syncControls } from "../ui/shell.mjs";
+import { ZCOL, baseOpts, chartCaptionFontPx, charts, fillSelect, getExtStats, mk, normalizeRelChart, persist, recompute, syncControls } from "../next/shell.mjs";
 /* ---------- 熱圖點選下鑽 ---------- */
 
 
