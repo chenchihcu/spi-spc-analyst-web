@@ -869,7 +869,7 @@ async function generateReportPdfBlob(opts={}){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
         checkBreak(66);
-        printText(`滑動視窗 Cpk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
+        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
