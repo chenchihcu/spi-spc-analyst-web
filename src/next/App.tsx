@@ -369,6 +369,7 @@ export function App() {
               className={"step" + (layer === l.key ? " on" : "") + (l.key === "report" ? " side" : "")}
               aria-current={layer === l.key ? "page" : undefined}
               disabled={l.key !== "load" && !started}
+              data-ui-smoke={l.key !== "load" && !started ? "skip" : undefined}
               title={l.key !== "load" && !started ? "載入資料並開始分析後可用" : undefined}
               onClick={() => go(l.key)}
             >
@@ -876,7 +877,7 @@ function LoadPage(props: {
           </h2>
           <div className="form">
             {TRACE_FIELDS.map((f) => (
-              <label key={f.key} className={"field" + (f.required && !trace[f.key].trim() ? " need" : "") + (props.locked.includes(f.key) || f.auto ? " lock" : "")}>
+              <label key={f.key} className={"field" + (run && f.required && !trace[f.key].trim() ? " need" : "") + (!run || props.locked.includes(f.key) || f.auto ? " lock" : "")}>
                 <span>
                   {f.label}
                   {f.required ? "＊" : ""}
@@ -886,6 +887,7 @@ function LoadPage(props: {
                   value={trace[f.key]}
                   onChange={f.auto ? undefined : (e) => setTrace({ ...trace, [f.key]: e.target.value })}
                   aria-required={f.required}
+                  disabled={!run}
                   readOnly={f.auto || props.locked.includes(f.key)}
                   placeholder={f.auto ? "載入量測資料後自動算出" : undefined}
                   title={f.auto ? "依量測資料的板數自動算出，不能手動填寫" : undefined}
