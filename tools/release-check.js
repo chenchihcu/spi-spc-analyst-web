@@ -56,12 +56,10 @@ try {
 // 3. 除錯殘留
 {
   const pats = { "console 輸出": /console\.(log|debug|warn|error)\(/g, debugger: /\bdebugger\s*;/g, "alert()": /\balert\(/g, "TODO/FIXME": /\b(TODO|FIXME|HACK|XXX)\b/g, "本機位址": /localhost|127\.0\.0\.1|0\.0\.0\.0/g };
-  // 下列五條是故障時的可見診斷／防呆紀錄；只允許這些精確呼叫，其他 console 輸出仍須審查。
+  // 下列是故障時的可見診斷／防呆紀錄；只允許這些精確呼叫，其他 console 輸出仍須審查。
   const approvedDiagnostics = [
     'console.warn("3D 錫膏模擬未繪出畫面：",why,d)',
     'console.error("3D 頁側欄更新失敗：",e)',
-    'console.warn("未知匯出項目：",type)',
-    'console.warn("Export item error:", t, e)',
     'console.warn("問題偵測進度回報失敗：",e)'
   ];
   // 判斷是否有後端的那一行（HAS_API）刻意列出本機位址，供本機測試分享功能，不算殘留

@@ -132,6 +132,8 @@ test("選元件 → 分析、問題清單、報告、AI 與匯出都是同一範
   const md = H.reportMd();
   assert.match(md, /分析範圍：元件 U2（群組 U2 BGA）/);
   assert.match(md, new RegExp(`納入分析筆數：${nU2} 筆`));
+  assert.ok(md.includes(`## 二、問題偵測清單（共 ${SF.length} 項）`), "報告問題數只計範圍內發現");
+  assert.equal(H.currentAnalysisResult().evidenceCount, SF.length, "主數字只計範圍內發現");
   const sec7 = md.slice(md.indexOf("## 七、DFM 開孔建議"), md.indexOf("## 八、資料範圍揭露"));
   assert.match(sec7, /U2 BGA/);
   assert.doesNotMatch(sec7, /C 0402|R 0603/, "報告第七章 DFM 不可包含範圍外群組");

@@ -53,16 +53,16 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 ## 版面與 CSS
 
 - **同權重 CSS 後者勝**：`@media (pointer:coarse)` 的 44px 覆寫要放在基礎規則之後；按鈕不寫行內 `min-height`（會蓋過觸控規則）。
-  - 檢查：`tests/mobile-layout.test.mjs` 測試 7。
+  - 檢查：實際畫面流程（`npm run verify:ui`）。
   - 出處：v10.3.1 F1、F3、F5。
 - **grid／flex 不可被內容撐寬**：grid 欄寬用 `minmax(0,1fr)`（隱式 `auto` 欄會被最小內容撐開，子項 `max-width` 單獨無效）；flex 子項含長文字時加 `min-width:0`；`select` 設 `max-width:100%`。
-  - 檢查：`tests/mobile-layout.test.mjs` 測試 7b、8b；320px 下 `scrollWidth === clientWidth`。
+  - 檢查：實際畫面流程（`npm run verify:ui`）；320px 下 `scrollWidth === clientWidth`。
   - 出處：#31、#32、v10.3.1 F2、v10.3.3（製程能力與匯入頁 320px 溢出）。
 - **自繪 canvas 的 CSS 尺寸要固定**：依 `getBoundingClientRect` 設 `canvas.width = W*dpr` 時，canvas 必須有 CSS `width`／`height`，否則每次重畫放大 dpr 倍。
-  - 檢查：同一頁進出 3 次寬度不變；`tests/mobile-layout.test.mjs` 測試 8a。
+  - 檢查：同一頁進出 3 次寬度不變；實際畫面流程（`npm run verify:ui`）。
   - 出處：v10.3.3 LISA 圖在 dpr 2 下 1200 → 2400 → 4800px。
 - **固定白底區塊要固定 token**：列印用的白紙（`.report-preview`）裡的行內 `var(--*)` 會跟著深色主題變深；在該範圍重新宣告明亮 token。圖例文字用一般字色，系列色只放在符號上。
-  - 檢查：深色模式下報告頁文字對比 ≥ 4.5；`tests/mobile-layout.test.mjs` 測試 8d、8e。
+  - 檢查：深色模式下報告頁文字對比 ≥ 4.5；實際畫面流程（`npm run verify:ui`）。
   - 出處：v10.3.3（深色模式報告判定框對比 1.2）。
 - **使用者可見文案只用中文標題、不附英文譯名**：介面、報告預覽、PDF 與匯出標題中，「中文（English）」或「中文 (English)」只保留中文部分。無括號的專名、單位、標準號、檔名保留（例如 Cpk、DFM、SPI、CSV、Johnson、ISO 21747、µm）。不新增「怎麼看」或只重複標題的教學副標。畫面已能顯示正確結果時，仍刪掉拿掉後不改變判讀的靜態標籤：與所在頁籤同名的前綴、口號、把輸入框已寫的欄位再列一次、只寫對象稱謂的說明。計算結果列、空狀態、錯誤與會改變判讀的警示句保留。
   - 檢查：`tests/ui-copy.test.mjs` 只擋已知禁用字串，通過仍要逐句看靜態標籤。拿掉後合格、數值、範圍或必做動作的判讀不變，就刪。
@@ -96,9 +96,9 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 
 ## 測試環境
 
-**動手前先完整讀過 `.claude/rules/test-env.md`**：修改或除錯 `src/`、`lib/`、`tests/`、`tools/`、`spi-spc.html` 或建置流程之前。已載入就不重讀。
+**動手前先完整讀過 `.claude/rules/test-env.md`**：修改或除錯 `src/`、`lib/`、`tests/`、`tools/` 或建置流程之前。已載入就不重讀。
 
-- 改程式一律改 `src/`，再執行 `node tools/build-spa.mjs`，並一併提交產生的 `spi-spc.html`；不手改 `spi-spc.html`。
+- 改程式一律改 `src/`；頁面於 build 時打包，沒有需要提交的建置產物。
 - 正式程式不含測試掛鉤（`window.SPI_TEST_HOOK`、`module.exports`）。
 - 非同步測試用帶逾時的條件輪詢，不用固定休眠。
 
