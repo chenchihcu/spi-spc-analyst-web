@@ -1,5 +1,5 @@
 /* 展示層：雲端上傳與料號規格管理抽屜（複用 /api/records 與 lib/records-core、lib/part-spec-core 驗證） */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, checkMeta, partSpecBodyCheck, partSpecCanon, partSpecCheck } from "./engine.mjs";
 import type { PartSpecWin } from "./engine.mjs";
@@ -213,10 +213,16 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  // 清單外高 #9：refresh 競態 guard——只有最新一次、且料號未變的回應能寫入草稿
+  const refreshSeq = useRef(0);
+  const partRef = useRef(part);
+  partRef.current = part;
+  const dirtyRef = useRef(false);
 
   /** 以預設版本為底稿；沒有預設版時用內建起始值 */
-  async function loadBase(f: NonNullable<ReturnType<typeof getFetch>>, def: CloudRecord | undefined) {
+  async function loadBase(f: NonNullable<ReturnType<typeof getFetch>>, def: CloudRecord | undefined, seq: number) {
     if (!def) {
+      if (seq !== refreshSeq.current) return;
       setBase(null);
       setRows(initRows());
       setGroups({});
@@ -225,6 +231,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
     }
     const sc = partSpecBodyCheck(await fetchBytes(f, def, `規格 v${def.ver} `), { part: def.part });
     if (sc.error || !sc.spec) throw new Error(sc.error || "規格檔格式不正確");
+    if (seq !== refreshSeq.current) return; // 已被更新的 refresh 取代
     const sp = sc.spec;
     const r: Record<string, SpecRow> = {};
     for (const k of PART_SPEC_METRICS) r[k] = rowOf(sp.specs[k]);
@@ -241,14 +248,17 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
 
   async function refresh(p: string, keepDraft = false) {
     const f = getFetch();
+    const seq = ++refreshSeq.current;
     if (!f || !p.trim()) { setSpecs([]); return; }
     try {
       const { specs: list, isAdmin: admin } = await listSpecsInfo(f, p.trim());
+      if (seq !== refreshSeq.current || partRef.current.trim() !== p.trim()) return; // 慢回應不覆寫新料號
       setSpecs(list);
       setIsAdmin(admin);
-      if (!keepDraft) await loadBase(f, list.find((x) => x.isDefault));
+      // 使用者已開始編輯草稿時不覆寫（keepDraft 或 dirty）
+      if (!keepDraft && !dirtyRef.current) await loadBase(f, list.find((x) => x.isDefault), seq);
     } catch (ex) {
-      setErr(errText(ex));
+      if (seq === refreshSeq.current) setErr(errText(ex));
     }
   }
 
@@ -272,7 +282,10 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
   }
 
   useEffect(() => {
-    refresh(part);
+    dirtyRef.current = false;
+    const t = setTimeout(() => refresh(part), 250); // debounce：打字中不連續查詢
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [part]);
 
   async function makeDefault(id: string) {
@@ -282,6 +295,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
     setErr("");
     try {
       await setDefaultSpec(f, id);
+      dirtyRef.current = false; // 明確設預設：表單改用該版本底稿
       await refresh(part);
       setMsg("已設為預設規格，表單已改用這個版本為底稿");
       props.onSaved(part.trim());
@@ -369,17 +383,17 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
           <form onSubmit={submit} className="spec-form">
             <b>{isAdmin ? "新增料號規格版本（建立後自動設為預設）" : "新增料號規格版本（預設版本由管理者指定）"}</b>
             <div className="form">
-              <label className="field"><span>參考鋼板厚度（µm）</span><input type="number" min="30" max="300" value={stencilRef} onChange={(e) => setStencilRef(e.target.value)} /></label>
-              <label className="field"><span>版本備註</span><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+              <label className="field"><span>參考鋼板厚度（µm）</span><input type="number" min="30" max="300" value={stencilRef} onChange={(e) => { dirtyRef.current = true; setStencilRef(e.target.value); }} /></label>
+              <label className="field"><span>版本備註</span><input value={note} onChange={(e) => { dirtyRef.current = true; setNote(e.target.value); }} /></label>
             </div>
             <div className="spec-grid">
               <span className="mute small">項目</span><span className="mute small">LSL</span><span className="mute small">目標</span><span className="mute small">USL</span>
               {PART_SPEC_METRICS.map((k) => (
                 <div className="spec-row" key={k}>
                   <span>{METRIC_LABELS[k] || k}</span>
-                  <input aria-label={`${METRIC_LABELS[k]} LSL`} value={rows[k].lsl} onChange={(e) => setRows({ ...rows, [k]: { ...rows[k], lsl: e.target.value } })} />
-                  <input aria-label={`${METRIC_LABELS[k]} 目標`} value={rows[k].tgt} onChange={(e) => setRows({ ...rows, [k]: { ...rows[k], tgt: e.target.value } })} />
-                  <input aria-label={`${METRIC_LABELS[k]} USL`} value={rows[k].usl} onChange={(e) => setRows({ ...rows, [k]: { ...rows[k], usl: e.target.value } })} />
+                  <input aria-label={`${METRIC_LABELS[k]} LSL`} value={rows[k].lsl} onChange={(e) => { dirtyRef.current = true; setRows({ ...rows, [k]: { ...rows[k], lsl: e.target.value } }); }} />
+                  <input aria-label={`${METRIC_LABELS[k]} 目標`} value={rows[k].tgt} onChange={(e) => { dirtyRef.current = true; setRows({ ...rows, [k]: { ...rows[k], tgt: e.target.value } }); }} />
+                  <input aria-label={`${METRIC_LABELS[k]} USL`} value={rows[k].usl} onChange={(e) => { dirtyRef.current = true; setRows({ ...rows, [k]: { ...rows[k], usl: e.target.value } }); }} />
                 </div>
               ))}
             </div>
@@ -391,9 +405,9 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
                 Object.entries(ov).map(([k, r]) => (
                   <div className="spec-row" key={g + "|" + k}>
                     <span>{g} · {METRIC_LABELS[k] || k}</span>
-                    <input aria-label={`${g} ${METRIC_LABELS[k]} LSL`} value={r.lsl} onChange={(e) => editOverride(g, k, "lsl", e.target.value)} />
-                    <input aria-label={`${g} ${METRIC_LABELS[k]} 目標`} value={r.tgt} onChange={(e) => editOverride(g, k, "tgt", e.target.value)} />
-                    <input aria-label={`${g} ${METRIC_LABELS[k]} USL`} value={r.usl} onChange={(e) => editOverride(g, k, "usl", e.target.value)} />
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} LSL`} value={r.lsl} onChange={(e) => { dirtyRef.current = true; editOverride(g, k, "lsl", e.target.value); }} />
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} 目標`} value={r.tgt} onChange={(e) => { dirtyRef.current = true; editOverride(g, k, "tgt", e.target.value); }} />
+                    <input aria-label={`${g} ${METRIC_LABELS[k]} USL`} value={r.usl} onChange={(e) => { dirtyRef.current = true; editOverride(g, k, "usl", e.target.value); }} />
                     <button type="button" className="btn ghost" onClick={() => removeOverride(g, k)} aria-label={`移除 ${g} ${METRIC_LABELS[k]} 覆寫`}>移除</button>
                   </div>
                 )),

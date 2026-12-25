@@ -502,6 +502,24 @@ const detGenOf = new WeakMap();
 let detGenN = 0;
 const detPending = new Map(); // seq → { resolve, rows, sig, onStage }
 let detWorkerFactory = null; // 測試注入假 Worker
+let detTimeoutMs = 30000; // 無進度逾時（清單外高 #7）：階段訊息會重置計時，卡死才觸發
+function killDetWorker() {
+  const w = detWorker;
+  detWorker = null;
+  detLoadedGen = 0;
+  if (w && typeof w.terminate === "function") { try { w.terminate(); } catch { /* 已終止 */ } }
+}
+function armDetTimeout(seq) {
+  const job = detPending.get(seq);
+  if (!job) return;
+  clearTimeout(job.timer);
+  job.timer = setTimeout(() => {
+    if (!detPending.has(seq)) return;
+    detPending.delete(seq);
+    killDetWorker(); // 卡死的 Worker 不留，下次請求重建
+    job.resolve("fallback");
+  }, detTimeoutMs);
+}
 
 function genOfRows(rows) {
   let g = detGenOf.get(rows);
@@ -517,7 +535,8 @@ function getDetWorker() {
       const d = e.data || {};
       const job = detPending.get(d.seq);
       if (!job) return; // 過期或已取消的結果直接丟棄
-      if (d.op === "stage") { if (job.onStage) job.onStage(d.i, d.n, d.t); return; }
+      if (d.op === "stage") { armDetTimeout(d.seq); if (job.onStage) job.onStage(d.i, d.n, d.t); return; }
+      clearTimeout(job.timer);
       detPending.delete(d.seq);
       if (d.op === "err" || d.gen !== job.gen) { job.resolve("fallback"); return; }
       const F = d.F;
@@ -530,12 +549,14 @@ function getDetWorker() {
       bySig.set(job.sig, F);
       job.resolve("worker");
     };
-    detWorker.onerror = () => {
+    const onWorkerError = () => {
       detWorker = false;
       detLoadedGen = 0;
-      for (const job of detPending.values()) job.resolve("fallback");
+      for (const job of detPending.values()) { clearTimeout(job.timer); job.resolve("fallback"); }
       detPending.clear();
     };
+    detWorker.onerror = onWorkerError;
+    detWorker.onmessageerror = onWorkerError; // 訊息反序列化失敗同樣降級，不讓進度卡永久等待
   } catch {
     detWorker = false;
   }
@@ -572,14 +593,18 @@ export function prepareIssues(run, scope, onStage) {
   const bySig = DETECT.get(rows);
   if (bySig && bySig.has(sig)) return Promise.resolve("cache");
   if (rows.length <= WORKER_MIN_ROWS) return Promise.resolve("sync");
+  // 同一時間只留最新請求（清單外高 #8）：舊 job 還在算就 terminate 重建，不讓它堵住新結果
+  if (detPending.size) {
+    for (const [oldSeq, job] of detPending) { clearTimeout(job.timer); detPending.delete(oldSeq); job.resolve("stale"); }
+    killDetWorker();
+  }
   const w = getDetWorker();
   if (!w) return Promise.resolve("fallback");
   const gen = genOfRows(rows);
   const seq = ++detSeq;
-  // 同一時間只留最新請求：舊請求標記 stale，結果回來也會被丟棄
-  for (const [oldSeq, job] of detPending) { detPending.delete(oldSeq); job.resolve("stale"); }
   return new Promise((resolve) => {
-    detPending.set(seq, { resolve, rows, sig, gen, onStage });
+    detPending.set(seq, { resolve, rows, sig, gen, onStage, timer: null });
+    armDetTimeout(seq);
     try {
       if (detLoadedGen !== gen) {
         w.postMessage({ op: "load", gen, st }); // rows 只傳這一次，留在 Worker
@@ -588,6 +613,8 @@ export function prepareIssues(run, scope, onStage) {
       const { rows: _rows, ...set } = st;
       w.postMessage({ op: "detect", seq, gen, set }); // 之後只傳設定
     } catch {
+      const job = detPending.get(seq);
+      if (job) clearTimeout(job.timer);
       detPending.delete(seq);
       detWorker = false;
       detLoadedGen = 0;
@@ -597,10 +624,11 @@ export function prepareIssues(run, scope, onStage) {
 }
 
 /** 測試注入假 Worker 工廠（傳 null 還原）；正式路徑不呼叫 */
-export function __setDetectWorkerFactoryForTest(factory) {
+export function __setDetectWorkerFactoryForTest(factory, timeoutMs) {
   detWorkerFactory = factory;
-  detWorker = null;
-  detLoadedGen = 0;
+  detTimeoutMs = timeoutMs || 30000;
+  killDetWorker();
+  for (const job of detPending.values()) clearTimeout(job.timer);
   detPending.clear();
 }
 
