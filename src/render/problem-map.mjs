@@ -1,5 +1,5 @@
 /* render/problem-map.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { DEFECTS, FACT, FOCUS_DOMAINS, METRICS, RESP, S, adVerdict, aperture, buildFocusedProblems, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpk, calcVarianceComponents, classify, computeSidedPpmBlock, csvTable, currentGroupBasis, doeAnalyze, f, fmtPpm, formatSidedPpmBlock, formatUtc8Date, groupBasisLabel, hasSpatialXY, hasValidSpatialXY, inScopeS, isAllGrp, isNumLim, issuesCsv, issuesMd, issuesXlsx, mean, metricUnit, overallVerdict, reportSpatialExclusionLines, scopeIsNarrow, scopeLabel, scopePart, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, specTgtFallback, stabilityText, statsDataCsv, toCSV, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, FOCUS_DOMAINS, METRICS, RESP, S, adVerdict, aperture, buildFocusedProblems, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, computeSidedPpmBlock, csvTable, currentGroupBasis, doeAnalyze, f, fmtPpm, formatSidedPpmBlock, formatUtc8Date, groupBasisLabel, hasSpatialXY, hasValidSpatialXY, inScopeS, isAllGrp, isNumLim, issuesCsv, issuesMd, issuesXlsx, mean, metricUnit, overallVerdict, reportSpatialExclusionLines, scopeIsNarrow, scopeLabel, scopePart, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, specTgtFallback, stabilityText, statsDataCsv, toCSV, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg, exportCorrectionJson } from "./advanced.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins, renderCap } from "./capability.mjs";
 import { buildDoeInteractionChartCfg, exportCompareMd, exportDfmCsv, exportDfmMd } from "./compare-lab.mjs";
@@ -552,7 +552,7 @@ function renderReport(){
     </table></div>${capT.total>capT.rows.length?`<p class="note">依 ${capT.metric.toUpperCase()} 由低到高列出前 ${capT.rows.length} 個群組（共 ${capT.total} 個）</p>`:""}
     ${histImgUrl?`<div style="text-align:center;margin-bottom:16px"><h4 style="font-size:var(--fs-ui);margin:0 0 6px">實測直方圖分佈</h4><img src="${histImgUrl}" style="width:100%;max-width:760px;height:auto;border:1px solid var(--line);border-radius:6px" alt="直方圖"></div>`:""}
     <p class="note">常態性檢定：Anderson-Darling A² = ${f(A.ad.A,3)}，p ${A.ad.p<.001?"< 0.001":"= "+f(A.ad.p,3)}（${adVerdict(A.ad)}）${A.sw&&A.sw.valid?`；Shapiro-Wilk W = ${f(A.sw.w,4)}，p ${A.sw.p<.001?"< 0.001":"= "+f(A.sw.p,3)}`:""}。</p>
-    ${(()=>{const curSp=A.sp,rows=S.rows.filter(r=>inScopeS(r)),sided=computeSidedPpmBlock(rows,curSp,A.m,{boards:A.boards}),fmt=formatSidedPpmBlock(sided,fmtPpm);return`<div class="tbl" style="margin-top:12px"><table><tbody>
+    ${(()=>{const rows=S.rows.filter(r=>inScopeS(r)),sided=computeSidedPpmBlock(rows,null,A.m,{boards:A.boards,specFor:r=>specOfGroup(S,r.group,A.m)}),fmt=formatSidedPpmBlock(sided,fmtPpm);return`<div class="tbl" style="margin-top:12px"><table><tbody>
       <tr><th>低於下限 PPM</th><td class="num mono">${fmt.belowLslPpm}</td><th>高於上限 PPM</th><td class="num mono">${fmt.aboveUslPpm}</td></tr>
       <tr><th>合併事件 DPMO</th><td class="num mono">${fmt.eventDpmo}</td><th>合併板 DPMO</th><td class="num mono">${fmt.boardDpmo}</td></tr>
       ${fmt.note?`<tr><th>說明</th><td colspan="3">${esc(fmt.note)}</td></tr>`:""}
@@ -895,15 +895,13 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     try{
       const wSel=+$("#selRollWin")?.value||5;
       const roll=getExtStats("rollcpk",()=>{
-        const byB=new Map();
-        for(const r of A.rows){let l=byB.get(r.board);if(!l){l=[];byB.set(r.board,l)}l.push(r[A.m])}
-        return calcRollingCpk(A.boards.map(b=>({lab:b,vals:byB.get(b)||[]})),A.sp,wSel);
+        return calcRollingCpkByGroup(A.rows,A.boards,A.m,r=>specOfGroup(S,r.group,A.m),wSel);
       },String(wSel));
       if(roll&&!roll.insufficient){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
         checkBreak(66);
-        printText(`滑動視窗 Cpk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}）`,14,curY,{size:8});
+        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;

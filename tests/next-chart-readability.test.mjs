@@ -74,13 +74,13 @@ test("圖表可讀性：越界點標紅、參考線標名稱、結論文字與�
     const roll = q("roll-chart");
     const nPts = Number(roll.dataset.points), nRed = Number(roll.dataset.red);
     const lvl = txt(q("roll-level"));
-    if (nRed === nPts) assert.ok(lvl.startsWith(`全部 ${nPts} 個視窗的 Cpk 都低於 1.00`), lvl);
+    if (nRed === nPts) assert.ok(lvl.startsWith(`全部 ${nPts} 個視窗的 Ppk 都低於 1.00`), lvl);
     else if (nRed > 0) assert.ok(lvl.includes(`中 ${nRed} 個低於 1.00`), lvl);
 
     // 四象限：每個點旁標群組名稱
     const cacp = q("cacp-chart");
     assert.equal(cacp.querySelectorAll("text.plab").length, Number(cacp.dataset.points), "每個群組點都有名稱");
-    assert.ok([...cacp.querySelectorAll("text.rlab")].some((t) => t.textContent === "Cp 1.33"));
+    assert.ok([...cacp.querySelectorAll("text.rlab")].some((t) => t.textContent === "Pp 1.33"));
 
     // T²：資料全為非負，刻度不出現負數
     const t2 = q("t2-chart");

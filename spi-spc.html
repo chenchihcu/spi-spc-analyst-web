@@ -1497,8 +1497,8 @@ input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:v
   <div class="card"><h3>各板盒鬚圖 </h3>
     <div class="chartbox"><canvas id="cBox" role="img" aria-label="各板盒鬚圖"></canvas></div></div>
 
-  <div class="card"><h3>焊墊 Cpk 排行 <small id="pcSub"></small></h3>
-      <div class="chartbox tall"><canvas id="cPadCpk" role="img" aria-label="焊墊 Cpk 排行"></canvas></div><p class="pc-scope" id="pcScope" hidden></p></div>
+  <div class="card"><h3>焊墊 Ppk 排行 <small id="pcSub"></small></h3>
+      <div class="chartbox tall"><canvas id="cPadCpk" role="img" aria-label="焊墊 Ppk 排行"></canvas></div><p class="pc-scope" id="pcScope" hidden></p></div>
   <div class="card" id="sidedPpmCard">
     <h3>雙邊規格分側 PPM / DPMO <small id="sidedPpmSub"></small></h3>
     <div class="kpis" id="sidedPpmKpis"></div>
@@ -1517,7 +1517,7 @@ input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:v
       <div class="chartbox tall"><canvas id="cCaCp" role="img" aria-label="製程能力四象限圖"></canvas></div>
     </div>
     <div class="card" id="cardRollCpk">
-      <h3>滑動視窗 Cpk 趨勢圖 <small id="rollCpkSub"></small></h3>
+      <h3>滑動視窗 Ppk 趨勢圖 <small id="rollCpkSub"></small></h3>
       <div class="toolbar" style="margin-bottom:6px">
         <div class="field"><label for="selRollWin">視窗板數</label>
           <select id="selRollWin">
@@ -1529,7 +1529,7 @@ input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:v
         </div>
       </div>
       <div id="rollCpkMsg" class="note my-8" hidden></div>
-      <div class="chartbox tall"><canvas id="cRollCpk" role="img" aria-label="滑動視窗 Cpk 趨勢圖"></canvas></div>
+      <div class="chartbox tall"><canvas id="cRollCpk" role="img" aria-label="滑動視窗 Ppk 趨勢圖"></canvas></div>
     </div>
   </div>
 </section>
@@ -2970,7 +2970,7 @@ function calcAcfPacf(boardMeans, maxLagOpt) {
 }
 
 /**
- * 1.4 製程能力四象限（Ca 規格中點偏移 % × Cp 精密度）
+ * 1.4 製程能力四象限（Ca 規格中點偏移 % × Pp 精密度）。欄位名沿用 cp／cpk，但 σ 是整體標準差，畫面一律寫 Pp／Ppk
  */
 function calcCaCpQuadrant(rows, metric, spec, keyFn, specFor = null) {
   // specFor(row)：該列適用的規格（元件群組可有自己的規格）；沒給就全部用 spec
@@ -3054,16 +3054,35 @@ function calcCaCpQuadrant(rows, metric, spec, keyFn, specFor = null) {
   };
 }
 
+// 線性斜率（每片板 Cpk 變化量）
+function rollingSlope(pts) {
+  const valid = pts.map((p, idx) => (p.cpk != null && Number.isFinite(p.cpk) ? { x: idx, y: p.cpk } : null)).filter(Boolean);
+  let slope = null;
+  if (valid.length >= 2) {
+    let sx = 0, sy = 0;
+    for (let i = 0; i < valid.length; i++) { sx += valid[i].x; sy += valid[i].y; }
+    const mx = sx / valid.length, my = sy / valid.length;
+    let num = 0, den = 0;
+    for (let i = 0; i < valid.length; i++) {
+      const dx = valid[i].x - mx;
+      num += dx * (valid[i].y - my);
+      den += dx * dx;
+    }
+    slope = den > 0 ? num / den : 0;
+  }
+  return slope;
+}
+
 /**
- * 1.5 滑動視窗 Cpk 趨勢（單趟滑動累加 O(N)，標準常態估算）
+ * 1.5 滑動視窗 Ppk 趨勢（單趟滑動累加 O(N)，標準常態估算）。欄位名沿用 cp／cpk，但 σ 是視窗內全部資料的整體標準差，畫面一律寫 Ppk
  */
 function calcRollingCpk(boardGroups, spec, windowSize = 5) {
   if (!spec || spec.lsl == null || spec.usl == null || !Number.isFinite(spec.lsl) || !Number.isFinite(spec.usl) || spec.usl <= spec.lsl) {
-    return { insufficient: true, reason: "缺少雙邊規格上下限，無法計算滑動 Cpk", windowSize, slope: null, pts: [] };
+    return { insufficient: true, reason: "缺少雙邊規格上下限，無法計算滑動 Ppk", windowSize, slope: null, pts: [] };
   }
   const B = Array.isArray(boardGroups) ? boardGroups : [];
   if (B.length < 3) {
-    return { insufficient: true, reason: "有效板數少於 3 片，無法計算滑動 Cpk 趨勢", windowSize, slope: null, pts: [] };
+    return { insufficient: true, reason: "有效板數少於 3 片，無法計算滑動 Ppk 趨勢", windowSize, slope: null, pts: [] };
   }
   const W = Math.max(2, Math.min(Math.floor(windowSize) || 5, B.length));
 
@@ -3104,21 +3123,7 @@ function calcRollingCpk(boardGroups, spec, windowSize = 5) {
     }
   }
 
-  // 線性斜率（每片板 Cpk 變化量）
-  const valid = pts.map((p, idx) => (p.cpk != null && Number.isFinite(p.cpk) ? { x: idx, y: p.cpk } : null)).filter(Boolean);
-  let slope = null;
-  if (valid.length >= 2) {
-    let sx = 0, sy = 0;
-    for (let i = 0; i < valid.length; i++) { sx += valid[i].x; sy += valid[i].y; }
-    const mx = sx / valid.length, my = sy / valid.length;
-    let num = 0, den = 0;
-    for (let i = 0; i < valid.length; i++) {
-      const dx = valid[i].x - mx;
-      num += dx * (valid[i].y - my);
-      den += dx * dx;
-    }
-    slope = den > 0 ? num / den : 0;
-  }
+  const slope = rollingSlope(pts);
 
   return {
     insufficient: false,
@@ -3127,6 +3132,39 @@ function calcRollingCpk(boardGroups, spec, windowSize = 5) {
     slope,
     pts,
   };
+}
+
+/**
+ * 1.5b 滑動視窗，各群組可有自己的規格。specOf(row) 給那一列的規格。
+ * 各群組規格都相同時與 calcRollingCpk 相同（全部資料合起來算）；不同時逐群組計算，每個視窗取最差的群組，
+ * 與製程能力卡「逐群組、取最差」同一個規則。沒有雙邊規格的群組不列入，列在 noSpec。
+ */
+function calcRollingCpkByGroup(rows, boards, metric, specOf, windowSize = 5) {
+  const by = new Map();
+  for (const r of rows || []) {
+    let g = by.get(r.group);
+    if (!g) by.set(r.group, (g = { name: r.group, spec: specOf(r), vals: new Map() }));
+    let l = g.vals.get(r.board);
+    if (!l) g.vals.set(r.board, (l = []));
+    l.push(r[metric]);
+  }
+  const groups = [...by.values()], key = (s) => (s ? `${s.lsl}|${s.usl}` : "");
+  const series = (gs) => boards.map((b) => ({ lab: b, vals: gs.flatMap((g) => g.vals.get(b) || []) }));
+  if (new Set(groups.map((g) => key(g.spec))).size <= 1) return calcRollingCpk(series(groups), groups.length ? groups[0].spec : null, windowSize);
+  const two = (s) => !!s && Number.isFinite(s.lsl) && Number.isFinite(s.usl) && s.usl > s.lsl;
+  const ok = groups.filter((g) => two(g.spec)), noSpec = groups.filter((g) => !two(g.spec)).map((g) => g.name);
+  if (!ok.length) return { insufficient: true, reason: "各群組都缺少雙邊規格上下限，無法計算滑動 Ppk", windowSize, slope: null, pts: [], noSpec };
+  const each = ok.map((g) => ({ name: g.name, res: calcRollingCpk(series([g]), g.spec, windowSize) }));
+  if (each[0].res.insufficient) return { ...each[0].res, noSpec };
+  const pts = each[0].res.pts.map((p0, i) => {
+    let worst = null;
+    for (const e of each) {
+      const p = e.res.pts[i];
+      if (p.cpk != null && (!worst || p.cpk < worst.cpk)) worst = { ...p, group: e.name };
+    }
+    return worst || { lab: p0.lab, cp: null, cpk: null, n: 0 };
+  });
+  return { ...each[0].res, pts, slope: rollingSlope(pts), byGroup: true, noSpec };
 }
 
 /* ==================== 階段二純統計引擎 ==================== */
@@ -4201,58 +4239,38 @@ function isTwoSidedSpec(spec) {
   return Number.isFinite(spec.lsl) && Number.isFinite(spec.usl) && spec.usl > spec.lsl;
 }
 
-function computeSidedPpmBlock(rows, spec, metric, { boards = null } = {}) {
-  if (!isTwoSidedSpec(spec)) {
-    return {
-      ok: false,
-      reason: "單邊或未設定雙邊規格，分側 PPM 不可算",
-      belowLslPpm: null,
-      aboveUslPpm: null,
-      eventDpmo: null,
-      boardDpmo: null,
-    };
-  }
+/** specFor(row)：各列用自己的規格（群組專用規格）；沒給時全部用 spec。沒有雙邊規格的列不列入，個數在 noSpec。 */
+function computeSidedPpmBlock(rows, spec, metric, { boards = null, specFor = null } = {}) {
+  const none = (reason) => ({ ok: false, reason, belowLslPpm: null, aboveUslPpm: null, eventDpmo: null, boardDpmo: null });
+  const NO_SPEC = "單邊或未設定雙邊規格，分側 PPM 不可算";
+  if (!specFor && !isTwoSidedSpec(spec)) return none(NO_SPEC);
   const vals = (rows || []).filter((r) => r[metric] != null && Number.isFinite(r[metric]));
-  if (!vals.length) {
-    return {
-      ok: false,
-      reason: "有效樣本為 0，不可算",
-      belowLslPpm: null,
-      aboveUslPpm: null,
-      eventDpmo: null,
-      boardDpmo: null,
-    };
-  }
-  const n = vals.length;
+  if (!vals.length) return none("有效樣本為 0，不可算");
+  let n = 0;
   let below = 0;
   let above = 0;
+  const badBoards = new Set();
   for (const r of vals) {
+    const sp = specFor ? specFor(r) : spec;
+    if (!isTwoSidedSpec(sp)) continue;
+    n++;
     const x = r[metric];
-    if (x < spec.lsl) below++;
-    if (x > spec.usl) above++;
+    if (x < sp.lsl) below++;
+    else if (x > sp.usl) above++;
+    else continue;
+    badBoards.add(r.board);
   }
-  const belowLslPpm = (below / n) * 1e6;
-  const aboveUslPpm = (above / n) * 1e6;
-  const events = below + above;
-  const eventDpmo = (events / n) * 1e6;
-  let boardDpmo = null;
-  if (boards && boards.length) {
-    let badBoards = 0;
-    for (const b of boards) {
-      const br = vals.filter((r) => r.board === b);
-      if (!br.length) continue;
-      if (br.some((r) => r[metric] < spec.lsl || r[metric] > spec.usl)) badBoards++;
-    }
-    boardDpmo = (badBoards / boards.length) * 1e6;
-  }
+  if (!n) return none(NO_SPEC);
+  const noSpec = vals.length - n;
   return {
     ok: true,
     reason: null,
-    belowLslPpm,
-    aboveUslPpm,
-    eventDpmo,
-    boardDpmo,
+    belowLslPpm: (below / n) * 1e6,
+    aboveUslPpm: (above / n) * 1e6,
+    eventDpmo: ((below + above) / n) * 1e6,
+    boardDpmo: boards && boards.length ? (boards.filter((b) => badBoards.has(b)).length / boards.length) * 1e6 : null,
     n,
+    ...(noSpec ? { noSpec } : {}),
   };
 }
 
@@ -4271,7 +4289,7 @@ function formatSidedPpmBlock(block, fmt = (v) => String(Math.round(v))) {
     aboveUslPpm: fmt(block.aboveUslPpm),
     eventDpmo: fmt(block.eventDpmo),
     boardDpmo: block.boardDpmo != null ? fmt(block.boardDpmo) : "—",
-    note: "",
+    note: block.noSpec ? `另有 ${block.noSpec} 個量測值所屬的群組沒有雙邊規格，沒有列入` : "",
   };
 }
 
@@ -13632,7 +13650,7 @@ function extDiagnosticsSummary(A){
   return {
     板序自相關:acf&&!acf.insufficient?{r1:+f(acf.acf[0],3),p:+f(acf.lbP,4),顯著落後期:acf.sigLags.slice(0,5)}:null,
     高良率間隔:gc&&!gc.insufficient?{良率:+f(gc.yieldPct,2),平均間隔:+f(gc.gMean,1),叢發次數:gc.burstCount}:null,
-    能力四象限重點:cacp&&!cacp.insufficient?cacp.pts.filter(p=>p.cpk!=null&&p.cpk<1.33).slice(0,5).map(p=>({名稱:p.key,Ca:+f(p.ca,1),Cp:+f(p.cp,2),Cpk:+f(p.cpk,2),歸類:zMap[p.zone]||""})):[],
+    能力四象限重點:cacp&&!cacp.insufficient?cacp.pts.filter(p=>p.cpk!=null&&p.cpk<1.33).slice(0,5).map(p=>({名稱:p.key,Ca:+f(p.ca,1),Pp:+f(p.cp,2),Ppk:+f(p.cpk,2),歸類:zMap[p.zone]||""})):[],
     變異來源佔比:vc&&!vc.insufficient?{主導:vc.dominant.label,各層:vc.layers.map(l=>`${l.label}:${f(l.pct,1)}%`)}:null,
     雙行程偏移背隙:offE&&!offE.insufficient&&offE.strokeSplit&&offE.strokeSplit.valid?{背隙um:+f(offE.strokeSplit.backlashUm,1),p:offE.strokeSplit.p!=null?+f(offE.strokeSplit.p,4):null}:null,
     開孔方向差異:ori&&!ori.insufficient&&!ori.singleAxisOnly?{刮刀軸:ori.sqDir,差值:+f(ori.diff,2),d:+f(ori.cohenD,2),p:+f(ori.p,4)}:null,
@@ -13640,7 +13658,7 @@ function extDiagnosticsSummary(A){
   };
 }
 function advSummary(A){const W=advAnalyze(S,A);return {EWMA越界:A.ewma.filter(p=>p.v>p.ucl||p.v<p.lcl).map(p=>p.lab),CUSUM訊號:A.cusum.pts.filter(p=>p.cp>A.cusum.h||p.cm>A.cusum.h).map(p=>p.lab),
-  面積比:W.arGroups.map(g=>({群組:g.g,開孔mm:g.allAssumed?"未提供":g.shape==="round"?"Ø"+f(g.apL,3):f(g.apL,3)+"×"+f(g.apW,3),開孔來源:g.src,鋼板µm:g.thk,AR:+f(g.ar,2),寬厚比:+f(g.asp,2),AR達066最大厚度µm:+f(g.tmax,0),轉移效率:+f(g.te,1),CV:+f(g.cv,1)})),最差焊墊Cpk:W.padCpk.slice(0,5).map(p=>({焊墊:p.pad,Cpk:+f(p.cpk)})),
+  面積比:W.arGroups.map(g=>({群組:g.g,開孔mm:g.allAssumed?"未提供":g.shape==="round"?"Ø"+f(g.apL,3):f(g.apL,3)+"×"+f(g.apW,3),開孔來源:g.src,鋼板µm:g.thk,AR:+f(g.ar,2),寬厚比:+f(g.asp,2),AR達066最大厚度µm:+f(g.tmax,0),轉移效率:+f(g.te,1),CV:+f(g.cv,1)})),最差焊墊Ppk:W.padCpk.slice(0,5).map(p=>({焊墊:p.pad,Ppk:+f(p.cpk)})),
   面積比尺寸:(()=>{const a=W.arGroups.filter(g=>g.assumed).map(g=>g.g);return !a.length?"資料提供":a.length===W.arGroups.length?"全部焊墊尺寸未提供，面積比無法判定":`${a.slice(0,10).join("、")}${a.length>10?` 等 ${a.length} 群組`:""} 部分焊墊尺寸未提供，未納入面積比`})(),
   對位資料:(()=>{const n=W.align.length,bad=W.align.filter(a=>Math.max(Math.abs(a.tx),Math.abs(a.ty))>25||a.rotEdge>20||a.strEdge>20).length;return !n?"無偏移量測或座標資料，對位未判定":bad?`有偏移量測（${n} 板），${bad} 板對位異常`:`有偏移量測（${n} 板），已檢查，無對位異常板`})(),
   對位異常板:W.align.filter(a=>Math.max(Math.abs(a.tx),Math.abs(a.ty))>25||a.rotEdge>20||a.strEdge>20).map(a=>({板:a.board,平移X:+f(a.tx,1),平移Y:+f(a.ty,1),旋轉度:+f(a.thDeg,3),伸縮ppm:[+f(a.ex*1000,0),+f(a.ey*1000,0)]})),
@@ -13661,7 +13679,7 @@ function anonymizePayload(p){
   if(copy["進階"]){
     if(Array.isArray(copy["進階"].EWMA越界))copy["進階"].EWMA越界=copy["進階"].EWMA越界.map(getB);
     if(Array.isArray(copy["進階"].CUSUM訊號))copy["進階"].CUSUM訊號=copy["進階"].CUSUM訊號.map(getB);
-    if(Array.isArray(copy["進階"].最差焊墊Cpk))copy["進階"].最差焊墊Cpk.forEach(x=>{x.焊墊=getP(x.焊墊);});
+    if(Array.isArray(copy["進階"].最差焊墊Ppk))copy["進階"].最差焊墊Ppk.forEach(x=>{x.焊墊=getP(x.焊墊);});
     if(Array.isArray(copy["進階"].對位異常板))copy["進階"].對位異常板.forEach(x=>{x.板=getB(x.板);});
   }
   if(Array.isArray(copy["系統偵測問題清單"])){
@@ -14957,7 +14975,7 @@ function renderReport(){
     </table></div>${capT.total>capT.rows.length?`<p class="note">依 ${capT.metric.toUpperCase()} 由低到高列出前 ${capT.rows.length} 個群組（共 ${capT.total} 個）</p>`:""}
     ${histImgUrl?`<div style="text-align:center;margin-bottom:16px"><h4 style="font-size:var(--fs-ui);margin:0 0 6px">實測直方圖分佈</h4><img src="${histImgUrl}" style="width:100%;max-width:760px;height:auto;border:1px solid var(--line);border-radius:6px" alt="直方圖"></div>`:""}
     <p class="note">常態性檢定：Anderson-Darling A² = ${f(A.ad.A,3)}，p ${A.ad.p<.001?"< 0.001":"= "+f(A.ad.p,3)}（${adVerdict(A.ad)}）${A.sw&&A.sw.valid?`；Shapiro-Wilk W = ${f(A.sw.w,4)}，p ${A.sw.p<.001?"< 0.001":"= "+f(A.sw.p,3)}`:""}。</p>
-    ${(()=>{const curSp=A.sp,rows=S.rows.filter(r=>inScopeS(r)),sided=computeSidedPpmBlock(rows,curSp,A.m,{boards:A.boards}),fmt=formatSidedPpmBlock(sided,fmtPpm);return `<div class="tbl" style="margin-top:12px"><table><tbody>
+    ${(()=>{const rows=S.rows.filter(r=>inScopeS(r)),sided=computeSidedPpmBlock(rows,null,A.m,{boards:A.boards,specFor:r=>specOfGroup(S,r.group,A.m)}),fmt=formatSidedPpmBlock(sided,fmtPpm);return `<div class="tbl" style="margin-top:12px"><table><tbody>
       <tr><th>低於下限 PPM</th><td class="num mono">${fmt.belowLslPpm}</td><th>高於上限 PPM</th><td class="num mono">${fmt.aboveUslPpm}</td></tr>
       <tr><th>合併事件 DPMO</th><td class="num mono">${fmt.eventDpmo}</td><th>合併板 DPMO</th><td class="num mono">${fmt.boardDpmo}</td></tr>
       ${fmt.note?`<tr><th>說明</th><td colspan="3">${esc(fmt.note)}</td></tr>`:""}
@@ -15300,15 +15318,13 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     try{
       const wSel=+$("#selRollWin")?.value||5;
       const roll=getExtStats("rollcpk",()=>{
-        const byB=new Map();
-        for(const r of A.rows){let l=byB.get(r.board);if(!l){l=[];byB.set(r.board,l);}l.push(r[A.m]);}
-        return calcRollingCpk(A.boards.map(b=>({lab:b,vals:byB.get(b)||[]})),A.sp,wSel);
+        return calcRollingCpkByGroup(A.rows,A.boards,A.m,r=>specOfGroup(S,r.group,A.m),wSel);
       },String(wSel));
       if(roll&&!roll.insufficient){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
         checkBreak(66);
-        printText(`滑動視窗 Cpk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}）`,14,curY,{size:8});
+        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
@@ -17384,7 +17400,7 @@ function buildCaCpChartCfg(res,colors){
   const yMax=res.softYMax||3.5;
   const maxAbsCa=Math.max(40,...valid.map(p=>Math.abs(p.ca)));
   const xLim=Math.min(150,Math.ceil(maxAbsCa/10)*10);
-  // Cpk = 1.33 等值曲線：Cp = 1.33 / (1 - |Ca|/100)
+  // Ppk = 1.33 等值曲線：Pp = 1.33 / (1 - |Ca|/100)；這張圖的 σ 是整體標準差
   const isoPts=[];
   for(let ca=-Math.min(95,xLim);ca<=Math.min(95,xLim);ca+=5){
     const cp=1.33/(1-Math.abs(ca)/100);
@@ -17398,20 +17414,20 @@ function buildCaCpChartCfg(res,colors){
         pointStyle:valid.map(p=>p.capped?"triangle":"circle"),
         backgroundColor:valid.map(p=>colMap[p.zone]||colors.s2),
         borderColor:valid.map(p=>colMap[p.zone]||colors.s2)},
-      {type:"line",label:"Cpk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
-      {type:"line",label:"Cp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
+      {type:"line",label:"Ppk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
+      {type:"line",label:"Pp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = −25%",data:[{x:-25,y:0},{x:-25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = +25%",data:[{x:25,y:0},{x:25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0}
     ]},
     options:baseOpts({
       scales:{
         x:{min:-xLim,max:xLim,title:{display:true,text:"準度偏移 Ca (%)",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}},
-        y:{min:0,max:yMax,title:{display:true,text:"精密度 Cp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
+        y:{min:0,max:yMax,title:{display:true,text:"精密度 Pp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
       },
       plugins:{legend:{display:false},tooltip:{filter:i=>i.datasetIndex===0,callbacks:{label:i=>{
         const p=i.raw&&i.raw.meta;if(!p)return "";
         const zLbl={healthy:"健康製程",offCenter:"偏心可調回",highVar:"變異過大",both:"雙重失控"}[p.zone]||"";
-        return `${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Cp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Cpk ${f(p.cpk,2)} · ${zLbl}`;
+        return `${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Pp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Ppk ${f(p.cpk,2)} · ${zLbl}`;
       }}}}
     })
   };
@@ -17429,10 +17445,10 @@ function renderCaCpQuadrant(){
     return;
   }
   const c=res.counts;
-  const asymNote=res.asymmetricTarget?" · Ca 以規格中點計算，與 Cpk 嚴格對應":"";
+  const asymNote=res.asymmetricTarget?" · Ca 以規格中點計算，與 Ppk 嚴格對應":"";
   const capNote=res.pts.some(p=>p.capped)?` · 縱軸軟上限 ${f(res.softYMax,1)}`:"";
   if(sub)sub.textContent=`${METRICS[A.m].short} · ${res.pts.length} 個${unitLbl}（健康 ${c.healthy} · 偏心 ${c.offCenter} · 變異大 ${c.highVar} · 雙失控 ${c.both}）${asymNote}${capNote}`;
-  if(msg){msg.hidden=!c.zeroVar;if(c.zeroVar)msg.textContent=`另有 ${c.zeroVar} 個${unitLbl}變異為零，未繪製於 Cp 軸。`;}
+  if(msg){msg.hidden=!c.zeroVar;if(c.zeroVar)msg.textContent=`另有 ${c.zeroVar} 個${unitLbl}變異為零，未繪製於 Pp 軸。`;}
   const colors={ok:css("--ok"),warn:css("--warn"),acc:css("--accent"),ng:css("--ng"),s2:css("--series2"),grid:css("--grid"),muted:css("--muted")};
   mk("cCaCp",buildCaCpChartCfg(res,colors));
 }
@@ -17441,8 +17457,8 @@ function buildRollingCpkChartCfg(res,colors){
   return {
     type:"line",
     data:{labels:labs,datasets:[
-      {label:"Cpk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
-      {label:"Cp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
+      {label:"Ppk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
+      {label:"Pp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
       {label:"1.33 合格",data:labs.map(()=>1.33),borderColor:colors.ok,borderDash:[6,4],borderWidth:1.2,pointRadius:0},
       {label:"1.00 警戒",data:labs.map(()=>1.0),borderColor:colors.ng,borderDash:[6,4],borderWidth:1.2,pointRadius:0}
     ]},
@@ -17457,13 +17473,11 @@ function renderRollingCpk(){
   const A=S.A,sub=$("#rollCpkSub"),msg=$("#rollCpkMsg");
   const wSel=+$("#selRollWin")?.value||5;
   const res=getExtStats("rollcpk",()=>{
-    const byB=new Map();
-    for(const r of A.rows){let l=byB.get(r.board);if(!l){l=[];byB.set(r.board,l);}l.push(r[A.m]);}
-    return calcRollingCpk(A.boards.map(b=>({lab:b,vals:byB.get(b)||[]})),A.sp,wSel);
+    return calcRollingCpkByGroup(A.rows,A.boards,A.m,r=>specOfGroup(S,r.group,A.m),wSel);
   },String(wSel));
   if(!res||res.insufficient){
     if(sub)sub.textContent=`${METRICS[A.m].short} · ${scopeLabel(S)}`;
-    if(msg){msg.hidden=false;msg.textContent=res&&res.reason||"板數不足，無法計算滑動 Cpk";}
+    if(msg){msg.hidden=false;msg.textContent=res&&res.reason||"板數不足，無法計算滑動 Ppk";}
     mk("cRollCpk",{type:"line",data:{labels:[],datasets:[]},options:baseOpts()});
     return;
   }
@@ -17483,7 +17497,7 @@ function renderPadCpkRank(){
   const pc=V.padCpk.slice(0,15);$("#pcSub").textContent=`${METRICS[A.m].short} · ${V.padCpk.length} 個焊墊位置中 ${V.padCpk.filter(p=>p.cpk<1.33).length} 個 < 1.33`;
   $("#cPadCpk").parentElement.style.height=Math.max(260,pc.length*24+60)+"px";
   mk("cPadCpk",{type:"bar",data:{labels:pc.map(p=>p.pad),datasets:[{data:pc.map(p=>p.cpk),backgroundColor:pc.map(p=>p.cpk<1?ng:p.cpk<1.33?warn:ok)}]},
-    options:baseOpts({indexAxis:"y",scales:{x:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}}},y:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()},autoSkip:false},grid:{display:false}}},plugins:{legend:{display:false},vlines:{lines:[{v:1,c:ng,t:"1.00"},{v:1.33,c:warn,t:"1.33"}]},tooltip:{callbacks:{label:i=>{const p=pc[i.dataIndex];return `Cpk ${f(p.cpk)} · 平均 ${f(p.mean,1)} · σ ${f(p.sd,2)} · ${p.group}`}}},
+    options:baseOpts({indexAxis:"y",scales:{x:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}}},y:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()},autoSkip:false},grid:{display:false}}},plugins:{legend:{display:false},vlines:{lines:[{v:1,c:ng,t:"1.00"},{v:1.33,c:warn,t:"1.33"}]},tooltip:{callbacks:{label:i=>{const p=pc[i.dataIndex];return `Ppk ${f(p.cpk)} · 平均 ${f(p.mean,1)} · σ ${f(p.sd,2)} · ${p.group}`}}},
       onClick:(e,els)=>{if(els[0])goPad(pc[els[0].index].pad);},onHover:(e,els,ch)=>{ch.canvas.style.cursor=els.length?"pointer":"default";}}})});
   /* 最差焊墊所屬元件：一鍵把分析範圍縮到該元件（已在單一元件範圍時不顯示） */
   const box=$("#pcScope");if(box){const inS=inScopeS,worst=pc[0],r0=worst&&!S.comp?S.rows.find(r=>r.pad===worst.pad&&r.comp!=null&&r.comp!==""&&inS(r)):null,k=r0&&compKeyOf(r0);
@@ -17492,8 +17506,8 @@ function renderPadCpkRank(){
 }
 function renderSidedPpmBlock(){
   if(!$("#sidedPpmKpis")||!hasData())return;
-  const curSp=specOfGroup(S,scopeSpecGroup(S),S.metric),rows=S.rows.filter(r=>inScopeS(r));
-  const sided=computeSidedPpmBlock(rows,curSp,S.metric,{boards:[...new Set(rows.map(r=>r.board))]});
+  const rows=S.rows.filter(r=>inScopeS(r));
+  const sided=computeSidedPpmBlock(rows,null,S.metric,{boards:[...new Set(rows.map(r=>r.board))],specFor:r=>specOfGroup(S,r.group,S.metric)});
   const fmtSide=formatSidedPpmBlock(sided,fmtPpm);
   $("#sidedPpmKpis").innerHTML=kpi("低於下限 PPM",fmtSide.belowLslPpm,"")+kpi("高於上限 PPM",fmtSide.aboveUslPpm,"")+kpi("合併事件 DPMO",fmtSide.eventDpmo,"")+kpi("合併板 DPMO",fmtSide.boardDpmo,"");
   if($("#sidedPpmNote"))$("#sidedPpmNote").textContent=fmtSide.note||"";
