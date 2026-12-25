@@ -1,5 +1,5 @@
 /* render/capability.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { METRICS, PENDING_VERIFY_LABEL, S, adVerdict, advAnalyze, calcCaCpQuadrant, calcRollingCpk, compKeyOf, computeSidedPpmBlock, f, fmtPpm, fmtSpecSpan, formatSidedPpmBlock, hasTwoSpec, inScopeS, invPhi, isAllGrp, isNumLim, quant, scopeLabel, scopeParts, scopeSpecGroup, specOfGroup, stabilityCaveat } from "../core/core.mjs";
+import { METRICS, PENDING_VERIFY_LABEL, S, adVerdict, advAnalyze, calcCaCpQuadrant, calcRollingCpkByGroup, compKeyOf, computeSidedPpmBlock, f, fmtPpm, fmtSpecSpan, formatSidedPpmBlock, hasTwoSpec, inScopeS, invPhi, isAllGrp, isNumLim, quant, scopeLabel, scopeParts, scopeSpecGroup, specOfGroup, stabilityCaveat } from "../core/core.mjs";
 import { V, __set_V } from "./advanced.mjs";
 import { capCls, goPad, hasData, kpi } from "./overview.mjs";
 import { setCompFromShortcut } from "../next/comp-scope.mjs";
@@ -220,9 +220,7 @@ function renderRollingCpk(){
   const A=S.A,sub=$("#rollCpkSub"),msg=$("#rollCpkMsg");
   const wSel=+$("#selRollWin")?.value||5;
   const res=getExtStats("rollcpk",()=>{
-    const byB=new Map();
-    for(const r of A.rows){let l=byB.get(r.board);if(!l){l=[];byB.set(r.board,l)}l.push(r[A.m])}
-    return calcRollingCpk(A.boards.map(b=>({lab:b,vals:byB.get(b)||[]})),A.sp,wSel);
+    return calcRollingCpkByGroup(A.rows,A.boards,A.m,r=>specOfGroup(S,r.group,A.m),wSel);
   },String(wSel));
   if(!res||res.insufficient){
     if(sub)sub.textContent=`${METRICS[A.m].short} · ${scopeLabel(S)}`;
@@ -255,8 +253,8 @@ function renderPadCpkRank(){
 }
 function renderSidedPpmBlock(){
   if(!$("#sidedPpmKpis")||!hasData())return;
-  const curSp=specOfGroup(S,scopeSpecGroup(S),S.metric),rows=S.rows.filter(r=>inScopeS(r));
-  const sided=computeSidedPpmBlock(rows,curSp,S.metric,{boards:[...new Set(rows.map(r=>r.board))]});
+  const rows=S.rows.filter(r=>inScopeS(r));
+  const sided=computeSidedPpmBlock(rows,null,S.metric,{boards:[...new Set(rows.map(r=>r.board))],specFor:r=>specOfGroup(S,r.group,S.metric)});
   const fmtSide=formatSidedPpmBlock(sided,fmtPpm);
   $("#sidedPpmKpis").innerHTML=kpi("低於下限 PPM",fmtSide.belowLslPpm,"")+kpi("高於上限 PPM",fmtSide.aboveUslPpm,"")+kpi("合併事件 DPMO",fmtSide.eventDpmo,"")+kpi("合併板 DPMO",fmtSide.boardDpmo,"");
   if($("#sidedPpmNote"))$("#sidedPpmNote").textContent=fmtSide.note||"";
