@@ -122,7 +122,7 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, d
   }
   const res = buildRows(tab, map, opts, 5);
   if (!res.rows.length) throw new Error("檔案裡沒有讀到量測資料");
-  if (res.info.ambiguousDate) throw Object.assign(new Error(`日期「${res.read.ambiguousSample}」分不清哪個是日、哪個是月，請選日期順序`), { code: "date_order" });
+  if (res.info.ambiguousDate) throw Object.assign(new Error(res.read.dateConflict ? `日期格式不一致（同時出現「${res.read.dateConflict.join("」與「")}」），請選日期順序` : `日期「${res.read.ambiguousSample}」分不清哪個是日、哪個是月，請選日期順序`), { code: "date_order" });
   const hu = conv && conv.hPct ? "um" : res.info.heightUnit;
   const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
   // 有套用座標檔時，記下位號對應結果（載入頁的燈號用）
@@ -138,7 +138,9 @@ function readNotesOf(info, head) {
     const cols = [...new Set(bad.map((x) => String(x.colName ?? "").trim() || x.col))].slice(0, 3).join("、");
     out.push(`略過：${n(bad.length)} 格不是數字，當作沒有量到（欄位 ${cols}；例：「${String(bad[0].val).trim().slice(0, 20)}」）`);
   }
-  if (info.duplicates) out.push(info.noPadRows ? `覆蓋：沒有焊墊編號，同一元件的多個焊墊分不開，只留最後一筆，${n(info.duplicates)} 筆沒有使用` : `覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.duplicates)} 筆沒有使用`);
+  // 覆蓋分開歸因：沒有焊墊編號被蓋掉的、同一焊墊重複被蓋掉的，各計各的，不把全部算給沒有編號
+  if (info.dupNoPadRows) out.push(`覆蓋：沒有焊墊編號，同一元件的多個焊墊分不開，只留最後一筆，${n(info.dupNoPadRows)} 筆沒有使用`);
+  if (info.dupPadRows) out.push(`覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.dupPadRows)} 筆沒有使用`);
   if (info.midnight) out.push("推定：只有時間沒有日期，依最長的停頓判斷跨過午夜，之後的板排在後面");
   if (info.noBoardCol) out.push(`推定：沒有板號欄，依焊墊重複的順序推定為 ${n(info.boards)} 片板，板間比較與趨勢只能參考`);
   if (info.guessedVolume != null) out.push(`推定：找不到體積、高度、面積的欄名，把「${info.guessedVolume}」欄當成體積；共 ${head.length} 欄`);
