@@ -1,3 +1,4 @@
+import type { PartView, SimModel, SimValue, Terrain, TerrainBase, TerrainMetric } from "../app/sim3d.mts";
 import type { PlaceCheck } from "../app/place-match.mts";
 /* src/next/engine.mjs 的型別說明 */
 import type { AnalysisResult } from "../app/analysis-result.mts";
@@ -262,12 +263,64 @@ export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { me
 export const LIFECYCLE_TEXT: Record<string, string>;
 export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
 export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null }): unknown;
-export interface Sim3dOpts { metric: string; board: string | null; colorMode?: string; sim3dMode?: string; comp3dMode?: string; exag?: number; ghost?: boolean; bridgeWarn?: boolean; csAxis?: string }
-export interface Sim3dState { board: string | null; boards: string[]; worst: string | null; ok: boolean }
-export function show3d(run: Run, scope: Scope, o: Sim3dOpts): Promise<Sim3dState>;
-export function rebuild3d(run: Run, scope: Scope, o: Sim3dOpts): Sim3dState;
-export function redrawProfile(axis: string): void;
-export function dispose3d(): void;
+export type SimColor = "judge" | "volume" | "height" | "area" | "density";
+export interface SimDefect { item: number | null; pad: string; comp: string; v?: number | null; h?: number | null; a?: number | null; dx?: number | null; dy?: number | null; hard: boolean; /** 幾片板超出規格 */ n: number; text: string }
+/** use：實際用到的板；name：畫面上的稱呼；board：只用一片時的板名 */
+export interface Sim3dBase { board: string | null; use: string[]; name: string; boards: string[]; worst: string | null }
+export interface Sim3dView extends Sim3dBase {
+  err?: undefined;
+  model: SimModel;
+  vals: (SimValue | null)[];
+  missing: number;
+  colors: string[];
+  bad: boolean[];
+  bridge: boolean[];
+  defects: SimDefect[];
+  /** [色碼, 說明] */
+  legend: [string, string][];
+  notes: string[];
+  palette: Record<string, string>;
+  scope: string;
+  /** 用到的鋼板厚度（µm） */
+  thk: number[];
+}
+export function sim3dView(run: Run, scope: Scope, o: { metric: string; board?: string | null; boards?: string[] | null; color: SimColor }): Sim3dView | (Sim3dBase & { err: string });
+export interface Sim3dTerrain extends Sim3dBase, Terrain {
+  err?: undefined;
+  model: SimModel;
+  has: Record<TerrainMetric, boolean>;
+  colors: string[];
+  legend: [string, string][];
+  /** 板角比例柱代表的差距 */
+  step: string;
+  /** 比較基準的名稱 */
+  ref: string;
+  notes: string[];
+  palette: Record<string, string>;
+  scope: string;
+  map: unknown;
+}
+export function sim3dTerrain(run: Run, scope: Scope, o: { boards: string[] | null; metric: TerrainMetric; base: TerrainBase }): Sim3dTerrain | (Sim3dBase & { err: string });
+export type Sim3dPart = PartView & { spec: Spec | null };
+export function sim3dPart(run: Run, scope: Scope, o: { boards: string[] | null; comp: number; metric: TerrainMetric }): Sim3dPart | null;
+export interface SimLook { exag: number; aperture: boolean; outline: boolean; bridge: boolean; near?: boolean }
+export interface SimViewer {
+  canvas: HTMLCanvasElement;
+  setModel(m: unknown, palette: Record<string, string>, mode?: "pads" | "terrain"): void;
+  setFrame(f: Sim3dTerrain, look: { gain: number }): void;
+  setFrame(f: { vals: (SimValue | null)[]; colors: string[]; bad: boolean[]; bridge?: boolean[] }, look: SimLook): void;
+  select(i: number | number[] | null): void;
+  focus(i: number | number[]): void;
+  view(kind: "board" | "top"): void;
+  turn(rad: number): void;
+  tilt(rad: number): void;
+  zoom(f: number): void;
+  check(): { connected: boolean; w: number; h: number; lost: boolean; nan: number; calls: number; alpha: number };
+  dispose(): void;
+}
+export function loadThree(): Promise<unknown>;
+export function createViewer(three: unknown, el: HTMLElement, on: { onPick?: (i: number | null) => void; onView?: (v: { zoom: number; zoomed: boolean }) => void; onLost?: () => void; onRestored?: () => void }): SimViewer;
+export function diag3D(d: unknown): string | null;
 export function boardVsAll(run: Run, scope: Scope, metric: string, board: string | null): { metric: string; groups: string[]; all: (number | null)[]; board: (number | null)[] };
 export type AiSel = { provider: string; label: string; model: string };
 export function aiSetup(): AiSel;

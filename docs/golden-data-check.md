@@ -6,7 +6,7 @@
 
 | 內容 | 位置 |
 |---|---|
-| 原始量測紀錄、座標檔、`manifest.json`（驗證條件）、`baseline.json`（核對值）、獨立計算程式 | 私人 repo `chenchihcu/spi-spc-golden-data` |
+| 原始量測紀錄、座標檔、`manifest.json`（驗證條件）、`baseline.json` 與 `sim3d.json`（核對值）、獨立計算程式 | 私人 repo `chenchihcu/spi-spc-golden-data` |
 | 核對程式 `tools/golden-check.mjs`、雜湊鎖 `tests/golden-data.lock.json` | 本 repo |
 
 本 repo 是公開的。原始檔、核對值、位號與數值不得出現在本 repo、PR、commit 訊息、CI 紀錄或 artifact。`dist/` 與離線版只收 `tools/build-cloudflare.mjs` 允許的檔案，不含這些資料。
@@ -21,9 +21,10 @@
 - X̄-S、EWMA、CUSUM、I-MR、X̄-R、P′ 圖的點與界限；直方圖
 - 依封裝與依位號分組的 Cp、Cpk（含信賴區間）、Pp、Ppk、PPM；失效模式計數
 - 相關係數
+- 3D 錫膏模擬：每個焊墊畫出的錫膏體積等於面積 × 高度、逐板錫膏量合計、整顆零件的平均與焊墊數、體積和面積 × 高度對不上的焊墊
 - 常態檢定（Anderson-Darling）的 A² 與 α = 0.05 判定（範圍為全部元件）
 
-不在範圍內：問題偵測的卡片文字、Nelson 規則 2–8 的判定、單一群組或單一元件範圍的常態檢定、Shapiro-Wilk、非常態能力、空間自相關、3D、PDF、畫面排版。這些仍靠原有測試。
+不在範圍內：問題偵測的卡片文字、Nelson 規則 2–8 的判定、單一群組或單一元件範圍的常態檢定、Shapiro-Wilk、非常態能力、空間自相關、3D 的焊墊位置與外觀、PDF、畫面排版。這些仍靠原有測試。
 
 浮點容許誤差為相對 1e-8（絕對值小於 1 時為 1e-8），筆數與清單必須完全相同。A² 例外，為相對 1e-5：程式把尾端機率截在 1e-12。
 

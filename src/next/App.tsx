@@ -3287,7 +3287,7 @@ function DetailPage(props: {
         <PadCard detail={d} />
       </div>
 
-      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} />
+      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} link={{ level: d.map.level, key: d.pad ? d.pad.key : null, onPick: props.setSpot }} />
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} spec={(props.metrics.find((m) => m.key === d.metric) || { spec: null }).spec} unit={d.unit} pfm={props.stats?.pfm ?? null} />}
       {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
 
