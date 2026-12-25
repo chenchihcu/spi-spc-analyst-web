@@ -19,3 +19,13 @@ export const fmtPv = (p: number | null | undefined): string => (p == null || !Nu
 
 /** 例外轉成給人看的訊息（Error 取 message，其他轉字串） */
 export const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** 儲存格文字：伺服器帶回的欄位不保證是字串（稽核明細可能是「修改前／修改後」物件）。React 不能直接顯示物件，一律先轉成文字 */
+export function cellText(v: unknown): string {
+  if (v == null) return "";
+  if (Array.isArray(v)) return v.map(cellText).filter(Boolean).join("、");
+  if (typeof v !== "object") return String(v);
+  const o = v as Record<string, unknown>;
+  if ("from" in o || "to" in o) return `${cellText(o.from) || "（空白）"} → ${cellText(o.to) || "（空白）"}`;
+  return JSON.stringify(v);
+}
