@@ -47,6 +47,11 @@ function createD1Mock() {
     );
     CREATE UNIQUE INDEX audit_log_src ON audit_log(src_key) WHERE src_key IS NOT NULL;
 
+    CREATE TABLE system_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE TABLE stats (
       key TEXT PRIMARY KEY,
       value INTEGER NOT NULL DEFAULT 0,
