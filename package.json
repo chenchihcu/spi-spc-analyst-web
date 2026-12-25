@@ -2,6 +2,7 @@
   "name": "spi-spc-analyst",
   "version": "10.154.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "SPI·SPC 分析台：錫膏印刷檢測數據的問題偵測與試產分析",
   "imports": {
     "#build-info": {
