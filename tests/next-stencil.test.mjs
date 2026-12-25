@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import * as core from "../src/core/core.mjs";
 import { CLASSIC } from "./_ref-page.mjs";
 

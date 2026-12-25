@@ -41,7 +41,7 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null, s
           if (baselineDiff) throw Object.assign(new Error('baseline'), { status: 1, stdout: 'BASELINE DIFF at:\n/compareRuns/x/specA' });
           return 'BASELINE IDENTICAL';
         }
-        if (command.startsWith('node --test ')) {
+        if (/^node ".*run-tests\.mjs"$/.test(command)) {
           tests++;
           if (testFailure) throw Object.assign(new Error('test failure'), { status: 1, stdout: '# fail 1\nnot ok 1 - sentinel' });
           return '# pass 3\n# skipped 0\n';

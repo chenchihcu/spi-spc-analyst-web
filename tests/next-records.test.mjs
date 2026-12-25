@@ -1,9 +1,10 @@
 // 新版面「記錄庫」與「料號規格設定」：用真的 Worker＋D1 測試台（_cloud-harness），確認與現行版同一個 RecDB 的操作都能在新版面完成：
 // 列出各類紀錄、待判定紀錄「修正既有」、重新命名、登錄座標檔、登錄板面圖檔、稽核紀錄、批次刪除；不必回舊版畫面。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { createCloudHarness, installBrowserCloud, VIEWER } from "./_cloud-harness.mjs";
 import * as core from "../src/core/core.mjs";
 
@@ -95,7 +96,7 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     setVal(w, fieldIn(reg, "版次"), "V2");
     setVal(w, fieldIn(reg, "面別"), "TOP");
     setVal(w, fieldIn(reg, "座標單位"), "mm");
-    await sleep(50);
+    await settled(w);
     btn(reg, "存入資料庫").click();
     await until(() => /已存入座標檔 PR V2/.test(modal.textContent), "座標檔存入");
     all = await listAll(h);
@@ -110,7 +111,7 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     setVal(w, fieldIn(lay, "產品料號"), "PR");
     setVal(w, fieldIn(lay, "版次"), "V1");
     setVal(w, fieldIn(lay, "面別"), "TOP");
-    await sleep(50);
+    await settled(w);
     btn(lay, "存入資料庫").click();
     await until(() => /已存入 1 份板面圖檔/.test(modal.textContent), "板面圖檔存入");
     all = await listAll(h);
@@ -223,7 +224,7 @@ test("料號規格：以預設版為底稿，群組覆寫帶入、可新增與�
     (await until(() => modal.querySelector("[aria-label='移除 C0402 X 偏移 µm 覆寫']"), "第二個覆寫")).click();
     await until(() => !modal.querySelector("[aria-label='C0402 X 偏移 µm LSL']"), "已移除");
     setVal(w, fieldIn(modal, "版本備註"), "第二版");
-    await sleep(30);
+    await settled(w);
     btn(modal, "儲存並設為預設").click();
     await until(() => /已建立規格 v2/.test(modal.textContent), "存成 v2");
 
@@ -266,7 +267,7 @@ test("健檢 M1：一般使用者在料號規格設定看不到「設為預設�
     assert.ok(!btn(modal, "儲存並設為預設"));
     assert.match(modal.textContent, /預設版本由管理者指定/);
     setVal(w, fieldIn(modal, "版本備註"), "一般使用者的版本");
-    await sleep(30);
+    await settled(w);
     btn(modal, "儲存新版本").click();
     await until(() => /已建立規格 v3；預設版本由管理者指定/.test(modal.textContent), "存成 v3");
     const list = (await (await h.fetch("/api/records?specs_for=PG")).json()).specs;
@@ -326,7 +327,7 @@ test("設定：一般使用者看不到帳號權限區", async () => {
     (await until(() => [...d.querySelectorAll("nav.site button")].find((b) => b.textContent.trim() === "設定"), "頁首設定")).click();
     const modal = await until(() => d.querySelector("[aria-labelledby=h-settings-modal]"), "設定抽屜");
     await until(() => asked > 0, "向伺服器確認角色");
-    await sleep(200);
+    await settled(d.defaultView);
     assert.equal(modal.querySelector("[data-testid=admin-users]"), null, "非管理者不顯示帳號權限");
     assert.doesNotMatch(modal.textContent, /帳號權限/);
   } finally {

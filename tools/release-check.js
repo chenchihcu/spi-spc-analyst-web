@@ -153,9 +153,8 @@ if (scansOnly) {
   if (!files.length) put("tests", "fail", ["FACT: 沒有 tests/*.test.js"]);
   else {
     try {
-      // The suite includes an absolute wall-clock performance gate; file-level
-      // parallelism makes its timing depend on unrelated test processes.
-      const r = execSync("node --test --test-concurrency=1 tests/*.test.js tests/*.test.mjs", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+      // 量時間、會改檔案的測試由 run-tests.mjs 另外逐一執行，其餘同時跑
+      const r = execSync(`node "${path.join(__dirname, "run-tests.mjs")}"`, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
       const pass = (r.match(/^(?:#|ℹ) pass (\d+)/m) || [])[1], skip = (r.match(/^(?:#|ℹ) skipped (\d+)/m) || [])[1];
       put("tests", +skip ? "warn" : "pass", [`FACT: ${files.length} 個測試檔，通過 ${pass} 項${+skip ? `，略過 ${skip} 項` : ""}`]);
     } catch (e) {

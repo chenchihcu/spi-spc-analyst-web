@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import { cellKey, compareKeys, installSortableTables } from "../src/next/sortable.ts";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
