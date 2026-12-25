@@ -214,6 +214,8 @@ export function aoiFromText(text: string): AoiRow[];
 export function aoiSample(run: Run): AoiRow[];
 export interface AoiView {
   metric: string; metrics: string[]; bw: number; aoiN: number; spec: string; sampleA: string[]; sampleS: string[];
+  /** 只有元件位號、整顆元件都算不良的 AOI 筆數；有焊墊但在 SPI 找不到的不良筆數（沒有計入） */
+  compOnlyNG: number; ngUnmatched: number;
   n: number; boardsAOI: number; boardsMatched: number; padsMatched: number; spiPadsInMatchedBoards: number;
   bins?: { lo: number; hi: number; n: number; k: number; rate: number | null; ci: [number, number] }[];
   base?: number; thr?: number; win?: [number, number] | null; nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
