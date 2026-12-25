@@ -25,5 +25,12 @@ test('0007 rehearses against a populated pre-migration copy without changing leg
     { id: 'old-spi', lifecycle: 'legacy', validation_source: 'legacy', work_order: '', measured_date: '', supersedes_id: '' },
   ]);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM coordinate_scopes').get().n, 0);
+  // 0008（v10.142.0）：shares 加 token_hash，legacy 列預設 ''，部分唯一索引只管非空雜湊
+  db.prepare("INSERT INTO shares(id,user,name,created,exp,bytes) VALUES ('legacy-token','owner','舊分享',1,2,3)").run();
+  db.exec(sql('0008_shares_token_hash.sql'));
+  assert.equal(db.prepare("SELECT token_hash FROM shares WHERE id='legacy-token'").get().token_hash, '');
+  db.prepare("INSERT INTO shares(id,token_hash) VALUES ('handle-a','hash-a')").run();
+  assert.throws(() => db.prepare("INSERT INTO shares(id,token_hash) VALUES ('handle-b','hash-a')").run(), /UNIQUE/);
+  db.prepare("INSERT INTO shares(id,token_hash) VALUES ('legacy-2','')").run(); // 多列 legacy '' 不衝突
   db.close();
 });

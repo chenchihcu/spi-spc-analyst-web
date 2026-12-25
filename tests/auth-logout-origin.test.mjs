@@ -12,7 +12,7 @@ const USER = "a@example.test";
 
 function makeEnv() {
   const db = new DatabaseSync(":memory:");
-  for (const f of ["0002_free_plan_schema.sql", "0007_controlled_coordinate_import.sql"])
+  for (const f of ["0002_free_plan_schema.sql", "0007_controlled_coordinate_import.sql", "0008_shares_token_hash.sql"])
     db.exec(fs.readFileSync(new URL(`../cloudflare/migrations/${f}`, import.meta.url), "utf8"));
   const wrap = (sql, args = []) => ({
     bind(...v) { return wrap(sql, v); },

@@ -136,6 +136,7 @@ test('D-4 / L-6: 查詢索引走查與 EXPLAIN QUERY PLAN 例外豁免', async (
 
     CREATE TABLE shares (
       id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL DEFAULT '',
       user TEXT NOT NULL DEFAULT '',
       name TEXT NOT NULL DEFAULT '',
       created INTEGER NOT NULL DEFAULT 0,
@@ -146,6 +147,7 @@ test('D-4 / L-6: 查詢索引走查與 EXPLAIN QUERY PLAN 例外豁免', async (
     );
     CREATE INDEX idx_shares_user ON shares(user, created DESC);
     CREATE INDEX idx_shares_exp ON shares(exp);
+    CREATE UNIQUE INDEX idx_shares_token_hash ON shares(token_hash) WHERE token_hash <> '';
 
     CREATE TABLE audit_log (
       seq INTEGER PRIMARY KEY,

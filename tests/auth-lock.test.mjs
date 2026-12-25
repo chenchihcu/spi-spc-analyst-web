@@ -60,6 +60,7 @@ function createD1Mock() {
 
     CREATE TABLE shares (
       id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL DEFAULT '',
       user TEXT NOT NULL DEFAULT '',
       name TEXT NOT NULL DEFAULT '',
       created INTEGER NOT NULL DEFAULT 0,

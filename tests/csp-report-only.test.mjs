@@ -128,3 +128,26 @@ test('Worker 路由：/api/csp-report 未登入、未設定儲存也收（登入
   assert.equal(r.status, 204);
   assert.equal(r.headers.get('content-security-policy'), CSP, '正式 CSP 不變');
 });
+
+test('違規摘要去敏：路徑 token/長 hex/UUID 段落遮罩，非 http/https 只記 scheme', () => {
+  const token = 'Ab3_-xY9'.repeat(2) + 'Ab3_-x'; // 22 碼 base64url
+  assert.equal(token.length, 22);
+  const hex = '0123456789abcdef'.repeat(4);
+  const uuid = '123e4567-e89b-12d3-a456-426614174000';
+  const payload = { 'csp-report': {
+    'document-uri': `https://example.test/share/${token}?x=1`,
+    'effective-directive': 'script-src',
+    'blocked-uri': `https://cdn.example.test/${uuid}/${hex}.js?v=1`,
+    disposition: 'report',
+  } };
+  assert.deepEqual(summarizeCspReports(payload), [
+    { directive: 'script-src', blocked: 'https://cdn.example.test/[uuid]/[hex].js', document: '/share/[token]', disposition: 'report' },
+  ]);
+  const schemes = [
+    [{ 'csp-report': { 'document-uri': 'data:text/html;base64,SGVsbG8=', 'effective-directive': 'script-src', 'blocked-uri': 'data:text/javascript,alert(1)' } },
+     { directive: 'script-src', blocked: 'data', document: 'data', disposition: 'report' }],
+    [{ 'csp-report': { 'document-uri': `blob:https://example.test/${uuid}`, 'effective-directive': 'img-src', 'blocked-uri': `blob:https://example.test/${uuid}` } },
+     { directive: 'img-src', blocked: 'blob', document: 'blob', disposition: 'report' }],
+  ];
+  for (const [input, expected] of schemes) assert.deepEqual(summarizeCspReports(input), [expected]);
+});
