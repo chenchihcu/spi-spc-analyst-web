@@ -37,7 +37,6 @@ function correctionJsonFile() {
   return { filename: "printer-correction.json", data: JSON.stringify(payload, null, 2) };
 }
 
-
 /** 試產回合比較；cmp 為 { ra, rb, R, FA, FB }（compareRuns 與兩回合各自的問題清單），metric 為 Ppk 欄的量測項目 */
 function compareMdFile(cmp, metric) {
   const { ra, rb, R, FA, FB } = cmp;

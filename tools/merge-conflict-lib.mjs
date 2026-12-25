@@ -8,7 +8,6 @@ export const VERSION_FILES = new Set([
   'package.json',
   'package-lock.json',
   'lib/version.mjs',
-  'spi-spc.html',
   'CHANGELOG.md',
 ]);
 

@@ -44,7 +44,7 @@ debug-loop（本技能，負責調度與判定）
 
 ## 關卡執行器 `scripts/gates.mjs`
 
-在 repo 根目錄執行。它依變更檔與 `spi-spc.html` 的增刪行，對照 AGENTS.md 與 `.claude/rules/*.md` 各條「檢查」挑出關卡，由快到慢執行，低層級失敗就不跑高層級。
+在 repo 根目錄執行。它依變更檔與 `src/` 的增刪行，對照 AGENTS.md 與 `.claude/rules/*.md` 各條「檢查」挑出關卡，由快到慢執行，低層級失敗就不跑高層級。
 
 ```bash
 node .agents/skills/debug-loop/scripts/gates.mjs plan            # 看會跑什麼、為什麼
@@ -56,7 +56,7 @@ node .agents/skills/debug-loop/scripts/gates.mjs status          # 目前內容�
 - 層級：V0 語法與掃描；V1 smoke 與聚焦測試；V2 mutation-check、test:slow、verify-spi-spc；V3 `release-check`（內含完整 `npm test`）、`test:slow`、build、Worker dry-run。
 - 結果記在使用者狀態目錄（Linux `~/.local/state/spi-spc-debug-loop/ledger.json`，Windows `%LOCALAPPDATA%\spi-spc-debug-loop\`），以「HEAD＋工作樹內容」為指紋。內容沒變就沿用，不重跑；commit 不會讓結果失效。
 - 結束碼：0 通過；1 有失敗（輸出列出失敗測試名稱與 expected／actual）；3 有 `blocked` 或 `not-run`。
-- `spi-spc.html` 有改卻沒命中任何影響規則時，它會自動升到 V3，因為影響範圍判斷不出來時不能只跑聚焦測試。
+- `src/` 有改卻沒命中任何影響規則時，它會自動升到 V3，因為影響範圍判斷不出來時不能只跑聚焦測試。
 - `--only id,id` 只跑指定關卡（修正後的快速回饋用），`--force` 忽略沿用紀錄（懷疑環境變了才用）。
 
 ## 每一輪怎麼跑
@@ -109,7 +109,7 @@ node .agents/skills/debug-loop/scripts/gates.mjs status          # 目前內容�
 - 最小的修正，沿用既有寫法；不順手重構。
 - 一條修前會紅、修後會綠的回歸測試。既有測試已經會紅時可以沿用，但要再看同一個缺陷的鄰近路徑有沒有測到（例：單一元件測到了，元件群組、「依問題定義檢視」沒測到），沒測到的補上。同一類讀取端（例如範圍篩選）還要在 `tests/fixtures/mutations-component-scope.json` 加一項對應的破壞。
 - 不刪測試、不放寬斷言、不加固定休眠、不吞掉錯誤來換綠燈。測試預期真的要改時，寫明是哪個需求改變了它。
-- 改到產品程式時照 repo 慣例升 patch 版號：`package.json`、`package-lock.json`、`lib/version.mjs`、`spi-spc.html` 的 `#appVer`，並在 `CHANGELOG.md` 最上方加條目（`#appBuilt` 不動）。要在收尾關卡之前改，release-check 才會檢查到最終內容。只動測試或技能工具時不升版。
+- 改到產品程式時照 repo 慣例升 patch 版號：`package.json`、`package-lock.json`、`lib/version.mjs`，並在 `CHANGELOG.md` 最上方加條目（`#appBuilt` 不動）。要在收尾關卡之前改，release-check 才會檢查到最終內容。只動測試或技能工具時不升版。
 
 ### 4 驗證
 
@@ -134,7 +134,7 @@ node .agents/skills/debug-loop/scripts/gates.mjs run
 
 **收尾層級**：依最後的實際改動決定，不是一律 V3。完整套件約 16 分鐘，跑在沒有改動的程式上只花時間、不增加證據。
 
-- 改到產品程式（`spi-spc.html`、`lib/`、`cloudflare/`）或巡檢模式：`--level V3`。
+- 改到產品程式（`src/`、`lib/`、`cloudflare/`）或巡檢模式：`--level V3`。
 - 只改測試或 fixture：`gates.mjs run` 的建議層級（聚焦測試；改到 mutation fixture 時含 mutation-check）。
 - 沒有任何改動（例如判定 `not-a-bug`）：不需要收尾關卡，報告引用支持判定的那次測試輸出即可。
 

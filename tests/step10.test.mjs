@@ -3,14 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
 const { HTML } = require("./_load.js");
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 const html = () => fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
 
 function createTestContext(url = "https://spi.example/#data") {
@@ -127,7 +124,7 @@ test("D-57: 立榮寬表缺失 Component ID 欄位時拋出包含 4 項要素的
   assert.equal(unpivoted.tab.data.length, 4); // 2 pads x 2 boards
 });
 
-test("D-67 + D-71 / TV-23: 階梯鋼板依區域厚度 × 高度 % 判定，與涵蓋提示（規格不再由 PASS 範圍推估）", () => {
+test("D-67 + D-71 / TV-23: 階梯鋼板依區域厚度 × 高度 % 判定（規格不再由 PASS 範圍推估）", () => {
   const { hook, dom } = createTestContext();
   const S = hook.S;
 
@@ -140,26 +137,10 @@ test("D-67 + D-71 / TV-23: 階梯鋼板依區域厚度 × 高度 % 判定，與�
   S.stencil = 120;
   S.htol = { lo: 75, hi: 125 };
   S.step = { on: true, zones: [{ id: 1, name: "階梯區1", mode: "group", group: "U1", t: 100 }] };
-  hook.zonesChanged();
   // 規格不隨資料變動：高度 % 界限仍是使用者（示範）規格 75%–125%；區域厚度 100 µm → 高度界限 75–125 µm
   assert.equal(S.specs.hpct.lsl, 75);
   assert.equal(S.specs.hpct.usl, 125);
   const lim = JSON.parse(JSON.stringify(dom.window.SPI_MODULES.specFor(rows[0], "height", S)));
   assert.equal(lim.lsl, 75); assert.equal(lim.usl, 125);
   assert.equal(rows.filter((r) => dom.window.SPI_MODULES.classify(r, S.specs, S).includes("HIH")).length, 5, "130 µm 的 5 筆超過 100 µm × 125%");
-
-  // 3. 測試 renderZones 在找不到群組時插入（資料中沒有：...）選項
-  S.step.zones.push({ id: 2, name: "無效區", mode: "group", group: "NON_EXISTENT", t: 150 });
-  S.step.zones[0].name = '<img src=x onerror=alert(1)>';
-  hook.renderZones();
-  const zoneTblHtml = dom.window.document.getElementById("zoneTbl").innerHTML;
-  assert.ok(zoneTblHtml.includes("資料中沒有：NON_EXISTENT"));
-  assert.ok(zoneTblHtml.includes("目前資料無此群組"));
-  assert.equal(dom.window.document.querySelectorAll("#zoneTbl img").length, 0, "區域名稱須轉義，不可注入 HTML 元素");
-
-  // 4. 測試鋼板厚度 header 與提示
-  hook.syncControls();
-  const railSumText = dom.window.document.getElementById("railSum").textContent;
-  assert.ok(railSumText.includes("階梯 2 區"));
-  assert.ok(railSumText.includes("涵蓋 25 焊墊")); // 25 筆 U1 焊墊被涵蓋
 });

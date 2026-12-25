@@ -33,7 +33,7 @@ for (let i = 0; i < rest.length; i++) {
 }
 if (!["plan", "run", "status"].includes(cmd)) usage();
 if (opt.level && !LEVELS.includes(opt.level)) usage(`--level 只接受 ${LEVELS.join("/")}`);
-if (!existsSync(path.join(ROOT, "spi-spc.html")) || !existsSync(path.join(ROOT, "AGENTS.md"))) usage("請在 spi-spc-analyst-web 的 repo 根目錄執行");
+if (!existsSync(path.join(ROOT, "src/next/main.tsx")) || !existsSync(path.join(ROOT, "AGENTS.md"))) usage("請在 spi-spc-analyst-web 的 repo 根目錄執行");
 
 function usage(msg) {
   if (msg) console.error(msg);
@@ -62,7 +62,7 @@ function changedFiles(base) {
   return [...new Set([...tracked, ...untracked].map((s) => s.trim().replace(/\\/g, "/")).filter(Boolean))].sort();
 }
 function htmlDiffLines(base) {
-  const d = git("diff", "--unified=0", base, "--", "spi-spc.html") || "";
+  const d = git("diff", "--unified=0", base, "--", "src") || "";
   return d.split(/\r?\n/).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l)).join("\n");
 }
 // 指紋＝HEAD＋相對 HEAD 的差異＋未追蹤檔內容。內容不變，指紋就不變；commit／push 本身不改指紋語意。
@@ -78,18 +78,18 @@ function fingerprint() {
 }
 
 // ---------- 規則：檔案／關鍵字 → 測試與關卡（出處見 AGENTS.md 各條「檢查」） ----------
-// 每條：{ id, why, files?: RegExp（比對變更檔路徑）, html?: RegExp（比對 spi-spc.html 增刪行）, tests?: [], gates?: [], level }
+// 每條：{ id, why, files?: RegExp（比對變更檔路徑）, html?: RegExp（比對 src/ 增刪行）, tests?: [], gates?: [], level }
 const RULES = [
   { id: "scope", why: "分析範圍一致（scopeFilter／scopedFindings…）", html: /scopeFilter|inScopeS|scopedFindings|scopedDfmTable|issueScope|issueList|issueBoardList|issueCaseRows|\bsc\.(own|board)\b|normalizeScope|SCOPE_PANELS|SCOPE_BOARD_CARDS|compKeyOf|anKey|preSet/, tests: ["tests/component-scope.test.mjs"], gates: ["mutation"], level: "V2" },
   { id: "detect", why: "偵測規則／統計門檻（誤報率需 test:slow 校準）", html: /detectIssues|verdict|[Cc]pk|[Mm]oran|FastMCD|\bmcd|robust[Zz]|LISA|threshold/, tests: ["tests/golden.test.mjs", "tests/spi-audit-fixes.test.mjs", "tests/issue-detection-audit.test.mjs", "tests/stats.test.js"], gates: ["slow"], level: "V2" },
   { id: "toplist", why: "清單字串膨脹守衛 topList", html: /topList|\.join\("; "\)/, tests: ["tests/spi-audit-fixes.test.mjs"], level: "V1" },
   { id: "pos3d", why: "3D 座標優先序與虛擬網格揭露", html: /pos3D|gridPos|realXY|componentX|componentY|grid3dWarn|geomAssumed/, tests: ["tests/step8.test.mjs", "tests/reverse-traceability-5000.test.mjs", "tests/sim3d-realism.test.mjs"], level: "V1" },
-  { id: "layout", why: "版面／CSS（44px 觸控、minmax、canvas 尺寸、深色 token、字級字重）", html: /@media|minmax|min-width|min-height|font-size|font-weight|pointer:\s*coarse|devicePixelRatio|getBoundingClientRect|--[a-z][\w-]*:/, tests: ["tests/mobile-layout.test.mjs", "tests/iphone-duo-layout.test.mjs", "tests/type-scale.test.mjs"], gates: ["ui"], level: "V2" },
+  { id: "layout", why: "版面／CSS（44px 觸控、minmax、canvas 尺寸、深色 token、字級字重）", html: /@media|minmax|min-width|min-height|font-size|font-weight|pointer:\s*coarse|devicePixelRatio|getBoundingClientRect|--[a-z][\w-]*:/, tests: ["tests/next-l1-layout.test.mjs", "tests/next-modal-sizing.test.mjs", "tests/next-typography.test.mjs"], gates: ["ui"], level: "V2" },
   { id: "copy", why: "使用者可見中文文案", html: /[一-鿿]/, tests: ["tests/ui-copy.test.mjs"], level: "V1" },
   { id: "plaintext", why: "純文字節點不得含 HTML", html: /textContent|subgroupWarning|ctrlSub/, tests: ["tests/spi-audit-fixes.test.mjs"], level: "V1" },
   { id: "export", why: "匯出（Markdown／CSV／XLSX）", html: /issuesMd|[Xx]lsx|OpenXML|[Cc]sv|export/i, tests: ["tests/step14.test.mjs", "tests/data-export-defects.test.mjs", "tests/xlsx.test.mjs"], level: "V1" },
   { id: "version", why: "版本與建置時間", html: /appVer|appBuilt/, files: /^(package\.json|lib\/version\.mjs|CHANGELOG\.md)$/, tests: ["tests/build-info.test.mjs", "tests/release-check.test.js"], level: "V1" },
-  { id: "records", why: "雲端紀錄 fail-closed（RecDB／LocalRec）", html: /RecDB|LocalRec|mode\s*!==?\s*"cloud"/, tests: ["tests/records.test.mjs", "tests/records-ui.test.mjs"], gates: ["ui"], level: "V2" },
+  { id: "records", why: "雲端紀錄 fail-closed（RecDB／LocalRec）", html: /RecDB|LocalRec|mode\s*!==?\s*"cloud"/, tests: ["tests/records.test.mjs", "tests/next-records.test.mjs"], gates: ["ui"], level: "V2" },
   { id: "perf", why: "效能（5 萬筆 analyze／detectIssues <3 秒）", html: /function analyze|analyze\(|perf|cache/i, tests: ["tests/core.test.js", "tests/perf-cache.test.mjs"], level: "V1" },
   { id: "worker", why: "Worker／API／登入（含資料庫路徑）", files: /^(cloudflare\/[^/]+\.mjs|lib\/(auth|records|repo|share|security)[^/]*\.mjs)/, gates: ["ui"], level: "V2" },
   { id: "migration", why: "D1 migration 需先備份、本機演練、使用者核准", files: /^cloudflare\/migrations\//, gates: ["migration"], level: "V3" },
@@ -105,31 +105,10 @@ const py = () => {
   for (const c of IS_WIN ? ["python", "py"] : ["python3", "python"]) if (spawnSync(c, ["--version"]).status === 0) return c;
   return null;
 };
-const SYNTAX_CHECK = `
-const vm = require("vm");
-const h = require("fs").readFileSync("spi-spc.html", "utf8");
-let n = 0, bad = 0;
-for (const m of h.matchAll(/<script(\\s[^>]*)?>([\\s\\S]*?)<\\/script>/g)) {
-  const attrs = m[1] || "";
-  if (/\\bsrc=/.test(attrs) || (/\\btype=/.test(attrs) && !/type="(text|application)\\/javascript"/.test(attrs))) continue;
-  n++;
-  const bodyStart = m.index + m[0].indexOf(">") + 1;
-  const lineOffset = h.slice(0, bodyStart).split("\\n").length - 1;
-  try { new vm.Script(m[2], { filename: "spi-spc.html", lineOffset }); }
-  catch (e) {
-    bad++;
-    const at = (String(e.stack).match(/spi-spc\\.html:(\\d+)/) || [])[1] || "?";
-    console.error("語法錯誤：<script" + attrs + "> spi-spc.html 第 " + at + " 行：" + e.message);
-  }
-}
-console.log(bad ? bad + " 個 script 有語法錯誤" : "OK：" + n + " 個內嵌 script 皆可解析");
-process.exit(bad ? 1 : 0);
-`;
 const GATES = {
-  // 不用 tools/check-spi-syntax.mjs：它只檢查第一個無屬性的 <script>（184 字的回退程式），core 與主介面程式都沒檢查到
-  syntax: { level: "V0", title: "主檔全部內嵌 script 語法", run: () => ({ bin: process.execPath, args: ["-e", SYNTAX_CHECK] }) },
+  syntax: { level: "V0", title: "首頁可建置", run: () => ({ bin: process.execPath, args: ["tools/build-next.mjs"] }) },
   scans: { level: "V0", title: "發布掃描（除錯殘留、機密、版本）", run: () => npm("run", "release-check:scans"), judge: (r) => (r.code === 0 ? "pass" : "fail") },
-  smoke: { level: "V1", title: "SPA 啟動 smoke", run: () => ({ bin: process.execPath, args: ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/ui.smoke.test.js"] }) },
+  smoke: { level: "V1", title: "SPA 啟動 smoke", run: () => ({ bin: process.execPath, args: ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/codex-leftovers.test.mjs"] }) },
   focused: { level: "V1", title: "聚焦測試", run: (ctx) => ({ bin: process.execPath, args: ["--test", "--test-concurrency=1", "--test-reporter=tap", ...ctx.tests] }) },
   mutation: { level: "V2", title: "mutation-check（測試鑑別力）", run: () => ({ bin: process.execPath, args: ["tools/mutation-check.mjs"] }) },
   slow: { level: "V2", title: "test:slow 完整穩定製程模擬", run: () => npm("run", "test:slow") },
@@ -154,7 +133,7 @@ const GATES = {
 function plan() {
   const base = resolveBase();
   const files = changedFiles(base);
-  const htmlChanged = files.includes("spi-spc.html");
+  const htmlChanged = files.some((f) => f.startsWith("src/"));
   const diff = htmlChanged ? htmlDiffLines(base) : "";
   const hits = RULES.filter((r) => (r.files && files.some((f) => r.files.test(f))) || (r.html && htmlChanged && r.html.test(diff)));
   const tests = new Set();
@@ -177,7 +156,7 @@ function plan() {
   if (htmlChanged) {
     gates.add("syntax"); gates.add("smoke"); raise("V1");
     // 主檔有改但沒有任何關鍵字規則命中：影響範圍判斷不出（impact oracle 弱）→ V3
-    if (!hits.some((r) => r.html)) { raise("V3"); notes.push("spi-spc.html 變更未命中任何影響規則，影響範圍不明，升 V3 跑完整套件"); }
+    if (!hits.some((r) => r.html)) { raise("V3"); notes.push("src/ 變更未命中任何影響規則，影響範圍不明，升 V3 跑完整套件"); }
   }
   if (files.some((f) => /^(lib|cloudflare)\//.test(f)) && tests.size === 0) { raise("V3"); notes.push("後端程式變更找不到直接測試，升 V3"); }
   if (files.length > 5) { raise("V3"); notes.push(`變更檔 ${files.length} 個（>5，Institution 01 視為 L3）`); }

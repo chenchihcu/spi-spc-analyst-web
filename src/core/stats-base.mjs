@@ -77,7 +77,7 @@ const AIAG_CONSTANTS={
   10:{A2:0.308,D3:0.223,D4:1.777,d2:3.078,d3:0.797,A3:0.975,B3:0.284,B4:1.716,c4:0.9727}
 };
 
-function computeXbarR(st,rows,m,isZeroSd,overallSd){
+function computeXbarR(st,rows,m,isZeroSd){
   const n=Math.round(st.xrSize||4);
   if(n<2||n>10)return{rejected:true,reason:`小子群組 X̄-R 僅支援 n=2~10（目前 n=${n}），n>10 請改用 X̄-S 管制圖`,n,k:0,pts:[],r:[],uclX:NaN,lclX:NaN,uclR:NaN,lclR:NaN,rbar:NaN,sigmaHat:NaN,cl:NaN};
   const mode=st.xrMode||"board",subgroups=[];

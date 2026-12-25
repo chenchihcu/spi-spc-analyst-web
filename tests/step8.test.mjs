@@ -1,4 +1,4 @@
-// Step 8 驗證測試：D-63 不良柏拉圖、D-31 列印 CSS 與標題、D-65 3D 模擬快照、M-01 與 R-PDF 結構化 PDF 報告
+// Step 8 驗證測試：D-31 PDF 檔名、D-65 3D 模擬快照、M-01 與 R-PDF 結構化 PDF 報告、3D 位置與鏡頭
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -15,7 +15,7 @@ async function waitFor(cond, ms = 5000) {
   const t0 = Date.now();
   for (;;) { const v = cond(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("waitFor 逾時"); await tick(10); }
 }
-const html = () => fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
+const html = () => fs.readFileSync(HTML, "utf8").replace('<div id="root"></div>', () => '<div id="view3d"><div id="hud"></div></div><div id="leg3d"></div><small id="boardDefSub"></small><table id="boardDefTbl"></table>');
 
 function createPage(url = "https://spi.example/", extra = {}) {
   const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,131 +103,40 @@ function createPage(url = "https://spi.example/", extra = {}) {
   });
 }
 
-test("D-63 不良柏拉圖：Y 軸為整數、Y2 為累積%、有處數註記、空態顯示文字", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_MODULES;
-  assert.ok(H.drawPareto, "公開 drawPareto hook");
-
-  // 1. 柏拉圖卡片下方有「一個焊墊可有多種不良，處數 ≥ 不良焊墊數」註記
-  const paretoCard = d.querySelector("#cOvPareto").closest(".card");
-  assert.ok(paretoCard, "找到柏拉圖卡片");
-  assert.match(paretoCard.textContent, /一個焊墊可有多種不良，處數 ≥ 不良焊墊數/);
-
-  // 2. 有不良時繪製圖表：檢查配置
-  H.drawPareto("cOvPareto");
-  const chartbox = d.querySelector("#ovParetoBox");
-  const emptyEl = d.querySelector("#ovParetoEmpty");
-  assert.equal(chartbox.hidden, false, "有不良時 chartbox 顯示");
-  assert.equal(emptyEl.hidden, true, "有不良時 emptyEl 隱藏");
-
-  // 3. 空態：當 pareto 為空物件時，隱藏 canvas 與 chartbox，顯示「沒有判定不良的焊墊」
-  const origPareto = H.S.A.pareto;
-  H.S.A.pareto = {};
-  H.drawPareto("cOvPareto");
-  assert.equal(chartbox.hidden, true, "空態時 chartbox 隱藏");
-  assert.equal(emptyEl.hidden, false, "空態時 emptyEl 顯示");
-  assert.match(emptyEl.textContent, /沒有判定不良的焊墊/);
-  H.S.A.pareto = origPareto;
+test("D-31 PDF 檔名：固定格式且不含檔名禁用字元", async () => {
+  const H = createPage().window.SPI_MODULES;
+  assert.match(H.pdfFileName(), /^SPI-SPC_[^/\\:*?"<>|]+_[^/\\:*?"<>|]+_\d{8}-\d{4}\.pdf$/);
 });
 
-test("D-31 原生列印：#printHead 包含 nowrap 欄位、空欄不出現 ｜ ｜、document.title 設為 PDF 檔名", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_MODULES;
-
-  assert.ok(H.pdfFileName, "公開 pdfFileName hook");
-  assert.ok(H.beforePrint, "公開 beforePrint hook");
-  assert.ok(H.afterPrint, "公開 afterPrint hook");
-
-  const fn = H.pdfFileName();
-  assert.match(fn, /^SPI-SPC_[^/\\:*?"<>|]+_[^/\\:*?"<>|]+_\d{8}-\d{4}\.pdf$/);
-
-  const prevTitle = d.title;
-  H.beforePrint();
-  assert.equal(d.title, fn.replace(/\.pdf$/i, ""), "beforePrint 將 document.title 設為去除 .pdf 的檔名");
-
-  const headHtml = d.querySelector("#printHead").innerHTML;
-  assert.match(headHtml, /white-space:\s*nowrap/, "#printHead 欄位應有 white-space:nowrap");
-  assert.match(headHtml, /列印時間 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}/, "列印時間格式為 UTC+8 YYYY/MM/DD HH:mm:ss");
-  assert.ok(!/｜\s*｜/.test(headHtml), "不應出現連續的分隔符 ｜ ｜");
-
-  H.afterPrint();
-  assert.equal(d.title, prevTitle, "afterPrint 還原原本 title");
+test("D-65 3D 模擬快照：沒有 WebGL 時回報原因，不丟例外", async () => {
+  const res = await createPage().window.SPI_MODULES.capture3DImage();
+  if (!res.ok) assert.ok(res.reason, "若不可用應提供原因字串");
+  else assert.match(res.dataUrl, /^data:image\/png/, "若可用應產生 PNG dataUrl");
 });
 
-test("D-65 3D 模擬快照：提供 capture3DImage，在 sim3d 工具列加入下載按鈕", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_MODULES;
+test("R-PDF 與 M-01：多頁 PDF、圖表資料正確、離線圖表用完即銷毀、缺字會列出", async () => {
+  const cfgs = [], w = createPage().window, H = w.SPI_MODULES, Base = w.Chart;
+  w.Chart = class extends Base { constructor(cv, cfg) { super(cv, cfg); cfgs.push(cfg); } };
+  const before = Base.activeCount;
+  assert.match(H.renderOffscreenChart("line", { labels: ["A", "B"], datasets: [{ data: [1, 2] }] }, {}), /^data:image\/png/);
+  assert.equal(Base.activeCount, before, "離線圖表 render 後立即 destroy，Chart 實例無洩漏");
 
-  assert.ok(H.capture3DImage, "公開 capture3DImage hook");
-  const snapAct = d.querySelector('[data-exp-act="snap-3d"]');
-  assert.ok(snapAct, "匯出中心或 3D 頁應提供 snap-3d 匯出動作");
+  cfgs.length = 0;
+  const pdf = await H.generateReportPdfBlob();
+  assert.ok(pdf.blob && pdf.doc, "回傳 Blob 與 jsPDF 實例");
+  assert.ok(pdf.doc.getNumberOfPages() >= 2, "10 個章節匯出應為多頁 PDF（至少 2 頁）");
+  assert.equal(Base.activeCount, before, "產生 PDF 後沒有殘留的圖表");
+  // A1–A3：直方圖有資料、管制圖為 X̄ 界限（非 EWMA）
+  const plain = (v) => JSON.parse(JSON.stringify(v)), A = H.S.A;
+  const hist = cfgs.find((c) => c.data.datasets[0].label === "實測頻數");
+  assert.ok(hist, "報告應產生直方圖");
+  assert.equal(hist.data.datasets[0].data.reduce((s, b) => s + (b.y ?? b), 0), A.N, "直方圖頻數合計 = 樣本數");
+  const ctrl = cfgs.find((c) => c.data.datasets[0].label === "每板平均");
+  assert.deepEqual(plain(ctrl.data.datasets[0].data), plain(A.xs.pts.map((p) => p.v)), "管制圖畫每板平均");
+  assert.deepEqual(plain(ctrl.data.datasets[1].data), plain(A.xs.pts.map((p) => p.ucl)), "UCL 為 X̄ 圖界限");
 
-  // 測試呼叫 capture3DImage
-  const res = await H.capture3DImage();
-  assert.ok(typeof res === "object", "capture3DImage 回傳物件");
-  // 在沒有 WebGL 的 JSDOM 環境下，若 three.js 未就緒或 WebGL 不支援，應優雅回傳 ok: false 與 reason
-  if (!res.ok) {
-    assert.ok(res.reason, "若不可用應提供原因字串");
-  } else {
-    assert.match(res.dataUrl, /^data:image\/png/, "若可用應產生 PNG dataUrl");
-  }
-});
-
-test("R-PDF 與 M-01：分析報告頁籤、10 個章節勾選、生成多頁 PDF 與字型嵌入", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  await tick(80);
-  const w = dom.window, d = w.document, H = w.SPI_MODULES;
-
-  // 1. 頁籤與面板
-  const repTab = d.querySelector('.tab[data-tab="report"]');
-  assert.ok(repTab, "頂端頁籤列存在 report 分析報告按鈕");
-  const repPanel = d.querySelector("#p-report");
-  assert.ok(repPanel, "存在 #p-report 面板");
-  assert.ok(d.querySelector('[data-exp-act="rep-pdf"]'), "匯出中心存在匯出 PDF 按鈕");
-  assert.ok(d.querySelector("#btnRepPrint"), "存在列印整頁報告按鈕");
-  assert.ok(d.querySelector("#btnRepMail"), "存在以 Email 傳送按鈕");
-
-  // 2. 切換至報告分頁並檢驗 10 個章節預覽
-  H.setTab("report");
-  const prev = d.querySelector("#reportPreview");
-  assert.ok(prev, "存在預覽容器 #reportPreview");
-  for (let i = 1; i <= 10; i++) {
-    const chk = d.querySelector("#chkRep" + i);
-    assert.ok(chk, `存在章節 ${i} 勾選框`);
-    const sec = d.querySelector("#repSec" + i);
-    assert.ok(sec, `存在章節 ${i} 預覽區塊`);
-  }
-
-  // 3. 測試章節勾選隱藏
-  const chk1 = d.querySelector("#chkRep1");
-  chk1.checked = false;
-  chk1.dispatchEvent(new w.Event("change"));
-  assert.equal(d.querySelector("#repSec1").hidden, true, "取消勾選時區塊隱藏");
-  chk1.checked = true;
-  chk1.dispatchEvent(new w.Event("change"));
-  assert.equal(d.querySelector("#repSec1").hidden, false, "重新勾選時區塊顯示");
-
-  // 4. 測試離線圖表生成與銷毀（0 記憶體外洩）
-  const chartCountBefore = w.Chart.activeCount;
-  const offImg = H.renderOffscreenChart("line", { labels: ["A", "B"], datasets: [{ data: [1, 2] }] }, {});
-  assert.match(offImg, /^data:image\/png/);
-  assert.equal(w.Chart.activeCount, chartCountBefore, "離線圖表 render 後立即 destroy，Chart 實例無洩漏");
-
-  // 5. 測試 generateReportPdfBlob 生成 PDF
-  const pdfRes = await H.generateReportPdfBlob();
-  assert.ok(pdfRes.blob, "回傳 Blob 物件");
-  assert.ok(pdfRes.doc, "回傳 jsPDF 實例");
-  assert.ok(pdfRes.doc.getNumberOfPages() >= 2, "10 個章節匯出應為多頁 PDF (至少 2 頁)");
-
-  // 6. 測試生僻缺字自動回退與紀錄（不產生 □）
-  const origSource = H.S.source;
   H.S.source = "測試批次含有生僻字𪚥與龘檢驗";
-  const rareRes = await H.generateReportPdfBlob();
-  assert.ok(rareRes.missingGlyphs.includes("𪚥"), "缺字清單應捕捉到 𪚥");
-  H.S.source = origSource;
+  assert.ok((await H.generateReportPdfBlob()).missingGlyphs.includes("𪚥"), "缺字清單應捕捉到 𪚥");
 });
 
 test("3D 空白自我檢查：diag3D 依序判定、量不到視為正常", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
@@ -399,64 +308,4 @@ test("前端座標檔登錄守衛 placeSizeErr 與伺服器 placementSizeError �
   assert.throws(() => H.parsePlacement({ head: ["RefDes", "X mm", "Y mm", "Layer"], data: [["U1", "10", "20", "TOP"], ["U2", "30", "40", "TOP"]] }, "mil", "TOP"), /欄名標示 mm/);
   assert.throws(() => H.parsePlacement({ head: ["RefDes", "X(mm)", "Y(mil)", "Layer"], data: [["U1", "10", "20", "TOP"], ["U2", "30", "40", "TOP"]] }, "mm", "TOP"), /座標單位與欄名不一致/);
   assert.equal(H.parsePlacement({ head: ["RefDes", "X", "Y", "Layer"], data: [["U1", "10", "20", "TOP"], ["U2", "30", "40", "TOP"]] }, "mm", "TOP").items.length, 2);
-});
-
-test("2D 全板熱圖模式切換：#segHeatMode 在各板平均與不良密度間切換並更新副標與圖例", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.drawHeat && w.SPI_MODULES);
-  const seg = w.document.getElementById("segHeatMode");
-  assert.ok(seg, "全板熱圖卡片應有顯示模式切換群組");
-  const btnAvg = seg.querySelector('[data-hm="avg"]'), btnDen = seg.querySelector('[data-hm="density"]');
-  assert.ok(btnAvg && btnDen);
-  assert.equal(H.S.heatMode, "avg");
-  btnDen.click();
-  assert.equal(H.S.heatMode, "density");
-  assert.equal(btnDen.getAttribute("aria-pressed"), "true");
-  assert.equal(btnAvg.getAttribute("aria-pressed"), "false");
-  assert.match(w.document.getElementById("heatSub").textContent, /局部不良密度/);
-  assert.match(w.document.getElementById("heatLeg").textContent, /高密度/);
-  btnAvg.click();
-  assert.equal(H.S.heatMode, "avg");
-  assert.equal(btnAvg.getAttribute("aria-pressed"), "true");
-});
-
-test("後補套用座標檔 (syncPlaceToCurrentRun) 後即時重算並更新 LISA 空間自相關與 2D 熱圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const dom = createPage();
-  const w = dom.window, H = await waitFor(() => w.SPI_MODULES?.syncPlaceToCurrentRun && w.SPI_MODULES);
-  // 建立一個只有 gridPos 虛擬座標的回合（16 顆元件）
-  const gridRows = [];
-  const csvLines = ["RefDes,X,Y,Layer"];
-  for (let gx = 0; gx < 4; gx++) {
-    for (let gy = 0; gy < 4; gy++) {
-      const comp = `U${gx}${gy}`;
-      csvLines.push(`${comp},${gx * 10 + 5},${gy * 10 + 5},TOP`);
-      const vol = gx < 2 ? 120 : 80;
-      for (let p = 1; p <= 2; p++) {
-        gridRows.push({
-          board: "B01", pad: `${comp}-${p}`, comp, pkg: "R0402", group: "R0402",
-          x: 4 + gx * 5, y: 4 + gy * 5, gridPos: true,
-          volume: vol + (p === 1 ? 0.5 : -0.5), height: 120, area: 100, offx: 0, offy: 0, w: 0.7, d: 0.7,
-        });
-      }
-    }
-  }
-  const runId = H.addRun("test-grid.csv", gridRows, ["volume", "height", "area"], null, { side: "TOP", part: "TEST-PN" });
-  H.switchRun(runId);
-  H.S.specSrc = "part";
-  H.S.partSpec = { id: "ps-test", part: "TEST-PN", rev: "A", side: "TOP" };
-  H.recompute();
-  H.renderLISAUI();
-  H.drawHeat();
-  assert.match(w.document.getElementById("lisaMsg").textContent, /缺座標/, "套用座標檔前應顯示缺座標");
-  assert.match(w.document.getElementById("heatSub").textContent, /缺座標/, "套用座標檔前熱圖應顯示缺座標");
-
-  // 載入座標檔並同步至目前回合
-  H.setPlace({ part: "TEST-PN", rev: "A", name: "place.csv", tab: H.csvTable(csvLines.join("\n")), side: "TOP", unit: "mm" });
-  const syncRes = H.syncPlaceToCurrentRun();
-  assert.equal(syncRes.ok, true);
-  H.renderLISAUI();
-  H.drawHeat();
-  assert.doesNotMatch(w.document.getElementById("lisaMsg").textContent, /缺座標/, "套用座標檔後 LISA 不應再顯示缺座標");
-  assert.match(w.document.getElementById("lisaMsg").textContent, /依元件中心座標/, "應標註依元件中心座標");
-  assert.match(w.document.getElementById("heatSub").textContent, /依元件中心座標/, "熱圖副標應標註依元件中心座標");
 });

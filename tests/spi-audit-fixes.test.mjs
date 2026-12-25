@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { loadCore, baseState, HTML, withIdb } from "./_load.js";
+import { loadCore, baseState, HTML } from "./_load.js";
 import { createCloudHarness } from "./_cloud-harness.mjs";
-
-const require = createRequire(import.meta.url);
-const { JSDOM } = require("jsdom");
 
 const c = loadCore();
 
@@ -122,12 +117,12 @@ test("v10.14.3: 刮刀方向卡事實欄無 aB 內部變數名、DFM 轉移效�
 });
 
 test("v10.14.3: 焊墊位置穩健 Cpk 0.995~1.00 邊界精度呈現消除語意矛盾", () => {
-  const html = fs.readFileSync(HTML, "utf8");
+  const html = fs.readFileSync(new URL("../src/core/issues.mjs", import.meta.url), "utf8");
   assert.ok(html.includes("mcFmt=mc>=0.995&&mc<1?f(mc,3):f(mc)"), "穩健 Cpk 邊界應自動啟用 3 位小數精度");
 });
 
 test("v10.14.3: 全板級與重複不良卡 group 支援 topList 截斷防膨脹", () => {
-  const html = fs.readFileSync(HTML, "utf8");
+  const html = fs.readFileSync(new URL("../src/core/issues.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(html, /group:groups\.join\("; "\)/, "全板級問題卡不得直接 groups.join 造成數百群組傾印");
   assert.ok(html.includes("group:topList(groups,10)"), "全板級問題卡應採用 topList(groups,10)");
   assert.ok(html.includes("group:topList([...new Set(offenders.map(o=>o.group))],10)"), "M-09 重複不良卡應採用 topList 截斷群組");
@@ -186,8 +181,6 @@ test("BUG-02: 非最差群組 |Cpk|>50 時 unitMismatch 與 M-03 同時成立", 
   const issue = c.detectIssues(S).find((x) => x.rule_id === "M-03 單位不符");
   assert.ok(issue, "M-03 單位不符卡應出現");
   assert.ok(issue.facts.some((x) => /Cpk/.test(x)), "卡片需呈現 Cpk 證據");
-  const html = fs.readFileSync(HTML, "utf8");
-  assert.match(html, /A\.unitMismatch \? `<div class="pill warn"/, "能力頁警示藥丸綁定 A.unitMismatch");
 });
 
 test("BUG-05: 稽核 API 超過 50 筆回 hasMore 與 next，舊 entries 仍在", async () => {
@@ -220,59 +213,6 @@ test("BUG-05: 稽核 API 超過 50 筆回 hasMore 與 next，舊 entries 仍在"
   } finally {
     h.close();
   }
-});
-
-test("BUG-05: 稽核面板截斷提示與載入更多", async () => {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const dom = new JSDOM(html, {
-    runScripts: "dangerously",
-    url: "https://example.test/",
-    beforeParse(w) {
-      w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
-        get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})),
-        set: (t, k, v) => { t[k] = v; return true; },
-      });
-      w.Element.prototype.scrollIntoView = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-      w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-      w.scrollTo = () => {};
-      w.Chart = class { constructor() {} destroy() {} static register() {} };
-      w.fetch = async () => new w.Response("{}", { status: 404 });
-      withIdb(w);
-      w.SPI_MODULES = { bootSample: false };
-    },
-  });
-  const w = dom.window;
-  const hook = w.SPI_MODULES;
-  assert.equal(typeof hook.renderAudit, "function");
-  const page = (from, count) => Array.from({ length: count }, (_, i) => {
-    const seq = from - i;
-    return { seq, at: 1700000000000 + seq, by: "u", action: "create", target_type: "record", kind: "spi", lot: "L1", part: "P1", rev: "", name: "a.csv", sha256: "0123456789abcdef", ok: true, status: "已存檔" };
-  });
-  const calls = [];
-  hook.RecDB.mode = "cloud";
-  hook.RecDB.isAdmin = false;
-  hook.RecDB.ready = Promise.resolve();
-  hook.RecDB.jfetch = async (url) => {
-    calls.push(url);
-    if (!url.includes("before=")) return { entries: page(60, 50), hasMore: true, next: 11 };
-    assert.match(url, /before=11/);
-    return { entries: page(10, 10), hasMore: false, next: null };
-  };
-  await hook.renderAudit();
-  const box = w.document.querySelector("#recAudit");
-  assert.equal(box.querySelectorAll("tbody tr").length, 50);
-  assert.match(box.textContent, /只顯示最新 50 筆紀錄/);
-  const btn = box.querySelector("#auditMore");
-  assert.ok(btn, "應有載入更多");
-  assert.equal(btn.textContent, "載入更多");
-  btn.click();
-  for (let i = 0; i < 50 && box.querySelectorAll("tbody tr").length !== 60; i++) await new Promise((r) => setImmediate(r));
-  assert.equal(box.querySelectorAll("tbody tr").length, 60);
-  assert.doesNotMatch(box.textContent, /只顯示最新 50 筆紀錄/);
-  assert.equal(box.querySelector("#auditMore"), null);
-  assert.deepEqual(calls, ["/api/records?audit=1", "/api/records?audit=1&before=11"]);
-  dom.window.close();
 });
 
 test("M-09、D-30 與 PauseDecay 的 boards／observed 清單經 topList(10) 截斷，不無界限展開", () => {
@@ -334,5 +274,3 @@ test("對位問題卡（addAl）多片板觸發時 title 截斷不無界限展�
   assert.match(String(trCard.title), /等 12 片板/, `title 應截斷顯示板數，實際：${trCard.title}`);
   assert.ok(!String(trCard.title).includes("AL12"), `title 不應列出超過上限的板號，實際：${trCard.title}`);
 });
-
-

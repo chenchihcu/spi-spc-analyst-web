@@ -1,13 +1,11 @@
-// 新版面補上的舊版圖表：同一份範例資料（試產 1）在新版面與現行版各算一次，數字要相同。
-// 現行版的函式從 window.SPI_MODULES 取（與現行版畫面同一份程式）。
+// 新版面圖表：同一份範例資料（試產 1），畫面上的數字要等於直接用共用統計函式算出的值（對照頁 _ref-page.mjs）。
+// 原本由舊版畫面產生的文字（判讀、建議、關係圖說明）取自凍結的 fixtures/classic-reference.json。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
-const require = createRequire(import.meta.url);
-const { HTML, withIdb } = require("./_load.js");
+import { CLASSIC, refPage } from "./_ref-page.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 10000) {
@@ -17,22 +15,6 @@ async function until(fn, what, ms = 10000) {
 const btn = (root, txt) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
 const fmt = (v, d) => (Number.isFinite(v) ? v.toLocaleString("zh-Hant", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const txt = (el) => (el ? el.textContent : "");
-
-function classicPage() {
-  return new JSDOM(fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, ""), {
-    runScripts: "dangerously", url: "https://example.test/",
-    beforeParse(cw) {
-      cw.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => { t[k] = v; return true; } });
-      cw.Element.prototype.scrollIntoView = () => {};
-      cw.matchMedia = () => ({ matches: false, addEventListener() {} });
-      cw.ResizeObserver = class { observe() {} disconnect() {} };
-      cw.scrollTo = () => {};
-      cw.Chart = class { constructor() {} destroy() {} static register() {} };
-      withIdb(cw);
-      cw.SPI_MODULES = { bootSample: true };
-    },
-  });
-}
 
 async function nextAtLevel1() {
   const dom = new JSDOM(await renderNextHtml({ minify: false }), { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true });
@@ -45,26 +27,26 @@ async function nextAtLevel1() {
   return dom;
 }
 
-test("第 1 批 管制圖：自相關／偏自相關與 Hotelling T² 與現行版同一份資料相同", async () => {
-  const classic = classicPage();
+test("第 1 批 管制圖：自相關／偏自相關與 Hotelling T² 與共用統計函式相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const d = dom.window.document;
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "範例狀態");
     btn(d, "2 單項分析").click();
     const acf = await until(() => d.querySelector("[data-testid=acf]"), "自相關卡");
-    // 現行版：板序 X̄ 點 → calcAcfPacf
-    const ref = hook.calcAcfPacf(hook.analyze({ ...hook.S, metric: "volume", group: "ALL" }).xs.pts.map((p) => p.v));
-    assert.equal(ref.insufficient, false);
+    // 參考值：板序 X̄ 點 → calcAcfPacf
+    const acfRef = hook.calcAcfPacf(hook.analyze({ ...hook.S, metric: "volume", group: "ALL" }).xs.pts.map((p) => p.v));
+    assert.equal(acfRef.insufficient, false);
     const sum = txt(acf.querySelector("[data-testid=acf-summary]"));
-    assert.ok(sum.startsWith(`${ref.n} 片板，Ljung-Box Q＝${fmt(ref.lbQ, 2)}`), sum);
+    assert.ok(sum.startsWith(`${acfRef.n} 片板，Ljung-Box Q＝${fmt(acfRef.lbQ, 2)}`), sum);
     const bars = acf.querySelector("[data-testid=acf-bars]");
-    assert.equal(Number(bars.dataset.bars), ref.acf.length);
-    assert.equal(Number(bars.dataset.red), ref.acf.filter((v) => Math.abs(v) > ref.ci95).length, "超出信賴帶的落後期數");
-    assert.equal(Number(acf.querySelector("[data-testid=pacf-bars]").dataset.red), ref.pacf.filter((v) => Math.abs(v) > ref.ci95).length);
+    assert.equal(Number(bars.dataset.bars), acfRef.acf.length);
+    assert.equal(Number(bars.dataset.red), acfRef.acf.filter((v) => Math.abs(v) > acfRef.ci95).length, "超出信賴帶的落後期數");
+    assert.equal(Number(acf.querySelector("[data-testid=pacf-bars]").dataset.red), acfRef.pacf.filter((v) => Math.abs(v) > acfRef.ci95).length);
 
-    // Hotelling T²：三種維度都與現行版相同
+    // Hotelling T²：三種維度都與參考值相同
     for (const dims of ["area,height", "volume,height", "volume,area,height"]) {
       const sel = d.querySelector("select[aria-label='T² 維度']");
       const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
@@ -85,12 +67,12 @@ test("第 1 批 管制圖：自相關／偏自相關與 Hotelling T² 與現行�
     }
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
-test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側 PPM、四象限、滑動 Cpk 與現行版相同", async () => {
-  const classic = classicPage();
+test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側 PPM、四象限、滑動 Cpk 與參考值相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const pick = async (label, value) => {
@@ -100,8 +82,8 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     await until(() => d.querySelector(`select[aria-label='${label}']`).value === String(value), label);
   };
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A, "範例狀態");
     const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
     const A = hook.analyze(st);
     btn(d, "2 單項分析").click();
@@ -164,12 +146,12 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     }
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
-test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對、多視角診斷與現行版相同", async () => {
-  const classic = classicPage();
+test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對、多視角診斷與參考值相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const pick = async (label, value) => {
@@ -180,8 +162,8 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
   };
   const chips = (id) => [...d.querySelectorAll(`[data-testid=${id}] button`)].map((b) => b.textContent);
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
     const A = hook.analyze(st);
 
@@ -202,7 +184,7 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     assert.equal(Number(sc.dataset.points), shown, "散佈圖點數");
     const modes = hook.S.F.meta.modes;
     const act = modes.filter((m) => ["可能", "證據矛盾", "待確認"].includes(m.verdict));
-    assert.deepEqual([...d.querySelectorAll("[data-testid=fm] details.fm")].map((e) => e.dataset.verdict), Array.from(act, (m) => m.verdict), "失效模式判定（現行版的陣列來自另一個 realm，先轉成本地陣列）");
+    assert.deepEqual([...d.querySelectorAll("[data-testid=fm] details.fm")].map((e) => e.dataset.verdict), Array.from(act, (m) => m.verdict), "失效模式判定（參考值的陣列來自另一個 realm，先轉成本地陣列）");
     const none = modes.filter((m) => m.verdict === "未見跡象").map((m) => m.name.split("（")[0]);
     if (none.length) assert.ok(txt(d.querySelector("[data-testid=fm-rest]")).startsWith("未見跡象：" + none.join("、")));
 
@@ -223,12 +205,12 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     assert.match(txt(d.querySelector("[data-testid=diag-factor-sub]")), new RegExp(`排除缺值 ${Ms.missingFactor} 筆`));
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
-test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、對位、LISA、關係圖、形貌、停線與統計異常點和現行版相同", async () => {
-  const classic = classicPage();
+test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、對位、LISA、關係圖、形貌、停線與統計異常點與參考值相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const q = (id) => d.querySelector(`[data-testid=${id}]`);
@@ -238,32 +220,27 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     sel.dispatchEvent(new w.Event("change", { bubbles: true }));
     await until(() => d.querySelector(`select[aria-label='${label}']`).value === String(value), label);
   };
-  const ctext = (id) => { const e = classic.window.document.getElementById(id); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     const st = { ...hook.S, metric: "volume", group: "ALL", comp: null };
     const A = hook.analyze(st);
     hook.S.A = A;
-    hook.renderAdv();
-    hook.renderOffsetBullseyeUI();
-    hook.renderBoardProfileXYUI();
-    hook.renderOrientationUI();
 
     btn(d, "4 關聯分析").click();
     await until(() => q("ar"), "製程跡象");
 
-    // 面積比：群組表的判讀與現行版畫面相同；圖上只畫有真實開孔尺寸的焊墊
+    // 面積比：群組表的判讀與凍結的判讀相同；圖上只畫有真實開孔尺寸的焊墊
     const V = hook.advAnalyze(st, A);
     assert.equal(Number(q("ar-chart").dataset.points), V.arPads.filter((p) => !p.assumed).length, "面積比點數");
-    const cRows = [...classic.window.document.querySelectorAll("#arTbl tbody tr")];
+    const cRows = CLASSIC.arGroups;
     const nRows = [...d.querySelectorAll("[data-testid=ar-groups] tbody tr")];
     assert.equal(nRows.length, cRows.length);
     nRows.forEach((tr, i) => {
-      const c = cRows[i].lastElementChild, n = tr.lastElementChild;
-      assert.equal(tr.querySelector("th").textContent, cRows[i].firstElementChild.textContent, "群組名");
-      assert.equal(n.querySelector(".pill").textContent, c.querySelector(".pill").textContent, "判讀");
-      assert.equal(n.querySelector(".small").textContent, c.querySelector(".note").textContent, "說明");
+      const n = tr.lastElementChild, [group, level, note] = cRows[i];
+      assert.equal(tr.querySelector("th").textContent, group, "群組名");
+      assert.equal(n.querySelector(".pill").textContent, level, "判讀");
+      assert.equal(n.querySelector(".small").textContent, note, "說明");
     });
 
     // 開孔方向：範例沒有開孔尺寸，兩邊都說不適用
@@ -287,17 +264,17 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     const pr15 = hook.calcBoardProfileXY(A.rows, A.m, { bins: 15 });
     await until(() => Number(q("prof-x").dataset.points) === pr15.xAxis.bins.length, "15 區帶");
 
-    // 刮刀前後與擦拭週期：與現行版畫面上的 t 值、擦拭說明相同
+    // 刮刀前後與擦拭週期：與凍結的 t 值、擦拭說明相同
     const tOf = (s) => (s.match(/t = (-?[\d.,]+)/) || [])[1];
-    assert.equal(tOf(txt(q("stroke-summary"))), tOf(ctext("strokeTxt")));
-    assert.equal(txt(q("wipe-summary")), ctext("wipeSub").replace(/^每 \d+ 片擦拭 · /, ""));
+    assert.equal(tOf(txt(q("stroke-summary"))), tOf(CLASSIC.strokeTxt));
+    assert.equal(txt(q("wipe-summary")), CLASSIC.wipeSub.replace(/^每 \d+ 片擦拭 · /, ""));
     assert.equal(Number(q("wipe-chart").dataset.bars), V.wipe.rows.length);
 
     // 對位分解：每板一列，判讀標籤數相同；點選板後畫該板的偏移向量
-    const cAl = [...classic.window.document.querySelectorAll("#alignTbl tbody tr")];
+    const cAl = CLASSIC.alignWarn;
     const nAl = [...d.querySelectorAll("[data-testid=align-tbl] tbody tr")];
     assert.equal(nAl.length, cAl.length);
-    nAl.forEach((tr, i) => assert.equal([...tr.querySelectorAll(".pill.warn")].length, [...cAl[i].querySelectorAll(".pill.warn")].length, "對位判讀 " + i));
+    nAl.forEach((tr, i) => assert.equal([...tr.querySelectorAll(".pill.warn")].length, cAl[i], "對位判讀 " + i));
     const pickB = V.align[3].board;
     btn(d, pickB).click();
     await until(() => txt(q("align-summary")).startsWith(pickB + " "), "選板");
@@ -310,12 +287,10 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     assert.equal(Number(q("lisa-chart").dataset.points), sa.lisa.length);
     assert.match(txt(q("lisa-summary")), new RegExp(`Moran's I = ${sa.moranI} · Z = ${sa.zScore}.*熱點 ${sa.counts.HH} 處 · 冷點 ${sa.counts.LL} 處 · 空間離群 ${sa.counts.LH + sa.counts.HL} 處`));
 
-    // 關係圖：三種圖型的說明與現行版畫面相同
+    // 關係圖：三種圖型的說明與凍結的判讀相同
     for (const k of ["specScatter", "parallel", "radar"]) {
       if (k !== "specScatter") await pick("圖型", k);
-      hook.S.relChart = k;
-      hook.renderRelChartUI();
-      const want = ctext("relChartSub") + (ctext("relChartMsg") ? " · " + ctext("relChartMsg") : "");
+      const want = CLASSIC.relChart[k];
       await until(() => txt(q("rel-summary")) === want, "關係圖 " + k + "：" + want);
     }
     assert.equal(Number(q("rel-chart").dataset.series), 5);
@@ -335,39 +310,36 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     assert.match(txt(q("diag-matrix-sub")), new RegExp(`全板不良率 ${(pfm.overallRate * 100).toFixed(2)}%（${pfm.totalD} / ${pfm.totalN}）`));
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
-test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE、GR&R 和現行版相同", async () => {
-  const classic = classicPage();
+test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE、GR&R 與參考值相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const q = (id) => d.querySelector(`[data-testid=${id}]`);
   const inCard = (id, label) => [...q(id).querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(label));
   const tab = (label) => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === label);
-  const ctext = (id) => { const e = classic.window.document.getElementById(id); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; };
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
-    hook.renderDfm();
-
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     btn(d, "比較與報告").click();
     (await until(() => tab("開孔建議"), "開孔建議分頁")).click();
     await until(() => q("dfm-tbl"), "開孔建議表");
 
-    // 開孔建議：群組順序、風險等級與分數、建議動作與現行版畫面相同
-    const cRows = [...classic.window.document.querySelectorAll("#dfmTbl tbody tr")];
+    // 開孔建議：群組順序、風險等級與分數、建議動作與凍結的判讀相同
+    const cRows = CLASSIC.dfm.rows;
     const nRows = [...d.querySelectorAll("[data-testid=dfm-tbl] tbody tr")];
     assert.equal(nRows.length, cRows.length);
     nRows.forEach((tr, i) => {
-      const c = cRows[i].children;
-      assert.equal(tr.querySelector("th").textContent, c[1].textContent, "群組 " + i);
-      assert.equal(tr.querySelector(".pill").textContent.replace(/\s+/g, " "), c[10].textContent.replace(/\s+/g, " ").trim(), "風險 " + i);
-      assert.deepEqual([...tr.querySelectorAll("ul.acts b")].map((b) => b.textContent), [...c[11].querySelectorAll("li b")].map((b) => b.textContent), "建議 " + i);
+      const c = cRows[i];
+      assert.equal(tr.querySelector("th").textContent, c.group, "群組 " + i);
+      assert.equal(tr.querySelector(".pill").textContent.replace(/\s+/g, " "), c.risk, "風險 " + i);
+      assert.deepEqual([...tr.querySelectorAll("ul.acts b")].map((b) => b.textContent), c.acts, "建議 " + i);
     });
     assert.equal(Number(q("dfm-chart").dataset.bars), cRows.length);
-    assert.ok(txt(q("dfm-sub")).endsWith(ctext("dfmSub").replace(/^.* · 鋼板/, "鋼板")), "說明列");
+    assert.ok(txt(q("dfm-sub")).endsWith(CLASSIC.dfm.sub), "說明列");
     const PF = hook.S.F.filter((x) => x.cat === "焊墊位置");
     if (PF.length) assert.equal(q("dfm-pads").querySelectorAll("li").length, PF.length);
     else assert.match(txt(q("dfm-pads")), /沒有長期偏離/);
@@ -401,7 +373,7 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     assert.match(txt(q("grr-ndc")), new RegExp(`可區分類別 ndc${R.ndc}`));
     assert.equal(txt(q("grr-state")).split(" · ")[0], `${R.a} 個焊墊 × ${R.b} 位操作員 × ${R.n} 次`);
 
-    // DOE：範例回合沒有印刷參數；加入 DOE 範例回合後與現行版同一組函式相同
+    // DOE：範例回合沒有印刷參數；加入 DOE 範例回合後與同一組函式相同
     assert.ok(q("doe-none"));
     inCard("doe", "加入 DOE 範例回合").click();
     await until(() => q("doe-eff"), "DOE 結果");
@@ -418,7 +390,7 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     if (D.interaction && !D.interaction.insufficient) assert.equal(d.querySelectorAll("[data-testid=doe-inter-chart]").length, D.interaction.pairs.length);
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
@@ -438,35 +410,37 @@ async function body(g) {
   return /\.xlsx$/.test(g.name) ? Buffer.from(u8).toString("latin1") : new TextDecoder().decode(u8).replace(TIME, "（時間）");
 }
 
-test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同", async () => {
-  const classic = classicPage();
+test("第 5b 批 匯出：11 種檔案的檔名與內容和共用匯出函式相同", async () => {
+  const ref = refPage();
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const tab = (label) => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === label);
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
-    const cGot = captureDownloads(classic.window), nGot = captureDownloads(w);
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
+    const cGot = captureDownloads(ref.window), nGot = captureDownloads(w);
 
     btn(d, "比較與報告").click();
     (await until(() => tab("匯出與分享"), "匯出與分享分頁")).click();
     await until(() => d.querySelector("[data-testid=exp-rep-md]"), "匯出清單");
     assert.ok(d.querySelector("[data-testid=share]"), "分享連結區");
 
-    // 現行版的比較報告要先算一次比較（A＝試產 1、B＝試產 2，與新版面「回合比較」預設相同）
-    hook.S.cmpA = hook.S.runs[0].id; hook.S.cmpB = hook.S.runs[1].id; hook.S.cmpM = "volume";
-    hook.renderCompare();
-    const classicRun = {
-      "rep-md": hook.exportReportMd, "iss-xlsx": hook.exportIssuesXlsx, "iss-csv": hook.exportIssuesCsv, "iss-md": hook.exportIssuesMd,
-      "stats-csv": hook.exportStatsCsv, "board-csv": hook.exportBoardStatsCsv, "def-csv": hook.exportDefectPadsCsv,
-      "dfm-csv": hook.exportDfmCsv, "dfm-md": hook.exportDfmMd, "cmp-md": hook.exportCompareMd, "correction-json": hook.exportCorrectionJson,
+    // 參考檔：同一個範圍直接呼叫共用的匯出函式，再走同一個下載函式（檔名、類型與內容都要相同）
+    const [ra, rb] = hook.S.runs, stOf = (r) => ({ ...hook.S, ...JSON.parse(JSON.stringify(r.cfg)), rows: r.rows, metrics: r.metrics });
+    const FA = hook.detectIssues(stOf(ra)), FB = hook.detectIssues(stOf(rb)), R = hook.compareRuns(stOf(ra), stOf(rb), "volume");
+    const refFile = {
+      "rep-md": () => hook.reportMdFile(null, ra.name), "iss-xlsx": hook.issuesXlsxFile, "iss-csv": hook.issuesCsvFile, "iss-md": hook.issuesMdFile,
+      "stats-csv": hook.statsCsvFile, "board-csv": () => hook.boardStatsCsvFile(null), "def-csv": hook.defectPadsCsvFile,
+      "dfm-csv": () => hook.dfmCsvFile(hook.dfmTable(hook.S)), "dfm-md": () => hook.dfmMdFile(ra.name, hook.dfmTable(hook.S)),
+      "cmp-md": () => hook.compareMdFile({ ra, rb, R, FA, FB }, "volume"), "correction-json": hook.correctionJsonFile,
     };
-    const kinds = Object.keys(classicRun);
+    const refRun = Object.fromEntries(Object.entries(refFile).map(([k, fn]) => [k, async () => { const x = await fn(); hook.browserDownload(x.filename, x.data); }]));
+    const kinds = Object.keys(refRun);
     for (const k of kinds) assert.ok(d.querySelector(`[data-testid=exp-${k}]`), k + " 有按鈕");
     for (const k of kinds) {
       const n0 = cGot.length, m0 = nGot.length;
-      await classicRun[k]();
-      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "現行版 " + k);
+      await refRun[k]();
+      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "參考檔 " + k);
       (await until(() => { const b = d.querySelector(`[data-testid=exp-${k}]`); return b && !b.disabled && b; }, k + " 按鈕可按")).click();
       const n = await until(() => nGot.length > m0 && nGot[nGot.length - 1].name && nGot[nGot.length - 1], "新版面 " + k).catch((e) => { throw new Error(e.message + "（" + d.querySelector("[data-testid=exp-msg]").textContent + "）"); });
       assert.equal(n.name, c.name, k + " 檔名");
@@ -478,18 +452,18 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同
     // 內容不是空的：報告有判定
     assert.match(await body(nGot.find((g) => /report/.test(g.name))), /整體判定：/);
 
-    // 元件群組範圍：隨範圍的檔案要和現行版選同一群組時相同，且和全部元件時不同
+    // 元件群組範圍：隨範圍的檔案要和同一群組的參考檔相同，且和全部元件時不同
     const G = "U2 BGA";
     const allIss = await body(nGot.find((g) => g.name === "spi-issues.csv"));
-    hook.S.group = G; hook.S.comp = null; hook.recompute();
+    hook.S.group = G; hook.S.comp = null; hook.refresh();
     const sel = d.querySelector(".scope select");
     Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, "value").set.call(sel, G);
     sel.dispatchEvent(new w.Event("change", { bubbles: true }));
     await until(() => /U2 BGA/.test(d.querySelector(".scope .now").textContent), "新版面範圍");
     for (const k of ["iss-csv", "stats-csv", "board-csv", "def-csv", "rep-md"]) {
       const n0 = cGot.length, m0 = nGot.length;
-      await classicRun[k]();
-      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "現行版範圍 " + k);
+      await refRun[k]();
+      const c = await until(() => cGot.length > n0 && cGot[cGot.length - 1].name && cGot[cGot.length - 1], "參考檔範圍 " + k);
       (await until(() => { const b = d.querySelector(`[data-testid=exp-${k}]`); return b && !b.disabled && b; }, k + " 按鈕可按")).click();
       const n = await until(() => nGot.length > m0 && nGot[nGot.length - 1].name && nGot[nGot.length - 1], "新版面範圍 " + k);
       assert.equal(await body(n), await body(c), k + " 範圍內容");
@@ -498,30 +472,30 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和現行版匯出相同
     }
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });
 
-test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本板 vs 全體和現行版同一板相同；沒有 WebGL 時照實說明", async () => {
-  const classic = classicPage();
+test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本板 vs 全體與同一板的參考值相同；沒有 WebGL 時照實說明", async () => {
+  const ref = refPage({ body: '<div id="hud"></div><table id="boardDefTbl"></table><span id="boardDefSub"></span><div id="leg3d"></div><span id="csPadTitle"></span><canvas id="cProfile" width="460" height="190"></canvas>' });
   const dom = await nextAtLevel1();
   const w = dom.window, d = w.document;
   const q = (id) => d.querySelector(`[data-testid=${id}]`);
   try {
-    const hook = classic.window.SPI_MODULES;
-    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "現行版範例");
+    const hook = ref.window.SPI_MODULES;
+    await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
     btn(d, "3 板與焊墊細節").click();
     (await until(() => q("sim3d-open"), "3D 卡")).click();
     // jsdom 沒有 WebGL：載不到 3D 元件時要說明原因，側欄仍照常顯示
     await until(() => d.querySelector("#view3d") && /無法啟用 WebGL/.test(d.querySelector("#view3d").textContent), "沒有 WebGL 的說明", 15000).catch((e) => { throw new Error(e.message + "：" + d.body.textContent.slice(0, 300)); });
     const sel = await until(() => { const s = d.querySelector("select[aria-label='3D 模擬的板']"); return s && s.options.length && s.value && s; }, "板選單");
     const board = sel.value;
-    assert.equal(board, hook.S.A.worst.board, "預設最差板（與現行版相同）");
+    assert.equal(board, hook.S.A.worst.board, "預設最差板（與參考值相同）");
     hook.S.board = board; hook.S.selectedPad = null; hook.renderBoard2D();
     const norm = (s) => s.replace(/\s+/g, " ").trim();
-    const cd = classic.window.document;
+    const cd = ref.window.document;
     assert.equal(norm(d.querySelector("#hud").textContent.replace(/此裝置.*$/, "")), norm(cd.querySelector("#hud").textContent));
-    // 新版面的一覽表都可點欄名排序，表頭多了 sortable 標記與 tabindex；比對時去掉這兩個屬性，內容與現行版逐字相同
+    // 新版面的一覽表都可點欄名排序，表頭多了 sortable 標記與 tabindex；比對時去掉這兩個屬性，內容與參考值逐字相同
     const unSort = (h) => h.replace(/ tabindex="0"/g, "").replace(/ class="sortable"/g, "").replace(/ sortable"/g, '"');
     assert.equal(unSort(d.querySelector("#boardDefTbl").innerHTML), cd.querySelector("#boardDefTbl").innerHTML, "本板不良表");
     assert.ok(d.querySelector("#boardDefTbl th.sortable"), "本板不良表可排序");
@@ -540,6 +514,6 @@ test("第 5c 批 3D 錫膏模擬：側欄說明、本板不良表、圖例與本
     });
   } finally {
     dom.window.close();
-    classic.window.close();
+    ref.window.close();
   }
 });

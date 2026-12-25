@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 // 測試所有前端呼叫的同源路徑皆在 Worker route 或靜態資產白名單內 (D-48, D-59)
 test('前端 API 路由與同源請求皆在 Worker 路由或靜態資產清單內', () => {
-  const html = readFileSync('spi-spc.html', 'utf8');
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const html = walk('src').map((f) => readFileSync(f, 'utf8')).join('\n');
   const workerSrc = readFileSync('cloudflare/worker.mjs', 'utf8');
 
   // 抓取 /api/* 呼叫
@@ -20,12 +21,13 @@ test('前端 API 路由與同源請求皆在 Worker 路由或靜態資產清單�
   }
 
   // 檢查 vendor 靜態檔案路徑
-  const vendorCalls = [...html.matchAll(/\/vendor\/[a-zA-Z0-9_\.\-]+/g)].map((m) => m[0]);
+  const vendorCalls = [...html.matchAll(/\bvendor\/[a-zA-Z0-9_\.\-]+/g)].map((m) => m[0]);
   const uniqueVendors = [...new Set(vendorCalls)];
   const actualVendors = readdirSync('vendor');
 
+  assert.ok(uniqueApis.length >= 3 && uniqueVendors.length >= 2, '應掃描到前端的 API 與 vendor 參照');
   for (const v of uniqueVendors) {
-    const filename = v.replace('/vendor/', '');
+    const filename = v.replace('vendor/', '');
     assert.ok(
       actualVendors.includes(filename),
       `vendor/ 目錄必須存在前端參照的檔案: ${filename}`

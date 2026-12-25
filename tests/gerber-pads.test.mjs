@@ -208,6 +208,4 @@ test("副檔名推定圖層", () => {
 test("核心模組直接匯入 lib/gerber-pads.mjs（不再有內嵌副本）", () => {
   const core = ["core", "domain"].flatMap((d) => readdirSync(join(root, "src", d)).map((f) => readFileSync(join(root, "src", d, f), "utf8"))).join("\n");
   assert.match(core, /import \* as GERBER from "\.\.\/\.\.\/lib\/gerber-pads\.mjs"/);
-  const html = readFileSync(join(root, "spi-spc.html"), "utf8");
-  assert.ok(!html.includes("@gerber-pads START"), "頁面不應再有內嵌區塊標記");
 });

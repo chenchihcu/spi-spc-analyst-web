@@ -8,7 +8,7 @@ import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import * as core from "../src/core/core.mjs";
 import { build } from "vite";
-import { aiProvidersMetaPlugin } from "../tools/build-spa.mjs";
+import { aiProvidersMetaPlugin } from "../tools/ai-meta-plugin.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
 
 // cloud.mts 依賴建置時的虛擬模組：用與首頁相同的外掛打包後在 Node 直接執行
