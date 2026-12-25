@@ -76,7 +76,8 @@ test("記錄庫畫面出錯：只換掉抽屜，可重試或關閉，分析內�
     btn(d.querySelector("[aria-labelledby=h-records-modal]"), "關閉").click();
     bad = true;
     await toPlace();
-    btn(await until(() => d.querySelector("[data-testid=error-boundary]"), "再次出錯"), "關閉").click();
+    await until(() => d.querySelector("[data-testid=error-boundary]"), "再次出錯");
+    btn(d.querySelector("[aria-labelledby=h-error-modal]"), "關閉").click();
     await until(() => !d.querySelector("[data-testid=error-boundary]"), "可關閉");
     assert.ok(d.querySelector("[data-testid=headline]"), "分析內容仍在");
   } finally {

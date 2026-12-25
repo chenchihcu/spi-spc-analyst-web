@@ -4,15 +4,14 @@ import { Component, useMemo } from "react";
 import type { DependencyList, ErrorInfo, ReactNode } from "react";
 import { errText } from "../app/format.mts";
 
-/** 出錯說明；有 onClose 時提供「關閉」 */
-export function ErrorCard(props: { what: string; error: unknown; keep: string; retryLabel?: string; onRetry: () => void; onClose?: () => void }) {
+/** 出錯說明與重試 */
+export function ErrorCard(props: { what: string; error: unknown; keep: string; retryLabel?: string; onRetry: () => void }) {
   return (
     <div className="card" role="alert" data-testid="error-boundary">
       <p className="err">「{props.what}」無法顯示：{errText(props.error)}</p>
       <p className="small">{props.keep}</p>
       <div className="charts">
         <button type="button" className="btn primary" onClick={props.onRetry}>{props.retryLabel || "重試"}</button>
-        {props.onClose && <button type="button" className="btn" onClick={props.onClose}>關閉</button>}
       </div>
     </div>
   );
@@ -47,11 +46,17 @@ export class ErrorBoundary extends Component<Props, { error: unknown; failed: bo
     const { what, onClose, root, children } = this.props;
     if (!this.state.failed) return children;
     if (root) return <ErrorCard what={what} error={this.state.error} keep="請重新載入頁面；存在記錄庫的資料不受影響，本機檔案需要重新選取。" retryLabel="重新載入" onRetry={() => location.reload()} />;
-    const card = <ErrorCard what={what} error={this.state.error} keep={KEEP} onRetry={this.retry} onClose={onClose} />;
+    const card = <ErrorCard what={what} error={this.state.error} keep={KEEP} onRetry={this.retry} />;
     if (!onClose) return card;
     return (
-      <div className="modal-bg" role="dialog" aria-modal="true" aria-label={what}>
-        <div className="modal">{card}</div>
+      <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-error-modal">
+        <div className="modal">
+          <div className="modal-head">
+            <h2 id="h-error-modal">{what}</h2>
+            <button type="button" className="btn ghost" onClick={onClose} aria-label="關閉">關閉</button>
+          </div>
+          <div className="modal-body">{card}</div>
+        </div>
       </div>
     );
   }
