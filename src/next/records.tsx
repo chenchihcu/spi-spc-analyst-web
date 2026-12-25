@@ -1,17 +1,18 @@
 /* 展示層：記錄庫抽屜（量測紀錄、座標檔、板面圖檔、稽核紀錄）。帳號權限是系統設定，在「設定」（admin-users.tsx）。
-   讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、登錄座標檔限管理者。 */
+   讀寫都走現行版同一個 RecDB（engine.recordsDb），權限由伺服器判定：刪除限上傳者或管理者，判定、改名、封存、救回、登錄座標檔限管理者。 */
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import type { AuditEntry, DbRecord, PageRecord, PlaceRef } from "./engine.mjs";
+import type { AuditEntry, DbRecord, PageRecord, PlaceRef, TrashRecord } from "./engine.mjs";
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
-import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement } from "./engine.mjs";
+import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement, trashList } from "./engine.mjs";
 import { cellText, errText } from "../app/format.mts";
 
-type Tab = "spi" | "place" | "layout" | "audit";
+type Tab = "spi" | "place" | "layout" | "trash" | "audit";
 const TABS: [Tab, string][] = [
   ["spi", "量測紀錄"],
   ["place", "座標檔"],
   ["layout", "板面圖檔"],
+  ["trash", "已刪除"],
   ["audit", "稽核紀錄"],
 ];
 const LIFE: Record<string, [string, string]> = {
@@ -23,7 +24,7 @@ const LIFE: Record<string, [string, string]> = {
 };
 const sideTxt = (s: string) => (s === "BOTH" ? "TOP＋BOT" : s || "—");
 const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12: false }) : "—");
-const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存" };
+const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存", unarchive_place: "解除封存", restore: "救回", purge: "滿期永久刪除" };
 
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
   const db = recordsDb();
@@ -58,7 +59,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
   // 目前分頁第一頁：篩選與搜尋都在伺服器做，每頁 50 筆
   useEffect(() => {
-    if (tab === "audit") return;
+    if (tab === "audit" || tab === "trash") return;
     let live = true;
     setAll(null);
     setNext("");
@@ -106,7 +107,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
   }, [gen]);
 
   async function loadMore() {
-    if (!next || more || tab === "audit") return;
+    if (!next || more || tab === "audit" || tab === "trash") return;
     setMore(true);
     try {
       const pg = await recordsPage({ kind: tab, q: qd, lifecycle: life, sort: tab === "layout" ? "" : sort, placeId: tab === "spi" && placeFilter ? placeFilter.id : "", cursor: next });
@@ -184,7 +185,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
             {TABS.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); setDelWarn(null); setMsg(""); setPlaceFilter(null); if (k !== "spi" && sort === "measured") setSort(""); }}>
                 {label}
-                {k !== "audit" && counts ? ` ${counts[k] || 0}` : ""}
+                {k !== "audit" && k !== "trash" && counts ? ` ${counts[k] || 0}` : ""}
               </button>
             ))}
           </div>
@@ -193,6 +194,8 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
           {msg && !err && <p className="note" role="status" data-testid="rec-msg">{msg}</p>}
           {tab === "audit" ? (
             <AuditPane admin={db.isAdmin} />
+          ) : tab === "trash" ? (
+            <TrashPane busy={busy} gen={gen} onRestore={(r) => act(`已救回 ${r.name || r.part}`, () => db.manage(r.id, "restore"))} />
           ) : (
             <>
               <div className="cloud-bar">
@@ -267,6 +270,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                           <button type="button" className="btn" disabled={busy} onClick={() => act(`已下載 ${r.name}`, async () => { if (!(await downloadRecord(r))) throw new Error("注意：檔案指紋與上傳時不同"); })}>下載</button>
                           {db.isAdmin && <button type="button" className="btn ghost" disabled={busy} onClick={() => setDialog({ mode: "edit", rec: r })}>編輯</button>}
                           {r.kind === "place" && db.isAdmin && r.lifecycle !== "archived" && <button type="button" className="btn ghost" disabled={busy} onClick={() => window.confirm(`確定封存 ${r.part} ${r.rev} ${r.side}？歷史量測的對應證明與讀取不受影響，封存後不可再用於新的量測匯入。`) && act("座標檔已封存", () => db.manage(r.id, "archive_place"))}>封存</button>}
+                          {r.kind === "place" && db.isAdmin && r.lifecycle === "archived" && <button type="button" className="btn ghost" disabled={busy} onClick={() => act("座標檔已解除封存", () => db.manage(r.id, "unarchive_place"))}>解除封存</button>}
                           {r.kind === "spi" && db.isAdmin && r.lifecycle === "pending_review" && (
                             <>
                               <button type="button" className="btn" disabled={busy} onClick={() => setDialog({ mode: "new-batch", rec: r })}>新一批</button>
@@ -292,7 +296,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                     className="btn danger"
                     disabled={busy}
                     onClick={async () => {
-                      if (!window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後無法復原（稽核紀錄會保留）。`)) return;
+                      if (!window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後 30 天內，管理者可以在「已刪除」救回；滿 30 天永久刪除。`)) return;
                       const ids = [...sel];
                       const places = (all || []).filter((r) => r.kind === "place" && sel.has(r.id));
                       if (places.length) {
@@ -617,6 +621,46 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
         {err && <p className="err">{err}</p>}
       </form>
     </details>
+  );
+}
+
+const KIND: Record<string, string> = { spi: "量測紀錄", place: "座標檔", layout: "板面圖檔", spec: "料號規格" };
+
+/** 已刪除、還沒滿 30 天的紀錄（只限管理者，非管理者由伺服器回 403 並顯示原因）：最近刪除的在前，可救回 */
+function TrashPane(props: { busy: boolean; gen: number; onRestore: (r: TrashRecord) => void }) {
+  const [data, setData] = useState<null | { records: TrashRecord[]; total: number }>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    setErr("");
+    trashList()
+      .then((d) => live && setData(d))
+      .catch((e) => live && setErr(errText(e)));
+    return () => {
+      live = false;
+    };
+  }, [props.gen]);
+  if (err) return <p className="err" role="alert">{err}</p>;
+  if (!data) return <p className="mute small">讀取中…</p>;
+  if (!data.records.length) return <p className="mute small">沒有可以救回的紀錄</p>;
+  return (
+    <>
+      {data.total > data.records.length && <p className="mute small">共 {data.total} 筆，已顯示最近刪除的 {data.records.length} 筆</p>}
+      <ul className="recs" aria-label="已刪除的紀錄" data-testid="trash-list">
+        {data.records.map((r) => (
+          <li key={r.id}>
+            <div className="rec-main">
+              <b>{[r.part, r.rev, r.side && sideTxt(r.side)].filter(Boolean).join(" ") || r.name}</b> <span className="pill">{KIND[r.kind] || r.kind}</span>
+              <div className="mute small">{[r.lot && `批號 ${r.lot}`, r.workOrder && `工單 ${r.workOrder}`, r.measuredDate && `量測 ${r.measuredDate}`, r.name].filter(Boolean).join(" · ")}</div>
+              <div className="mute small">{r.deletedBy} 刪除於 {when(r.deletedAt)} · {when(r.restorableUntil)} 永久刪除</div>
+            </div>
+            <div className="charts">
+              <button type="button" className="btn" disabled={props.busy} onClick={() => props.onRestore(r)}>救回</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

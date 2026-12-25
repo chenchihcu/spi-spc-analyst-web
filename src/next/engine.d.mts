@@ -89,6 +89,9 @@ export function correctionCandidates(rec: DbRecord): Promise<DbRecord[]>;
 export interface PlaceRef { id: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; lifecycle: string; name: string; created: number }
 /** 仍引用這個座標檔的量測：總筆數與最新 10 筆 */
 export function placeRefs(id: string, exclude?: string[]): Promise<{ count: number; refs: PlaceRef[] }>;
+export interface TrashRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; deletedBy: string; deletedAt: number; restorableUntil: number }
+/** 已刪除、還沒滿 30 天的紀錄（只限管理者） */
+export function trashList(): Promise<{ records: TrashRecord[]; total: number }>;
 export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string }
 export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
 export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;

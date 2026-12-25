@@ -186,7 +186,7 @@ test("D1：版本號依同料號遞增；設為預設與建立同一交易，同
   assert.deepEqual(Object.keys(list[0]).sort(), ["basedOn", "bytes", "created", "id", "isDefault", "kind", "name", "note", "part", "sha256", "user", "ver"]);
 });
 
-test("D1：相同內容同料號回 409 並指出既有版本；刪除最新版後版本號接續現存最大值", async () => {
+test("D1：相同內容同料號回 409 並指出既有版本；刪除的版本 30 天內還救得回，版本號不重複使用", async () => {
   const db = makeD1(), repo = new Repo(db, r2());
   const a = specRec(spec());
   await repo.createRecord(a.rec, a.gz);
@@ -197,7 +197,9 @@ test("D1：相同內容同料號回 409 並指出既有版本；刪除最新版�
   await repo.createRecord(b.rec, b.gz);
   await repo.deleteRecord(b.rec.id, "a@x.tw");
   const c = specRec(spec(undefined, { note: "v3" }));
-  assert.equal((await repo.createRecord(c.rec, c.gz)).record.ver, 2, "MAX(ver)+1：刪除最新版後重新編號為 2");
+  assert.equal((await repo.createRecord(c.rec, c.gz)).record.ver, 3, "v2 還救得回，新版本不可再用 2");
+  assert.equal((await repo.restoreRecord(b.rec.id, "admin@x.tw")).ok, true);
+  assert.deepEqual((await repo.getSpecsForPart(a.rec.part)).map((s) => s.ver).sort(), [1, 2, 3]);
 });
 
 test("D1：任何登入者都能設為預設；已是預設時不重複寫稽核；座標檔代碼不可當料號規格", async () => {

@@ -1,0 +1,17 @@
+Copyright (c) 2026 chenchihcu. All rights reserved.
+版權所有，保留所有權利。
+
+本程式庫公開供瀏覽。除 GitHub 服務條款允許的瀏覽與在 GitHub 上建立分支（fork）外，
+未經著作權人書面同意，不得使用、複製、修改、散布、再授權或販售本程式碼的全部或一部分。
+
+This repository is public for viewing only. Except for viewing and forking on GitHub
+as permitted by the GitHub Terms of Service, no permission is granted to use, copy,
+modify, distribute, sublicense or sell this code, in whole or in part, without prior
+written permission from the copyright holder.
+
+第三方元件不受上述限制，依各自的授權條款（見 vendor/ 與 vendor/fonts/ 內的 LICENSE 檔，
+以及各 npm 套件的授權）。
+Third-party components are not covered by this notice and remain under their own
+licenses (see the LICENSE files in vendor/ and vendor/fonts/, and each npm package).
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
