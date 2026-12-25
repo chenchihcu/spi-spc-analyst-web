@@ -77,7 +77,7 @@ test("第 5c 批 AI 診斷與 PDF／AI 報告／3D 快照匯出：送出內容�
   try {
     const hook = ref.window.SPI_MODULES;
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
-    const runName = hook.curRun().name;
+    const runName = hook.S.runs.find((r) => r.id === hook.S.runId).name;
     const got = captureDownloads(w);
 
     btn(d, "比較與報告").click();

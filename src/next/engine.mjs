@@ -479,6 +479,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
   const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
+  S.runPart = (opts.src && opts.src.part) || ""; // 規格料號與這筆紀錄的料號不同時，匯出檔要寫明
   S.A = analyze(S);
   S.F = issuesOf(rows);
   // 現行版一定有目前的板（預設最差板）：PDF 的 3D 快照與 3D 快照檔都畫這一片
@@ -512,7 +513,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
     case "dfm-csv": return XP.dfmCsvFile(dfmTable(S));
     case "dfm-md": return XP.dfmMdFile(opts.runName || run.name, dfmTable(S));
     case "correction-json": return XP.correctionJsonFile();
-    case "rep-md": return reportMdFile(opts.place || null, run.name);
+    case "rep-md": return reportMdFile(opts.place || null, run.name, opts.src || null);
     case "ai-md": return aiMdFile(run.name);
     default: throw new Error("未知匯出項目：" + kind);
   }

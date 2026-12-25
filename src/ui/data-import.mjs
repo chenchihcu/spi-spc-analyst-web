@@ -1,11 +1,10 @@
 /* ui/data-import.mjs */
-import { S, csvTable, safeId } from "../core/core.mjs";
+import { csvTable, safeId } from "../core/core.mjs";
 import { decodeBytes, parsePlacement, placeSizeErr } from "../domain/measure-file.mjs";
 import { RecDB } from "./records-db.mjs";
 
 /* ---------- 試產回合 ---------- */
 const esc=x=>String(x??"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
-function curRun(){return (S.runs&&S.runs.find(r=>r.id===S.runId))||null}
 async function saveControlledPlacement(fl,part,rev,side,unit){
   if(!await RecDB.checkAdmin())throw new Error("只有管理者可以上傳座標檔");
   if(!part||!rev||!side||!unit)throw new Error("請填寫正式料號與版次，並選擇面別與單位");
@@ -16,4 +15,4 @@ async function saveControlledPlacement(fl,part,rev,side,unit){
   return{rec,tab,res,u8};
 }
 function readBuf(fl){if(fl.arrayBuffer)return fl.arrayBuffer();return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsArrayBuffer(fl)})}
-export { curRun, esc, saveControlledPlacement };
+export { esc, saveControlledPlacement };

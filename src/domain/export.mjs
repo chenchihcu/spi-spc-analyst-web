@@ -1,4 +1,3 @@
-/* global runPart -- 由頁面提供，核心單獨載入時不存在（呼叫前都有 typeof 檢查） */
 /* domain/export.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { f, fmtNowUtc8 } from "../core/analyze.mjs";
 import { LVL_MAP, detectIssues, focusedProblemsMd } from "../core/issues.mjs";
@@ -30,7 +29,7 @@ function overallVerdict(st,F){
 function specSrcText(){
   if(S.specSrc==="sample")return"示範規格（範例資料，非使用者定義）";
   const p=S.partSpec;if(S.specSrc==="part"&&p&&p.offline)return`離線規格 ${p.part}（未存檔，SHA-256 ${String(p.sha||"").slice(0,12)}）`;
-  if(S.specSrc==="part"&&p)return`料號規格 ${p.part} v${p.ver}（SHA-256 ${String(p.sha||"").slice(0,12)}）${p.stencilRef&&p.stencilRef!==S.stencil?`；規格存檔時鋼板厚度 ${p.stencilRef} µm，本回合 ${S.stencil} µm`:""}${(rp=>rp&&rp!==p.part?`；⚠ 規格料號 ${p.part} 與本回合料號 ${rp} 不同`:"")(typeof runPart==="function"?runPart():"")}`;   // runPart 屬 UI 區段；核心單獨載入（Worker／測試）時不存在
+  if(S.specSrc==="part"&&p)return`料號規格 ${p.part} v${p.ver}（SHA-256 ${String(p.sha||"").slice(0,12)}）${p.stencilRef&&p.stencilRef!==S.stencil?`；規格存檔時鋼板厚度 ${p.stencilRef} µm，本回合 ${S.stencil} µm`:""}${S.runPart&&S.runPart!==p.part?`；⚠ 規格料號 ${p.part} 與本回合料號 ${S.runPart} 不同`:""}`;
   return"尚未套用料號規格";
 }
 const ISS_CSV_COLS=["no","level","category","title","rule_id","rule_name","metric","boards","subboard","group","group_basis","refdes","pads","observed","limit","z","p","facts","inference","confidence","action","corroborated_by","same_phenomenon","explained_pads","spec_source","case_id","case_title"];

@@ -35,8 +35,8 @@ const LocalRec={db:null,
   req(r){return new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})},
   async index(){return this.tx(["meta"],"readonly",t=>this.req(t.objectStore("meta").getAll()))},
   async get(id){return this.tx(["files"],"readonly",t=>this.req(t.objectStore("files").get(id)))}};
-function recordView(r){let meta={};try{meta=typeof r.meta==="string"?JSON.parse(r.meta):r.meta||{}}catch(e){}
-  let unmatched=[];try{unmatched=typeof r.unmatched_refs==="string"?JSON.parse(r.unmatched_refs):r.unmatchedRefs||[]}catch(e){}
+function recordView(r){let meta={};try{meta=typeof r.meta==="string"?JSON.parse(r.meta):r.meta||{}}catch(e){/* 欄位損毀：以空白顯示，紀錄本身仍可開啟 */}
+  let unmatched=[];try{unmatched=typeof r.unmatched_refs==="string"?JSON.parse(r.unmatched_refs):r.unmatchedRefs||[]}catch(e){/* 同上 */}
   return{...r,meta,placeId:r.placeId||r.place_id||"",workOrder:r.workOrder||r.work_order||"",measuredDate:r.measuredDate||r.measured_date||"",supplierWo:r.supplierWo||meta.supplierWo||"",outsourceWo:r.outsourceWo||meta.outsourceWo||"",note:r.note??meta.note??"",unit:r.unit||meta.unit||"",comps:r.comps||meta.comps||0,boards:r.boards||meta.boards||0,pads:r.pads||meta.pads||0,layer:r.layer||meta.layer||"",flashes:r.flashes??meta.flashes??0,regions:r.regions??meta.regions??0,draws:r.draws??meta.draws??0,layoutProof:Array.isArray(meta.layoutProof)?meta.layoutProof:[],qualitySnapshot:r.qualitySnapshot||meta.qualitySnapshot||null,unmatchedRefs:unmatched,placeProof:meta.placeProof&&typeof meta.placeProof==="object"?meta.placeProof:null,specProof:meta.specProof&&typeof meta.specProof==="object"?meta.specProof:null,sourceLegacyId:r.sourceLegacyId||meta.sourceLegacyId||""}}
 /* 記錄庫連線：mode 由登入狀態決定（engine.recordsDb），沒登入時不送出任何請求 */
 const RecDB={mode:"local",me:"本機",isAdmin:false,ready:null,
@@ -63,14 +63,13 @@ const RecDB={mode:"local",me:"本機",isAdmin:false,ready:null,
   async auditDel(seq){await this.cloud();return this.jfetch("/api/records?audit_seq="+encodeURIComponent(seq),{method:"DELETE"})},
   async audit(before){await this.cloud();const j=await this.jfetch("/api/records?audit=1"+(before!=null&&before!==""?"&before="+encodeURIComponent(before):""));
     const entries=(j.entries||[]).map(x=>deepClean(x));entries.hasMore=j.hasMore===true;entries.next=entries.hasMore&&j.next!=null?j.next:null;return entries}};
-const fmtTime=t=>t?new Date(t).toLocaleString("zh-TW",{hour12:false}):"—";
 /* 下載原始檔（位元組不變）：claude.ai 用平台下載；一般瀏覽器直接下載 */
 async function saveBytes(filename,u8){const d=window.claude&&await window.claude.use("downloads").catch(()=>null);
   if(d){await d.save({filename,data:new Blob([u8])});return}
   const url=URL.createObjectURL(new Blob([u8],{type:"application/octet-stream"})),a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-const runSrc=r=>r&&r.info&&r.info.src||null;
 
-function srcLine(s){return s?`批號 ${s.lot}｜產品料號 ${s.part}${s.supplierWo?"｜廠商工單 "+s.supplierWo:""}${s.outsourceWo?"｜委外工單 "+s.outsourceWo:""}${s.side?"｜"+s.side+" 面":""}｜原始檔 ${s.name}（SHA-256 ${String(s.sha256).slice(0,12)}…，${s.user}，${fmtTime(s.created)}）${s.placePart?`｜座標檔 ${s.placePart} ${s.placeRev}`:""}`:""}
+/* 報告的來源追溯：只列出有值的欄位 */
+function srcLine(s){return[s.lot&&"批號 "+s.lot,s.part&&"產品料號 "+s.part,s.supplierWo&&"廠商工單 "+s.supplierWo,s.outsourceWo&&"委外工單 "+s.outsourceWo,s.side&&s.side+" 面",s.id&&"紀錄 "+s.id].filter(Boolean).join("｜")}
 /* 管理者帳號：讀取與授予／撤銷（現行版與新版面共用） */
 async function adminUsersList(){const j=await RecDB.jfetch("/api/admin/users");return Array.isArray(j.users)?j.users:[]}
 async function setAdminRole(user,isAdmin){return RecDB.jfetch("/api/admin/users",jsonBody("PATCH",{user,isAdmin:!!isAdmin}))}
@@ -91,4 +90,4 @@ function upLayInfoText(p){if(!p)return"";if(p.error)return"";
   const b=p.bbox,size=b?`範圍 ${(b[2]-b[0]).toFixed(1)} × ${(b[3]-b[1]).toFixed(1)} mm`:"";
   const n=p.padCount?`${p.padCount.toLocaleString()} 個焊墊`:`${p.draws.length.toLocaleString()} 條線段`;
   return[n,size,`單位 ${p.unit}`,...p.warnings].filter(Boolean).join("，")}
-export { adminUsersList, setAdminRole, correctionChoices, layoutQueueError, LocalRec, RecDB, fmtTime, recCheck, recordView, runSrc, saveBytes, sha256Hex, srcLine, upLayInfoText };
+export { adminUsersList, setAdminRole, correctionChoices, layoutQueueError, LocalRec, RecDB, recCheck, recordView, saveBytes, sha256Hex, srcLine, upLayInfoText };

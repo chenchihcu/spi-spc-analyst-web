@@ -6,18 +6,16 @@ import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
 import { simImage } from "./sim3d-view.mjs";
 import { loadScript } from "./view3d.mjs";
-import { curRun } from "../ui/data-import.mjs";
-import { runSrc } from "../ui/records-db.mjs";
 import { APP, getExtStats, zoneCounts } from "../next/shell.mjs";
 
 /* 匯出快照（PNG、PDF）：畫目前的板 S.board；場景、圖例與「非掃描影像」標示都由 sim3d-view 產生，和互動 3D 同一份資料 */
 async function capture3DImage(o={}){
   if(!S.A||!S.rows||!S.rows.length)return{ok:false,reason:"沒有量測資料"};
-  return simImage(S,S.A,S.board,{run:curRun()?curRun().name:S.source||"",exag:S.exag||20,...o});
+  return simImage(S,S.A,S.board,{run:S.source||"",exag:S.exag||20,...o});
 }
 function safeFn(str){return String(str||"").replace(/[\\/:*?"<>|\s]+/g,"_").replace(/^_+|_+$/g,"")||"NA"}
 /* 3D 模擬快照（目前的板 S.board）；runName 為試產回合名稱 */
-async function snap3dFile(runName=curRun()?curRun().name:S.source||"回合"){
+async function snap3dFile(runName=S.source||"回合"){
   const res=await capture3DImage({run:runName});
   if(!res.ok)return res;
   const board=S.board||"板號";
@@ -120,8 +118,8 @@ function fontLacks(codeMap,text,cjkOnly){
 }
 async function generateReportPdfBlob(opts={}){
   const jsPDF=await ensureJsPdf();
-  /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒給時取現行版目前回合 */
-  const ctx=opts.ctx||{src:runSrc(curRun()),place:null,sha:curRun()&&curRun().info&&curRun().info.sha256};
+  /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒有來源紀錄時留空 */
+  const ctx=opts.ctx||{src:null,place:null,sha:""};
   if(!embeddedPdfFonts()&&!pdfFontB64.full){
     const res=await buildReportPdf(jsPDF,opts,ctx,"core");
     if(res&&!res.missingGlyphs.some(ch=>CJK.test(ch)))return res;
@@ -147,6 +145,15 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
 
   const chs=opts.chapters||ALL_CHAPTERS;
+  /* 圖或表畫不出來時在原位寫明，讀報告的人才知道少了什麼；其餘章節照常產生 */
+  const missingParts=[];
+  function missing(name,why){
+    const reason=why instanceof Error?why.message:String(why||"原因不明");
+    missingParts.push(name);
+    checkBreak(8);
+    printText(`${name}無法產生（${reason.slice(0,60)}），本報告未包含。`,14,curY,{size:8,color:[184,51,42]});
+    curY+=6;
+  }
 
   let curY=22;
   function checkBreak(needed=10){
@@ -280,7 +287,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       checkBreak(68);
       doc.addImage(ctrlUrl,opts.lite?"JPEG":"PNG",14,curY,182,60);
       curY+=64;
-    }catch(e){}
+    }catch(e){missing("X̄ 管制圖",e)}
     const nRows=(A.nelX||A.nel).rules.map(r=>[`Rule ${r.id}`,r.name,String(r.idx?r.idx.length:0),r.idx&&r.idx.length?r.idx.map(i=>A.boards[i]||i).join("、"):"無"]);
     drawTable(["規則","條件說明","觸發點數","觸發板號"],nRows,[20,70,22,70]);
     try{
@@ -293,7 +300,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         ["板序 ACF 獨立性",acf&&!acf.insufficient?`r₁ = ${f(acf.acf[0],3)}，Ljung-Box Q = ${f(acf.lbQ,2)}（p = ${acf.lbP<0.001?"<0.001":f(acf.lbP,3)}）`:"板數不足 6 片，不適用"]
       ];
       drawTable(["擴充管制診斷","統計摘要"],extRows,[46,136]);
-    }catch(e){}
+    }catch(e){missing("擴充管制診斷",e)}
   }
 
   // 5. 製程能力
@@ -307,7 +314,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       checkBreak(65);
       doc.addImage(histUrl,opts.lite?"JPEG":"PNG",14,curY,182,58);
       curY+=62;
-    }catch(e){}
+    }catch(e){missing("直方圖",e)}
     const printPal={ok:"#1F7A4C",warn:"#B5652B",acc:"#2B5A7A",ng:"#B8332A",s2:"#2B5A7A",grid:"#D8DCE2",muted:"#4A5568"};
     try{
       const{keyFn,unitLbl}=caCpScopeSpec();
@@ -321,7 +328,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
       }
-    }catch(e){}
+    }catch(e){missing("製程能力四象限圖",e)}
     try{
       const wSel=5;
       const roll=getExtStats("rollcpk",()=>{
@@ -336,7 +343,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
       }
-    }catch(e){}
+    }catch(e){missing("滑動視窗 Ppk 趨勢圖",e)}
     const normPdf=`常態性檢定：Anderson-Darling p ${A.ad.p<.001?"< 0.001":"= "+f(A.ad.p,3)}（${adVerdict(A.ad)}）${A.sw&&A.sw.valid?`；Shapiro-Wilk W = ${f(A.sw.w,4)}，p ${A.sw.p<.001?"< 0.001":"= "+f(A.sw.p,3)}`:""}`;
     printText(normPdf,14,curY,{size:8,color:[100,100,100]});
     curY+=6;
@@ -364,7 +371,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         checkBreak(65);
         doc.addImage(pUrl,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
-      }catch(e){}
+      }catch(e){missing("柏拉圖",e)}
     }else{printText("沒有判定不良的焊墊",14,curY,{size:9});curY+=6}
     printText("一個焊墊可有多種不良，處數 ≥ 不良焊墊數。",14,curY,{size:8});
     curY+=6;
@@ -385,8 +392,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         checkBreak(ih+8);
         doc.addImage(snap.dataUrl,opts.lite?"JPEG":"PNG",14,curY,182,ih);
         curY+=ih+4;
-      }
-    }catch(e){}
+      }else missing("3D 快照",snap.reason);
+    }catch(e){missing("3D 快照",e)}
     printText("失效模式交叉比對規則庫：整合 R001–R030 規則，需 ≥2 個獨立面向佐證始判定為可能",14,curY,{size:8,color:[100,100,100]});
     curY+=6;
     const printPal2={ink:"#4A5568",grid:"#D8DCE2",ng:"#B8332A",ok:"#1F7A4C",warn:"#B5652B",acc:"#2B5A7A",s1:"#2B5A7A",s2:"#3E7CB1",s3:"#1F7A4C",s4:"#B5652B"};
@@ -402,7 +409,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,34);
         curY+=38;
       }
-    }catch(e){}
+    }catch(e){missing("變異數分解圖",e)}
     try{
       const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
       if(offE&&!offE.insufficient){
@@ -415,7 +422,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
       }
-    }catch(e){}
+    }catch(e){missing("二維偏移靶心圖",e)}
     try{
       const prof=getExtStats("profileXY",()=>calcBoardProfileXY(A.rows,A.m,{bins:10}),"b10");
       if(prof&&!prof.insufficient){
@@ -430,7 +437,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(uY,opts.lite?"JPEG":"PNG",108,curY,88,46);
         curY+=50;
       }
-    }catch(e){}
+    }catch(e){missing("板面剖面梯度圖",e)}
     try{
       const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
       if(ori&&!ori.insufficient&&!ori.singleAxisOnly){
@@ -440,7 +447,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
           ["檢定摘要",`刮刀 ${ori.sqDir} 軸`,`差值 ${ori.diff>=0?"+":""}${f(ori.diff,2)} ${uRep}`,`d=${f(ori.cohenD,2)}`,`p=${ori.p<0.001?"<0.001":f(ori.p,3)}`]
         ],[42,26,38,38,38]);
       }
-    }catch(e){}
+    }catch(e){missing("開孔方向比較",e)}
     try{
       const doeD=getExtStats("doeInter",()=>doeAnalyze({...S,rows:S.A.rows},S.doeResp||"vol"),S.doeResp||"vol");
       if(doeD&&doeD.interaction&&!doeD.interaction.insufficient&&doeD.interaction.pairs.length){
@@ -455,7 +462,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
         curY+=62;
       }
-    }catch(e){}
+    }catch(e){missing("DOE 交互作用圖",e)}
   }
 
   // 8. DFM 開孔建議
@@ -519,6 +526,6 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   }
 
   const blob=doc.output("blob");
-  return{blob,doc,missingGlyphs:[...missingGlyphs]};
+  return{blob,doc,missingGlyphs:[...missingGlyphs],missingParts};
 }
 export { snap3dFile, capSummaryMetric, capSummaryValue, generateReportPdfBlob, repCapRows, safeFn, capture3DImage, renderOffscreenChart };

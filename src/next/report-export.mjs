@@ -3,11 +3,10 @@ import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan,
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
-import { curRun } from "../ui/data-import.mjs";
-import { runSrc, srcLine } from "../ui/records-db.mjs";
+import { srcLine } from "../ui/records-db.mjs";
 import { APP, zoneCounts } from "../next/shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
-function reportMd(place=null,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
+function reportMd(place=null,runName="",src=null){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
   const res=currentAnalysisResult();
   const vd=res.verdict||overallVerdict(S,scopedFindings());
@@ -29,7 +28,7 @@ function reportMd(place=null,runName=curRun()?curRun().name:""){const A=S.A,u=ME
 - 階梯鋼板：${S.step.on?S.step.zones.map(z=>`${z.name} ${z.t} µm（${z.mode==="group"?"群組 "+z.group:`X ${z.x0}–${z.x1}, Y ${z.y0}–${z.y1} mm`}）`).join("；")+`（涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋任何焊墊":""}）`:"未啟用"}
 - 系統版本：${APP.ver} · 系統更新 ${APP.built}
 - 試產回合：${runName}
-${runSrc(curRun())?`- 資料來源追溯：${srcLine(runSrc(curRun()))}\n- 原始檔 SHA-256：${runSrc(curRun()).sha256}\n`:""}
+${src?`- 資料來源追溯：${srcLine(src)}\n${src.sha256?`- 原始檔 SHA-256：${src.sha256}\n`:""}`:""}
 ## 一、執行摘要
 
 - 整體判定：${vd.label}（${vd.level}）${vd.reasons&&vd.reasons.length?" · 原因："+vd.reasons.join("；"):""}
@@ -112,6 +111,6 @@ ${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f
 function browserDownload(filename,data){const isXlsx=/\.xlsx$/i.test(filename);const type=isXlsx?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":(/\.csv$/.test(filename)?"text/csv;charset=utf-8":"text/markdown;charset=utf-8"),url=URL.createObjectURL(new Blob(isXlsx?[data]:["\uFEFF"+data],{type})),a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 /* 匯出鈕分散在各分頁，#expState 只在資料分頁；結果同時用 toast 顯示，避免在其他分頁按了沒反應 */
 const LIFECYCLE_TEXT={offline:"離線・未存檔",pending_review:"待管理者判定",superseded:"歷史修正前版本",legacy:"舊資料・未受控",unavailable:"狀態無法確認"};
-/** 分析報告 Markdown；place 為已套用的元件中心座標檔（{ part, rev }），沒有時為 null；runName 為試產回合名稱 */
-function reportMdFile(place,runName){const md=reportMd(place,runName);return{filename:"spi-spc-report.md",data:place?md.replace("已套用座標檔：","已套用元件中心座標檔：").replace(/(焊墊座標狀態：[^\n]+)/, "$1；無焊墊座標"):md}}
+/** 分析報告 Markdown；place 為已套用的元件中心座標檔（{ part, rev }），沒有時為 null；runName 為試產回合名稱；src 為來源紀錄（本機檔案沒有） */
+function reportMdFile(place,runName,src=null){const md=reportMd(place,runName,src);return{filename:"spi-spc-report.md",data:place?md.replace("已套用座標檔：","已套用元件中心座標檔：").replace(/(焊墊座標狀態：[^\n]+)/, "$1；無焊墊座標"):md}}
 export { LIFECYCLE_TEXT, browserDownload, reportMdFile, reportMd };
