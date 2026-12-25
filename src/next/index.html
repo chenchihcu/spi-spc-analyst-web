@@ -294,6 +294,15 @@ html:has(.modal-bg){overflow:hidden}
 /* 視窗本身已會捲動，清單不再另設 360px 內層捲軸；窄螢幕時列的按鈕換到下一行，不擠壓名稱 */
 .modal .recs{max-height:none;overflow:visible}
 .rec-ask{border:1px solid var(--acc);border-radius:8px;padding:10px 12px;background:var(--panel)}.rec-ask .field{flex:1 1 280px}
+/* 展開的摺疊手機（橫向約 890×626）：左右各一頁，正中間空出摺痕，圖表不跨過摺線；板圖留在左頁，右頁捲動看焊墊與數值。
+   有回報兩個畫面區段的裝置用實際摺線寬度；沒有回報的以觸控＋尺寸判斷，桌機視窗與一般橫放手機不受影響。 */
+@media (horizontal-viewport-segments:2),(min-width:800px) and (max-width:960px) and (min-height:560px) and (max-height:720px) and (pointer:coarse){
+:root{--fold-gap:max(28px,calc(env(viewport-segment-left 1 0,0px) - env(viewport-segment-right 0 0,0px)))}
+.body{grid-template-columns:minmax(0,1fr)}.side-nav{border-right:0;border-bottom:1px solid var(--line);max-height:30vh;overflow-y:auto}
+.main{padding-left:max(18px,env(safe-area-inset-left),env(safe-area-inset-right));padding-right:max(18px,env(safe-area-inset-left),env(safe-area-inset-right))}
+.page>.two,.page>.three,.page>.cols,.page>.two.wide-first{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--fold-gap)}
+.l3>.two.wide-first>:first-child{position:sticky;top:8px}
+}
 @media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .cloud-bar{flex-wrap:wrap}.modal .cloud-bar input{flex:1 0 100%}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:var(--fs-body);max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
