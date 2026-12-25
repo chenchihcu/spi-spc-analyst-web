@@ -20,6 +20,8 @@ export interface Run {
   hPctThk?: number;
   /** 套用座標檔時的位號對應結果（沒有套用座標檔則無） */
   placeCheck?: PlaceCheck | null;
+  /** 讀檔時略過、覆蓋或推定了什麼；資料完整時是空陣列，範例與分享連結沒有 */
+  readNotes?: string[];
 }
 export interface Scope { group: string; comp: string | null; from: number; to: number }
 export interface RunFacts { boards: string[]; groups: string[]; comps: number; pads: number }
@@ -27,7 +29,8 @@ export interface View { result: AnalysisResult; overview: Overview; boardRange: 
 
 export function sampleRuns(): Run[];
 export type DecimalSep = "comma" | "dot";
-export function runFromCsv(name: string, text: string, opt?: { decimalSep?: DecimalSep }): Run;
+/** 讀檔分不清時使用者選的答案 */
+export interface ReadOpt { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; dateOrder?: "DMY" | "MDY" }
 export function runFacts(run: Run): RunFacts;
 export function renameRun(run: Run, name: string): Run;
 export interface LegacyRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; stencil: number | null; created: number; bytes: number; sha256: string }
@@ -116,9 +119,9 @@ export function tableOf(name: string, bytes: Uint8Array): Promise<{ head: string
 export function placeFromRecord(rec: { name: string; unit: string; side: string }, bytes: Uint8Array): Promise<PlaceRes>;
 export function specFromRecord(rec: { part: string }, bytes: Uint8Array): SpecPick["spec"];
 export function withPartSpec(run: Run, ps: SpecPick): Run;
-export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null; heightUnit?: "um" | "mm"; stencil?: number; decimalSep?: DecimalSep }): Promise<Run>;
+export function runFromRecord(rec: RecordInput, bytes: Uint8Array, opt?: { place?: PlaceRes | null; spec?: SpecPick | null } & ReadOpt): Promise<Run>;
 /** 本機 CSV／TXT／TSV／XLSX；橫排缺鋼板厚度拋 code="stencil"，高度欄沒標單位拋 code="height_unit" */
-export function runFromFile(name: string, bytes: Uint8Array, opt?: { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;
+export function runFromFile(name: string, bytes: Uint8Array, opt?: ReadOpt & { place?: PlaceRes | null; side?: "TOP" | "BOT" | "" }): Promise<Run>;
 export function computeView(run: Run, scope: Scope): View;
 /** 問題偵測移背景執行緒的門檻（筆）：超過才走 Worker，以下同步 */
 export const WORKER_MIN_ROWS: number;

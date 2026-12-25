@@ -1,7 +1,7 @@
 /* 新版面的資料接口：畫面元件只呼叫這裡的函式，不直接碰統計核心的共用狀態 S。
    統計一律交給統計核心，問題數與不良 PPM 取 currentAnalysisResult()，與報告、匯出同一份。
    共用狀態 S 只在這裡設定（setScope）；同步計算以 isolated() 借用後還原（健檢 M9），只有非同步匯出與 3D 保留 S。 */
-import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, parseCSV, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
+import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpk, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, scopeSpecGroup, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
 import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
@@ -55,13 +55,6 @@ export function sampleRuns() {
   ];
 }
 
-/** 讀入 SPI 量測 CSV；規格先用示範規格（預覽版尚未接料號規格） */
-export function runFromCsv(name, text, opt = {}) {
-  const b = parseCSV(text, 5, decOpt(opt.decimalSep));
-  if (!b || !b.rows || !b.rows.length) throw new Error("檔案裡沒有讀到量測資料");
-  return makeRun(name, b.rows, b.metrics && b.metrics.length ? b.metrics : BASE_METRICS, thkOk(Number(opt.stencil)) ? { stencil: Number(opt.stencil) } : {}, false);
-}
-
 /** 逗號含糊時使用者選的意思（comma＝小數點、dot＝千分位）；沒選就是 auto，由 buildRows 判斷或丟 code="decimal_sep" */
 const decOpt = (d) => (d === "comma" || d === "dot" ? { decimalSep: d } : {});
 /** 分享連結最多還原幾個回合（與介面同時開啟的回合上限一致） */
@@ -105,9 +98,10 @@ export function withPartSpec(run, ps) {
 /**
  * 量測表格 → 量測列。換算順序與現行版「從資料庫開啟並套用」相同：
  * 加工廠橫排（振順豐 mm、立榮 %）依座標檔與鋼板厚度轉直排，再自動對應欄位、建立量測列。
- * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，由畫面請使用者補填後重試。
+ * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，日期分不清日與月時拋出 code="date_order"，
+ * 由畫面請使用者補填後重試，不自行決定。
  */
-function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep }) {
+function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder }) {
   const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
@@ -119,18 +113,33 @@ function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, d
     conv = res.info;
   }
   const map = autoMap(tab.head);
-  const opts = { ...guessOpts(tab.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place, ...decOpt(decimalSep) };
+  const opts = { ...guessOpts(tab.head, map), dateFormat: dateOrder === "DMY" || dateOrder === "MDY" ? dateOrder : "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place, ...decOpt(decimalSep) };
   if (map.height != null && opts.heightUnit === "unknown") {
     if (heightUnit === "um" || heightUnit === "mm") opts.heightUnit = heightUnit;
     else throw Object.assign(new Error("高度欄沒有標單位，請選 µm 或 mm"), { code: "height_unit" });
   }
   const res = buildRows(tab, map, opts, 5);
   if (!res.rows.length) throw new Error("檔案裡沒有讀到量測資料");
+  if (res.info.ambiguousDate) throw Object.assign(new Error(`日期「${res.read.ambiguousSample}」分不清哪個是日、哪個是月，請選日期順序`), { code: "date_order" });
   const hu = conv && conv.hPct ? "um" : res.info.heightUnit;
   const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
   // 有套用座標檔時，記下位號對應結果（載入頁的燈號用）
   const placeCheck = place ? placeCheckOf(res.info && res.info.place, opts.side) : null;
-  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct), placeCheck };
+  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct), placeCheck, readNotes: readNotesOf({ ...res.info, ...res.read }, tab.head) };
+}
+
+/** 讀檔時略過、覆蓋或推定了什麼（載入頁與報告都列出）；資料完整時是空陣列 */
+function readNotesOf(info, head) {
+  const n = (v) => v.toLocaleString("zh-Hant"), out = [], bad = info.unparsed;
+  if (info.skippedRows) out.push(`略過：${n(info.skippedRows)} 筆沒有任何量測值（空白或不是數字），沒有讀入，也不算進不良 PPM`);
+  if (bad.length) {
+    const cols = [...new Set(bad.map((x) => String(x.colName ?? "").trim() || x.col))].slice(0, 3).join("、");
+    out.push(`略過：${n(bad.length)} 格不是數字，當作沒有量到（欄位 ${cols}；例：「${String(bad[0].val).trim().slice(0, 20)}」）`);
+  }
+  if (info.duplicates) out.push(info.noPadRows ? `覆蓋：沒有焊墊編號，同一元件的多個焊墊分不開，只留最後一筆，${n(info.duplicates)} 筆沒有使用` : `覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.duplicates)} 筆沒有使用`);
+  if (info.noBoardCol) out.push(`推定：沒有板號欄，依焊墊重複的順序推定為 ${n(info.boards)} 片板，板間比較與趨勢只能參考`);
+  if (info.guessedVolume != null) out.push(`推定：找不到體積、高度、面積的欄名，把「${info.guessedVolume}」欄當成體積；共 ${head.length} 欄`);
+  return out;
 }
 
 /**
@@ -144,7 +153,7 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   if (!thkOk(thk) && ps && thkOk(Number(ps.spec.stencilRef))) thk = Number(ps.spec.stencilRef);
   if (!thkOk(thk) && thkOk(Number(opt.stencil))) thk = Number(opt.stencil);
   const raw = await tableOf(rec.name, bytes);
-  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep });
+  const t = rowsFromTable(raw, { name: rec.name, side: rec.side, vendor: rec.vendor, thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder });
   const stencil = thkOk(thk) ? thk : 120;
   const cfg = ps ? partSpecCfg(ps, stencil) : { specSrc: "none", partSpec: null, specsG: null };
   const name = [rec.part, rec.rev, rec.side, rec.lot || rec.workOrder].filter(Boolean).join(" ") || String(rec.name || "量測紀錄").replace(/\.(csv|txt|tsv|xlsx)$/i, "");
@@ -152,26 +161,26 @@ export async function runFromRecord(rec, bytes, opt = {}) {
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
   if (t.placeCheck) run.placeCheck = t.placeCheck;
+  run.readNotes = t.readNotes;
   return run;
 }
 
 /**
  * 本機量測檔（CSV／TXT／TSV／XLSX）→ 分析回合，規格先用示範規格。
- * 直排文字檔沿用 parseCSV（與先前相同）；.xlsx 與加工廠橫排走與雲端紀錄相同的換算。
- * opt：{ stencil（橫排要的鋼板厚度 µm）, heightUnit（高度欄沒標單位時的 um／mm） }
+ * 直排、橫排與 .xlsx 都走與雲端紀錄相同的換算。
+ * opt：{ stencil（鋼板厚度 µm，橫排必填）, heightUnit（高度欄沒標單位時的 um／mm）, decimalSep, dateOrder（日期分不清時的 DMY／MDY）, place, side }
  */
 export async function runFromFile(name, bytes, opt = {}) {
   const base = String(name || "").replace(/\.[^.]+$/, "") || "量測檔";
   const raw = await tableOf(name, bytes);
   const place = opt.place || null;
-  // 沒選受控座標檔的直排文字檔沿用 parseCSV（與先前相同）；選了座標檔就與現行版匯入一樣，由 buildRows 依位號對應座標與封裝群組
-  if (!place && !isXlsx(name) && !isWide(raw.head)) return runFromCsv(base, decodeBytes(bytes), opt);
   const thk = Number(opt.stencil);
-  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep });
+  const t = rowsFromTable(raw, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder });
   const run = makeRun(base, t.rows, t.metrics, thkOk(thk) ? { stencil: thk } : {}, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
   if (t.placeCheck) run.placeCheck = t.placeCheck;
+  run.readNotes = t.readNotes;
   return run;
 }
 

@@ -59,7 +59,8 @@ function currentGroupBasis(){const r=typeof curRun==="function"?curRun():null;re
 function buildRows(tab,map,opts={},sub=5){
   const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",decimalSep:"auto",...opts},col=k=>map[k];
   const mets=["height","area","volume","offx","offy"].filter(k=>col(k)!=null);
-  if(!mets.length){const ni=(tab.data[0]||[]).findIndex((v,i)=>v!==""&&isFinite(+v)&&!Object.values(map).includes(i));if(ni<0)throw new Error("找不到數值欄位（高度 / 面積 / 體積 / 偏移），請在欄位對應中指定");map={...map,volume:ni};mets.push("volume")}
+  let guessedVolume=null;
+  if(!mets.length){const ni=(tab.data[0]||[]).findIndex((v,i)=>v!==""&&isFinite(+v)&&!Object.values(map).includes(i));if(ni<0)throw new Error("找不到數值欄位（高度 / 面積 / 體積 / 偏移），請在欄位對應中指定");map={...map,volume:ni};mets.push("volume");guessedVolume=String(tab.head[ni]??"")||`第 ${ni+1} 欄`}
 
   const isSemi=tab.delim===";";
   const activeNumFields=NUMF.filter(k=>col(k)!=null);
@@ -97,10 +98,11 @@ function buildRows(tab,map,opts={},sub=5){
   const unparsed=[];
 
   let detectedDateFmt=o.dateFormat;
-  let ambiguousDate=false;
+  let ambiguousDate=false,ambiguousSample="";
   if(detectedDateFmt==="auto"&&(col("date")!=null||col("time")!=null)){
     let hasYMD=false,hasDMY=false,hasMDY=false,hasAmb=false,checked=0;
-    for(let i=0;i<tab.data.length&&checked<200;i++){
+    /* 前 200 筆都分不清日與月時繼續往後找，直到有一筆看得出來 */
+    for(let i=0;i<tab.data.length&&(checked<200||!(hasYMD||hasDMY||hasMDY));i++){
       const r=tab.data[i];if(!r)continue;
       const d=col("date")!=null?r[col("date")]:null;
       const t=col("time")!=null?r[col("time")]:null;
@@ -115,7 +117,7 @@ function buildRows(tab,map,opts={},sub=5){
         else if(p3.length===4){
           if(n1>12)hasDMY=true;
           else if(n2>12)hasMDY=true;
-          else hasAmb=true;
+          else{if(!hasAmb)ambiguousSample=seg;hasAmb=true}
         }
       }
     }
@@ -158,7 +160,7 @@ function buildRows(tab,map,opts={},sub=5){
   };
 
   const hasBoardCol=col("board")!=null||col("panel")!=null;
-  const rawRows=[];
+  const rawRows=[];let skippedRows=0,noPadRows=0;   /* 沒有任何量測值而略過的列、沒有焊墊編號的列 */
   const cBoard=col("board"),cPanel=col("panel"),cFig=col("figure");
   const cComp=col("comp"),cPin=col("pin"),cPad=col("pad"),cRawComp=tab.head.findIndex(h=>normH(h)==="rawcomponentid");
   const cPkg=col("pkg"),cStrk=col("stroke"); /* 機台判定欄（Result／判定）讀入後忽略：好壞一律依使用者定義的料號規格 */
@@ -212,7 +214,9 @@ function buildRows(tab,map,opts={},sub=5){
     }
     let hasAnyMet=false;
     for(let j=0;j<numMets.length;j++){if(c[numMets[j]]!=null&&c[numMets[j]]!==""){hasAnyMet=true;break}}
-    if(!hasAnyMet)continue;
+    /* 空白或整列都不是數字（N/A、ERR）：沒有量到，不建立量測列，才不會算進不良 PPM 的分母 */
+    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){skippedRows++;continue}
+    if((padId==null||padId==="")&&(pin==null||pin===""))noPadRows++;
     rawRows.push(r);
   }
 
@@ -350,6 +354,7 @@ function buildRows(tab,map,opts={},sub=5){
     groupBasis:groupBasisForRows(rows),
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
-  return{rows,metrics:mets,info}}
+  /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
+  return{rows,metrics:mets,info,read:{skippedRows,noPadRows,guessedVolume,ambiguousSample}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };

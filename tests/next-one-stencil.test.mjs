@@ -69,7 +69,7 @@ test("必填檢查：鋼板厚度超出 30–300 µm 或不是數字時不能開
 
 test("直排檔：在製程資料填 90 µm，計算、鋼板設定與報告都用 90", async () => {
   const E = await loadEngine();
-  const want = E.withStencil(E.runFromCsv("a", longCsv()), 90);
+  const want = E.withStencil(await E.runFromFile("a_TOP.csv", new TextEncoder().encode(longCsv())), 90);
   const ppm = E.computeView(want, { group: "ALL", comp: null, from: 1, to: 0 }).result.defectPpm;
   const { dom, w, d } = await openPage(longCsv());
   try {

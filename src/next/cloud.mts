@@ -1,7 +1,7 @@
 /* 新版面的雲端紀錄接口（基礎層）：列出量測紀錄、取回原始檔並核對指紋、取回當時的座標檔與料號預設規格。
    通訊格式與現行版 RecDB 相同（/api/records）；解析與換算交給 engine.mjs，和現行版走同一套函式。 */
 import { partSpecCanon, placeFromRecord, runFromRecord, specFromRecord } from "./engine.mjs";
-import type { Run, SpecPick } from "./engine.mjs";
+import type { ReadOpt, Run, SpecPick } from "./engine.mjs";
 import { errText } from "../app/format.mts";
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
@@ -201,7 +201,8 @@ export function specNoteOf(pick: SpecPick, tail = ""): string {
  * 開啟一筆量測紀錄成為分析回合，步驟與現行版相同：
  * 原始檔核對指紋 → 只用當時連結的座標檔（取不回就不套用座標檔）→ 存檔時保存的料號規格（紀錄沒有保存時用目前預設，都沒有就規格未定）→ 換算與建立量測列。
  */
-export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?: "um" | "mm", stencil?: number, decimalSep?: "comma" | "dot"): Promise<Opened> {
+export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, opt: ReadOpt = {}): Promise<Opened> {
+  const { heightUnit, stencil, decimalSep, dateOrder } = opt;
   if (rec.lifecycle === "pending_review") throw new Error("待判定紀錄不能套用到正式分析");
   const notes: string[] = [];
   const bytes = await fetchBytes(fetchFn, rec);
@@ -242,9 +243,10 @@ export async function openRecord(fetchFn: FetchFn, rec: CloudRecord, heightUnit?
       notes.push(`規格：無法取回料號規格（${errText(e)}），判定與能力指標要等規格定義`);
     }
   }
-  const run = await runFromRecord(rec, bytes, { place, spec, heightUnit, stencil, decimalSep });
+  const run = await runFromRecord(rec, bytes, { place, spec, ...opt });
   if (heightUnit) notes.push(`高度單位：依您選的 ${heightUnit === "um" ? "µm" : "mm"}`);
   if (decimalSep) notes.push(`數值逗號：依您選的${decimalSep === "comma" ? "小數點" : "千分位"}`);
+  if (dateOrder) notes.push(`日期順序：依您選的${dateOrder === "DMY" ? "日／月／年" : "月／日／年"}`);
   if (stencil && run.cfg.stencil === stencil) notes.push(`鋼板厚度：依您填的 ${stencil} µm`);
   return { run, rec, notes, place: placed, saved };
 }
