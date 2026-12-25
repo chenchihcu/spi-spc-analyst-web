@@ -6,7 +6,7 @@ import { kpi } from "./overview.mjs";
 import { curRun, esc, runState } from "../ui/data-import.mjs";
 import { $, css } from "../next/dom.mjs";
 import { save } from "../next/report-export.mjs";
-import { baseOpts, chartCaptionFontPx, fillSelect, legacyHpctNote, mk, probeLegacyHpct } from "../ui/shell.mjs";
+import { baseOpts, chartCaptionFontPx, fillSelect, legacyHpctNote, mk, probeLegacyHpct } from "../next/shell.mjs";
 /* ---------- 試產比較 ---------- */
 let CMP=null;
 /* 比較頁的問題清單依回合與設定快取：大量資料時切換比較項目不必重算 */

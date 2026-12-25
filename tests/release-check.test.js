@@ -12,7 +12,7 @@ const source = fs.readFileSync(path.join(root, 'tools/release-check.js'), 'utf8'
 const { APP_VERSION } = { APP_VERSION: (fs.readFileSync(path.join(root, 'lib/version.mjs'), 'utf8').match(/APP_VERSION = "([^"]+)"/) || [])[1] };
 const HOME_FILE = '.build/release-home-fixture.html';
 const HOME_HTML = `<!doctype html><html><body><p class="ver">版本 <b id="appVer">${APP_VERSION}</b><span class="built"> · 更新 <b id="appBuilt"></b></span></p><div id="root"></div><script>loadScript("vendor/chart-4.4.1.umd.min.js")</script></body></html>`;
-const HOME_MODULES = ['src/render/problem-map.mjs', 'src/render/view3d.mjs', 'src/ui/boot-share.mjs', 'src/next/App.tsx'];
+const HOME_MODULES = ['src/render/problem-map.mjs', 'src/render/view3d.mjs', 'src/next/boot-share.mjs', 'src/next/App.tsx'];
 function run(args, { testFailure = false, secret = false, htmlOverride = null, srcExtra = null, homeFail = false, uiGate = null, readmeOverride = null, drift = false, baselineDiff = false } = {}) {
   let tests = 0, scans = 0, result, exit;
   const fakeFs = Object.create(fs);

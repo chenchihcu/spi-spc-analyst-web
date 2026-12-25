@@ -1,14 +1,14 @@
-/* ui/shell.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { METRICS, S, anHas, anKey, anPutKey, anUnpack, analyze, aperture, areaRatio, aspectRatio, buildPartSpecsG, computePadCoverage, csvTable, detectIssues, f, fmtSpecSpan, geomAssumed, hasAnySpec, hpctToH, isNumLim, maxThkForAR, mean, minMax, normalizeScope, padReps, padThk, rescaleHpct, safeId, scopeSpecGroup, specOfGroup, specReady, updatePadCoverageState, wideCols, wideRole, zoneOf } from "../core/core.mjs";
+/* next/shell.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
+import { METRICS, S, anHas, anKey, anPutKey, anUnpack, analyze, buildPartSpecsG, computePadCoverage, csvTable, detectIssues, f, fmtSpecSpan, geomAssumed, hasAnySpec, hpctToH, isNumLim, mean, normalizeScope, padReps, padThk, rescaleHpct, scopeSpecGroup, specOfGroup, specReady, updatePadCoverageState, wideCols, wideRole, zoneOf } from "../core/core.mjs";
 import { renderCompare } from "../render/compare-lab.mjs";
 import { ISS_OPEN, renderIssues, renderTab } from "../render/issues.mjs";
 import { openRecord } from "../render/problem-map.mjs";
-import { applyScope, setTab, syncScopeUI } from "../next/comp-scope.mjs";
-import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "./data-import.mjs";
-import { $, $$, OFFLINE, css } from "../next/dom.mjs";
-import { addZone, apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
+import { applyScope, setTab, syncScopeUI } from "./comp-scope.mjs";
+import { IMP, curRun, decodeBytes, esc, renderRuns, renderSpecTbl, saveRunsSoon, switchRun, toast, xlsxTable } from "../ui/data-import.mjs";
+import { $, $$, OFFLINE, css } from "./dom.mjs";
+import { apertureRows, boardBoundsOf, editZone, zonePadCounts, zoneRectOf } from "../domain/stencil-view.mjs";
 import { parseNumInput } from "../domain/num-parse.mjs";
-import { RecDB, recFind } from "./records-db.mjs";
+import { RecDB, recFind } from "../ui/records-db.mjs";
 /* 版本單一來源：主頁標題的版本與更新時間，報告與匯出一律讀這裡 */
 /* 離線版（tools/build-offline.mjs 產生）：不連雲端、不存檔，匯入只在記憶體分析；網站版沒有此旗標，維持雲端受控匯入 */
 
@@ -16,7 +16,7 @@ const APP={get ver(){return ($("#appVer")||{}).textContent||""},get built(){retu
 
 
 const charts={};
-function mk(id,cfg){if(charts[id])charts[id].destroy();if(!window.Chart)return;const c=document.getElementById(id);if(!c||!c.offsetParent)return;charts[id]=new Chart(c,cfg)}
+function mk(id,cfg){if(charts[id])charts[id].destroy();if(!window.Chart)return;const c=document.getElementById(id);if(!c||!c.offsetParent)return;charts[id]=new window.Chart(c,cfg)}
 function chartCaptionFontPx(){
   try{
     const raw=getComputedStyle(document.documentElement).getPropertyValue("--fs-caption").trim();
@@ -70,7 +70,7 @@ function syncControls(){
   const sp=specOfGroup(S,scopeSpecGroup(S),S.metric);
   
   $("#inStencil2").value=S.stencil;
-  const hs=S.specs.height,hv=S.rows.filter(r=>r.height!=null).map(r=>r.height),hm=hv.length?mean(hv):NaN;
+  const hs=S.specs.height,hv=S.rows.filter(r=>r.height!=null).map(r=>r.height),_hm=hv.length?mean(hv):NaN;
   const hp=S.heightUnit==="unknown"?[]:S.rows.filter(r=>r.height!=null).map(r=>r.height/padThk(r,S)),hpm=hp.length?mean(hp):NaN;
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
@@ -93,7 +93,7 @@ const ZCOL=["#3D6E8F","#B5652B","#7A5BA6","#2C7A4C","#B5487A","#8A7A2C"];
 /* 鋼板與規格設定只留在這次開啟的頁面，不寫入瀏覽器（每次開啟都從預設開始） */
 function persist(){saveRunsSoon()}
 /* ---------- 開孔設定 ---------- */
-function renderAperture(){const groups=[...new Set(S.rows.map(r=>r.group))],b0=S.rows[0]&&S.rows[0].board,hasCsv=S.rows.some(r=>r.apL!=null);
+function renderAperture(){const groups=[...new Set(S.rows.map(r=>r.group))],_b0=S.rows[0]&&S.rows[0].board,hasCsv=S.rows.some(r=>r.apL!=null);
   $("#apTbl").innerHTML=`<thead><tr><th>元件群組</th><th class="num">焊墊尺寸 mm</th><th>開孔形狀</th><th>線性縮減 %</th><th>指定 L × W mm</th><th class="num">實際開孔 mm</th><th class="num">鋼板 µm</th><th class="num">面積比 AR</th><th class="num">寬厚比</th><th class="num">AR≥0.66 最大厚度</th><th>判讀</th></tr></thead><tbody>`+(groups.length?apertureRows(S).map(R=>{
     const {g,noGeo,r,c,a,ars,asp,arMin,tmax,thk,st,tip}=R;
     const gid=g.replace(/[^\w]/g,"_");
@@ -137,14 +137,14 @@ function renderZones(){const groups=[...new Set(S.rows.map(r=>r.group))],{c,base
     <td><button data-del="${i}" aria-label="刪除 ${esc(z.name)}">刪除</button></td></tr>`).join("")
     +`<tr><td></td><td class="note" colspan="3">其餘焊墊（基礎厚度）</td><td class="mono">${S.stencil}</td><td class="num mono">${base}</td><td></td></tr></tbody>`;
   $("#zoneSum").textContent=S.step.on?"":"目前關閉，設定會保留，勾選後才套用到判定";
-  $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const z=S.step.zones[+el.dataset.i],k=el.dataset.f;
+  $$("#zoneTbl [data-f]").forEach(el=>el.onchange=()=>{const _z=S.step.zones[+el.dataset.i],k=el.dataset.f;
     editZone(S,+el.dataset.i,k,el.value);zonesChanged()});
   $$("#zoneTbl input[name=selZone]").forEach(el=>el.onchange=()=>{S.selZone=S.step.zones[+el.dataset.i].id;drawZoneMap()});
   $$("#zoneTbl [data-del]").forEach(b=>b.onclick=()=>{S.step.zones.splice(+b.dataset.del,1);zonesChanged()});
   drawZoneMap()}
 let zDrag=null;
 function mapXf(cv){const B=boardBounds(),pad=24,sc=Math.min((cv.width-2*pad)/(B.x1-B.x0),(cv.height-2*pad)/(B.y1-B.y0));return{B,pad,sc,toPx:(x,y)=>[pad+(x-B.x0)*sc,pad+(B.y1-y)*sc],toMm:(px,py)=>[B.x0+(px-pad)/sc,B.y1-(py-pad)/sc]}} /* CAD 座標：Y 向上 */
-function drawZoneMap(){const cv=$("#zoneMap");if(!cv||!cv.offsetParent||!S.rows.length)return;const ctx=cv.getContext("2d"),X=mapXf(cv),b0=S.rows[0].board;
+function drawZoneMap(){const cv=$("#zoneMap");if(!cv||!cv.offsetParent||!S.rows.length)return;const ctx=cv.getContext("2d"),X=mapXf(cv),_b0=S.rows[0].board;
   ctx.clearRect(0,0,cv.width,cv.height);ctx.fillStyle=css("--surface2");ctx.fillRect(0,0,cv.width,cv.height);
   const[bx0,by0]=X.toPx(X.B.x0,X.B.y0),[bx1,by1]=X.toPx(X.B.x1,X.B.y1);ctx.fillStyle="#1f4a3a";ctx.globalAlpha=.18;ctx.fillRect(bx0,by0,bx1-bx0,by1-by0);ctx.globalAlpha=1;
   const st={...S,step:{...S.step,on:true}};

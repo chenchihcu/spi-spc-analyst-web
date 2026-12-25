@@ -12,7 +12,7 @@ import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../next/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, aiUsageSummary, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
 import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layoutQueueError, recCheck as checkMeta, recordView, saveBytes, sha256Hex, upLayInfoText } from "../ui/records-db.mjs";
-import { deepClean } from "../ui/boot-share.mjs";
+import { deepClean } from "../next/boot-share.mjs";
 import { saveControlledPlacement } from "../ui/data-import.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
 import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";

@@ -2,12 +2,21 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
-## v10.139.0 — 2026-12-25（登入頁「顯示」按鈕與首頁納入 UI 關卡）
+## v10.141.0 — 2026-12-25（登入頁「顯示」按鈕與首頁納入 UI 關卡）
 
 - 登入頁：「顯示」按鈕移到密碼欄右側，不再疊在輸入框上；原本容許兩者重疊的例外一併取消。
 - 首頁：還沒載入量測檔時，製程資料欄位改為停用；原本可以打字但內容不會保留。
 - 首頁：觸控裝置上，已載入檔案清單的名稱按鈕寬度補足 44px。
 - UI 關卡：登入後的首頁納入版面、截圖與操作流程檢查；測試用的自動登入路徑只存在於隔離測試環境，不在正式 Worker。
+
+## v10.140.0 — 2026-12-25（健檢階段 3-2：舊模組分批搬遷，第二批）
+
+- `src/ui/boot-share.mjs`（18.7 KB）、`shell.mjs`（35.5 KB）搬到 `src/next/`，所有引用（新版 engine／comp-scope／report-export、render、其餘 ui、測試入口與 release-check）改指新路徑。純搬移，邏輯不變。
+- shell 內的舊 detWorker 盤點：仍在 `recompute` 呼叫鏈上（舊版路徑背景偵測與量測項目預算），與新版 `prepareIssues` Worker 並存、非死碼，本批整檔搬移不刪。
+- 僅修搬入新版 lint 範圍後的三類：移除 shell 未用 import（aperture、areaRatio、aspectRatio、maxThkForAR、minMax、safeId、addZone）、未用變數改 `_` 前綴、`new Chart` 改 `window.Chart`。
+- 本版取代 PR #336（原 v10.137.0）：#337 AI 配額包已先合併 v10.137.0，#338 前端正確性包已合併 v10.138.0，#340 已占用 v10.139.0；本支 rebase 到最新 main，版號順延 v10.140.0。
+- 搬遷順序（其餘 4 檔後續批次）：records-db（54.9 KB，3-3 與 HTTP 用戶端合併一併）→ ai（58.2 KB）→ data-import（67.2 KB）→ place-proof（108.7 KB）。app.mjs／boot.mjs 留 3-4 與離線版一併。
+- 測試：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build:cloudflare`、`npm run release-check:scans`、`tools/worker-baseline.mjs --check` 結果見 PR。
 
 ## v10.138.0 — 2026-12-24（清單外高嚴重度：前端正確性包）
 
