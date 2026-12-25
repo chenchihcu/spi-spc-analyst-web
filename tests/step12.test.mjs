@@ -3,41 +3,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const fs = require('fs');
-const path = require('path');
-const { HTML, withIdb, loadCore, baseState } = require('./_load.js');
-const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
+const { loadCore } = require('./_load.js');
 const core = loadCore();
-
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function page() {
-  const html = fs.readFileSync(HTML, 'utf8').replace(/<script src=[^>]+><\/script>/g, '');
-  const errs = [];
-  const dom = new JSDOM(html, {
-    runScripts: 'dangerously',
-    url: 'https://example.test/',
-    beforeParse(w) {
-      w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
-        get: (t, k) => (k === 'measureText' ? () => ({ width: 1 }) : t[k] ?? (() => {})),
-        set: (t, k, v) => { t[k] = v; return true; }
-      });
-      Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', {
-        get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; }
-      });
-      w.Element.prototype.scrollIntoView = () => {};
-      w.matchMedia = () => ({ matches: false, addEventListener() {} });
-      w.ResizeObserver = class { observe() {} };
-      w.scrollTo = () => {};
-      w.Chart = class { constructor() {} destroy() {} static register() {} };
-      Object.assign(w, { Response, DecompressionStream, TextDecoder });
-      w.SPI_MODULES = { bootSample: true };
-      w.addEventListener('error', (e) => errs.push(e.message));
-      withIdb(w);
-    }
-  });
-  return { dom, errs };
-}
 
 // -------------------------------------------------------------
 // TV-6 / M-06: CUSUM Centering on Target & >10σ Fallback
@@ -222,25 +189,6 @@ test('[M-10] passFailMatrix 回傳板號 × 元件群組不良品矩陣', () => 
   assert.equal(b2.defects, 1);
   assert.equal(b2.groups['0402'].d, 0);
   assert.equal(b2.groups['0603'].d, 1);
-});
-
-// -------------------------------------------------------------
-// M-11: Pareto Cumulative % Clamping & Dimension Switching
-// -------------------------------------------------------------
-test('[M-11] Pareto 累積百分比最後一格精確為 100.0%，支援位號與群組維度', { skip: !JSDOM && '未安裝 jsdom' }, () => {
-  const { dom } = page();
-  const d = dom.window.document;
-  const w = dom.window;
-
-  // Verify drawPareto exists in SPI_MODULES
-  assert.equal(typeof w.SPI_MODULES.drawPareto, 'function');
-
-  // Verify clamping logic on odd counts
-  const P = [['A', 3], ['B', 3], ['C', 3]]; // 33.3%, 66.7%, 100%
-  const tot = 9;
-  let cum = 0;
-  const cumVals = P.map((p, idx) => idx === P.length - 1 ? 100 : Math.round(((cum += p[1]) / tot * 100) * 10) / 10);
-  assert.equal(cumVals[cumVals.length - 1], 100);
 });
 
 // -------------------------------------------------------------

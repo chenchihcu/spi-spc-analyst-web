@@ -1,13 +1,8 @@
 // /api/analyze 測試：輸入驗證、資料範圍（不含原始 SPI 資料）、HTTP 行為。不呼叫真實模型。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { validatePayload, buildMessages, SYSTEM_PROMPT, LIMITS, InputError } from "../lib/analyze-core.mjs";
-
-const require = createRequire(import.meta.url);
-const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
-const fs = require("fs");
-const { HTML } = require("./_load.js");
+import { refPage } from "./_ref-page.mjs";
 
 const issue = (i) => ({ 編號: i, 嚴重度: "嚴重", 面向: "單板異常", 問題: `問題 ${i}`, 事實: ["a", "b"], 系統推論: "c", 信心: "中", 佐證: [] });
 const body = (p) => JSON.stringify({ payload: p });
@@ -59,55 +54,6 @@ test("函式 HTTP 行為：GET 狀態、405、跨站 403、未提供金鑰 400�
   assert.equal(r.status, 400);
 });
 
-test("頁面送出的摘要可通過驗證，且不含原始 SPI 資料", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  let sent = null;
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://site.example/", beforeParse(w) { w.SPI_MODULES = { bootSample: true };
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} };
-    if (!w.TextDecoder) w.TextDecoder = TextDecoder;
-    w.fetch = async (u, o) => { sent = { u, o }; return new Response("### 結論摘要\n- 測試回覆", { status: 200, headers: { "X-AI-Model": "test" } }); };
-  } });
-  const w = dom.window, d = w.document;
-  await new Promise((r) => setTimeout(r, 50));
-  d.querySelector("[data-tab=ai]").click();
-  d.querySelector("#btnAI").click();
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal(sent.u, "/api/analyze");
-  assert.ok(!/前15不良焊墊/.test(sent.o.body), "不應送出逐焊墊資料");
-  const clean = validatePayload(sent.o.body);
-  assert.ok(clean["系統偵測問題清單"].length > 0);
-  // v10.25.2 每項問題加「量測項目」與對位／面積比資料狀態（約 +0.6 KB），範例摘要約 20.5 KB；伺服器上限仍為 40 KB
-  assert.ok(Buffer.byteLength(sent.o.body) < 22_000, `摘要大小 ${Buffer.byteLength(sent.o.body)} bytes`);
-  assert.match(d.querySelector("#aiOut").textContent, /測試回覆/, "狀態：" + d.querySelector("#aiState").textContent);
-});
-
-test("AI 分析失敗訊息只在狀態列顯示一次", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://site.example/", beforeParse(w) {
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} };
-    if (!w.TextDecoder) w.TextDecoder = TextDecoder;
-    w.SPI_MODULES = { bootSample: true };
-    w.fetch = async () => new Response("\n\n［AI 分析失敗：503 This model is currently experiencing high demand.。已自動重試仍失敗，請稍後再試或改選其他服務商。］", { status: 200 });
-  } });
-  const d = dom.window.document;
-  // 等到主腳本跑完（尾端把內部函式掛上 SPI_MODULES）再操作
-  for (let i = 0; i < 100 && !dom.window.SPI_MODULES.importSearchMatch; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(dom.window.SPI_MODULES.importSearchMatch, "頁面初始化未完成");
-  d.querySelector("[data-tab=ai]").click();
-  d.querySelector("#btnAI").click();
-  for (let i = 0; i < 50 && !/失敗/.test(d.querySelector("#aiState").textContent); i++) await new Promise((r) => setTimeout(r, 20));
-  const st = d.querySelector("#aiState").textContent;
-  assert.match(st, /^AI 分析失敗：503 This model is currently experiencing high demand/);
-  assert.doesNotMatch(st, /[［］]/);
-  assert.equal(d.querySelector("#aiOut").textContent.trim(), "", "結果區不應重複顯示失敗訊息");
-});
-
 test("validatePayload 白名單保留「進階統計診斷」並丟棄未授權英文鍵", () => {
   const raw = JSON.stringify({
     payload: {
@@ -127,3 +73,27 @@ test("validatePayload 白名單保留「進階統計診斷」並丟棄未授權�
   assert.equal(clean["diagnosticsPlus"], undefined, "未列白名單之鍵應被丟棄");
 });
 
+test("頁面送出的摘要可通過驗證，且不含原始 SPI 資料；分析失敗訊息只放在狀態列，結果區清空", async () => {
+  let sent = null, reply = "### 結論摘要\n- 測試回覆";
+  const dom = refPage({ before(w) {
+    Object.assign(w, { TextDecoder, Response });
+    w.fetch = async (u, o) => { if (u === "/api/analyze") sent = { u, o }; return new Response(reply, { status: 200, headers: { "X-AI-Model": "test" } }); };
+  } });
+  const H = dom.window.SPI_MODULES;
+  const run = async () => { let status = "", text = ""; await H.aiAnalyzeStream({ anon: false, runName: "範例", onStatus: (s) => { status = s; }, onText: (t) => { text = t; } }).catch((e) => { status = e.message; }); return { status, text }; };
+  const ok = await run();
+  assert.equal(sent.u, "/api/analyze");
+  assert.ok(!/前15不良焊墊/.test(sent.o.body), "不應送出逐焊墊資料");
+  const clean = validatePayload(sent.o.body);
+  assert.ok(clean["系統偵測問題清單"].length > 0);
+  // v10.25.2 每項問題加「量測項目」與對位／面積比資料狀態（約 +0.6 KB），範例摘要約 20.5 KB；伺服器上限仍為 40 KB
+  assert.ok(Buffer.byteLength(sent.o.body) < 22_000, `摘要大小 ${Buffer.byteLength(sent.o.body)} bytes`);
+  assert.match(ok.text, /測試回覆/, "狀態：" + ok.status);
+
+  reply = "\n\n［AI 分析失敗：503 This model is currently experiencing high demand.。已自動重試仍失敗，請稍後再試或改選其他服務商。］";
+  const ng = await run();
+  assert.match(ng.status, /^AI 分析失敗：503 This model is currently experiencing high demand/);
+  assert.doesNotMatch(ng.status, /[［］]/);
+  assert.equal(ng.text.trim(), "", "結果區不應重複顯示失敗訊息");
+  dom.window.close();
+});

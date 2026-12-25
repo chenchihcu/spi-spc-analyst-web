@@ -1,6 +1,6 @@
 // M-18 FastMCD 2D 小樣本門檻校準表：χ²₀.₉₉₉₉(2)=18.42 只在 n 很大時成立，
 // 小樣本（焊墊群組常只有 30–100 個焊墊）的穩健 d² 尾部較重，固定 18.42 會讓每點誤報達名目的 25–50 倍。
-// 本工具以 i.i.d. 雙變量常態模擬，求 fastMcd2D 回傳之 d² 的 1−10⁻⁴ 分位數，產出內嵌於 spi-spc.html 的 MCD_THR 表；
+// 本工具以 i.i.d. 雙變量常態模擬，求 fastMcd2D 回傳之 d² 的 1−10⁻⁴ 分位數，產出寫入 src/core 的 MCD_THR 表；
 // 另以獨立 seed 的 holdout 自檢每點誤報 ≈ 10⁻⁴。
 // 用法：node tools/gen-mcd-table.mjs [--points 1200000] [--output tools/mcd-threshold-table.json]
 import fs from 'node:fs';

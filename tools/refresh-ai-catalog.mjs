@@ -13,7 +13,6 @@ import {
   parseOpenAiShutdownStatus,
   isEvidenceFresh,
 } from '../lib/ai-catalog-refresh.mjs';
-import { renderHtml } from './build-spa.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -123,11 +122,10 @@ export async function runRefreshAiCatalog({ apply = false, useNetwork = true, ev
     );
     if (needsManual) {
       report.error = 'manual_apply_required';
-      report.hint = '自動 --apply 尚未寫入 ai-providers.mjs；請依 proposals 手動更新正本後執行 node tools/build-spa.mjs';
+      report.hint = '自動 --apply 尚未寫入 ai-providers.mjs；請依 proposals 手動更新正本（頁面於 build 時直接讀取正本）';
     } else {
-      await writeFile(join(root, 'spi-spc.html'), await renderHtml());
       report.applied = true;
-      report.hint = '型錄已與正本一致，已重新建置 spi-spc.html';
+      report.hint = '型錄已與正本一致；頁面於 build 時直接讀取正本';
     }
   }
 

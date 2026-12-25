@@ -112,8 +112,8 @@ test("登入頁跳脫返回路徑，避免注入", async () => {
 });
 
 test("登入頁：品牌區、焊墊識別圖、顯示密碼、版本與主頁一致", async () => {
-  const main = fs.readFileSync(new URL("../spi-spc.html", import.meta.url), "utf8");
-  assert.equal(main.match(/id="appVer">([^<]+)</)[1], APP_VERSION, "登入頁版本需與主頁一致");
+  const main = fs.readFileSync(new URL("../src/next/index.html", import.meta.url), "utf8");
+  assert.equal(main.match(/id="appVer">([^<]+)</)[1], "@APP_VERSION@", "主頁版本於 build 時由 lib/version.mjs 帶入，與登入頁同源");
   assert.equal(main.match(/id="appBuilt">([^<]*)</)[1], APP_BUILT, "登入頁更新時間需與主頁一致");
   const page = await (await handle(new Request("https://s.example/__login"), E, ok)).text();
   assert.match(page, /class="brand"/);

@@ -1,17 +1,13 @@
-/* next/report-export.mjs（健檢 3-2 自 src/ui 搬入）：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specReady, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
-import { currentAnalysisResult, nextFrame, scopedFindings } from "../render/issues.mjs";
+/* next/report-export.mjs */
+import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
-import { initAiPage } from "../ui/ai.mjs";
-import { updateSettingsUi } from "../next/boot-share.mjs";
-import { PLACE, closeModal, curRun, openModal, renderRuns, saveRunsSoon, toast } from "../ui/data-import.mjs";
-import { $ } from "./dom.mjs";
-import { RecDB, runSrc, srcLine, updateLoadStates } from "../ui/records-db.mjs";
-import { boardStatsCsvFile, defectPadsCsvFile } from "../render/export-data.mjs";
+import { curRun } from "../ui/data-import.mjs";
+import { runSrc, srcLine } from "../ui/records-db.mjs";
 import { APP, zoneCounts } from "../next/shell.mjs";
 /* ---------- 報告 / 匯出 ---------- */
-function reportMd(place=PLACE,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
+function reportMd(place=null,runName=curRun()?curRun().name:""){const A=S.A,u=METRICS[A.m].unit,lab={ok:"一致/正常",warn:"警示",ng:"異常",na:"—"};
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
   const res=currentAnalysisResult();
   const vd=res.verdict||overallVerdict(S,scopedFindings());
@@ -116,52 +112,6 @@ ${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f
 function browserDownload(filename,data){const isXlsx=/\.xlsx$/i.test(filename);const type=isXlsx?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":(/\.csv$/.test(filename)?"text/csv;charset=utf-8":"text/markdown;charset=utf-8"),url=URL.createObjectURL(new Blob(isXlsx?[data]:["\uFEFF"+data],{type})),a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 /* 匯出鈕分散在各分頁，#expState 只在資料分頁；結果同時用 toast 顯示，避免在其他分頁按了沒反應 */
 const LIFECYCLE_TEXT={offline:"離線・未存檔",pending_review:"待管理者判定",superseded:"歷史修正前版本",legacy:"舊資料・未受控",unavailable:"狀態無法確認"};
-/* 沒有載入任何量測資料時，所有輸出（下載、列印、PDF、分享、AI）一律不產生 */
-const NO_DATA_MSG="目前沒有量測資料，請先匯入或從「記錄庫」開啟量測紀錄";
-function needData(){if(S.rows&&S.rows.length)return true;toast(NO_DATA_MSG);return false}
-async function save(filename,data){if(!needData())return;const st=$("#expState"),src=runSrc(curRun()),say=m=>{if(st)st.textContent=m;toast(m)};
-  if(src&&RecDB.mode==="cloud"){
-    try{const j=await RecDB.jfetch("/api/records?id="+encodeURIComponent(src.id)+"&meta=1");src.lifecycle=j.record?.lifecycle||"unavailable"}
-    catch(e){src.lifecycle="unavailable";say("無法確認來源紀錄目前狀態，已停止匯出："+e.message);updateLoadStates();renderRuns();return}
-    saveRunsSoon();updateLoadStates();renderRuns();
-  }
-  // 非有效紀錄不納入預設匯出：須逐次確認，檔名加註紀錄狀態以免與有效紀錄混用
-  if(src&&src.lifecycle!=="active"){const lc=LIFECYCLE_TEXT[src.lifecycle]||"非有效紀錄";
-    if(!window.confirm(`此回合是「${lc}」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「${lc}」。`)){say(`此回合是「${lc}」紀錄，已取消匯出`);return}
-    filename=filename.replace(/(\.[^.]+)$/,`-${lc}$1`);
-  }
-  try{const d=window.claude&&await window.claude.use("downloads");if(!d){browserDownload(filename,data);say("已下載 "+filename);return}await d.save({filename,data});say("已儲存 "+filename)}catch(e){say(e&&e.code==="declined"?"已取消":"下載失敗："+(e&&e.message||e))}}
-const needSpec=()=>{if(!needData())return false;if(specReady(S)&&S.A)return true;toast("此回合尚未套用料號規格，沒有分析結果可匯出");return false};
 /** 分析報告 Markdown；place 為已套用的元件中心座標檔（{ part, rev }），沒有時為 null；runName 為試產回合名稱 */
 function reportMdFile(place,runName){const md=reportMd(place,runName);return{filename:"spi-spc-report.md",data:place?md.replace("已套用座標檔：","已套用元件中心座標檔：").replace(/(焊墊座標狀態：[^\n]+)/, "$1；無焊墊座標"):md}}
-function exportReportMd(){if(needSpec()){const x=reportMdFile(PLACE,curRun()?curRun().name:"");save(x.filename,x.data)}}
-function exportBoardStatsCsv(){if(!needSpec())return;const x=boardStatsCsvFile(runSrc(curRun()));save(x.filename,x.data)}
-function exportDefectPadsCsv(){if(!needSpec())return;const x=defectPadsCsvFile();save(x.filename,x.data)}
-
-function setupSubtabs(barSel,attr,onPick){
-  const bar=$(barSel);if(!bar)return;
-  const btns=[...bar.querySelectorAll(`[${attr}]`)];
-  const isAct=b=>b.getAttribute("aria-selected")==="true"||b.getAttribute("aria-current")==="page";
-  btns.forEach(b=>{b.onclick=()=>onPick(b.getAttribute(attr),b);b.tabIndex=isAct(b)?0:-1});
-  bar.addEventListener("keydown",e=>{if(!btns.length)return;const i=Math.max(0,btns.findIndex(isAct));let j=null;
-    if(e.key==="ArrowRight")j=(i+1)%btns.length;else if(e.key==="ArrowLeft")j=(i-1+btns.length)%btns.length;else if(e.key==="Home")j=0;else if(e.key==="End")j=btns.length-1;
-    if(j==null)return;e.preventDefault();onPick(btns[j].getAttribute(attr),btns[j]);btns[j].focus()});
-}
-
-
-
-
-
-
-
-
-function openAppSettings(section){
-  const m=$("#appSettingsModal");if(!m)return;
-  /* .db-modal 只有加上 .open 才會顯示；統一走 openModal（Esc 關閉、焦點回到開啟按鈕） */
-  updateSettingsUi();initAiPage();
-  if(m.hidden)openModal("appSettingsModal","#appSettingsClose");
-  const id=section==="ai"?"aiSettingsCard":"settingsAnchorUi";
-  const el=$("#"+id);if(el)nextFrame(()=>el.scrollIntoView({block:"start"}));
-}
-function closeAppSettings(){if($("#appSettingsModal"))closeModal("appSettingsModal")}
-export { LIFECYCLE_TEXT, NO_DATA_MSG, browserDownload, closeAppSettings, exportBoardStatsCsv, exportDefectPadsCsv, exportReportMd, needData, needSpec, openAppSettings, reportMd, reportMdFile, save, setupSubtabs };
+export { LIFECYCLE_TEXT, browserDownload, reportMdFile, reportMd };

@@ -133,7 +133,7 @@ function analyzeBase(st){
   if(isZeroSd){cusum.rejected=true;cusum.reason="製程變異為零";}
   // 判異規則：顯示用依所選管制圖與其適用規則（檢視層）；管制狀態一律以 X̄ 圖（8 條規則）判斷，不受所選圖影響
   const cuz=cusum.pts.map(p=>({lab:p.lab,z:isZeroSd?0:(p.cp>=p.cm?1:-1)*Math.max(p.cp,p.cm)/cusum.h*3}));
-  const xr=computeXbarR(st,rows,m,isZeroSd,overallSd);
+  const xr=computeXbarR(st,rows,m,isZeroSd);
   const nelX=isZeroSd||xs.rejected?nelZero():filterFalseNelsonR2(byBoard.map(b=>b.mean),byBoard.map(b=>b.n),gMean,tw.se,nelson(xs.pts.map(p=>p.z)));
   const stable=xs.rejected?null:!nelX.rules.some(r=>r.idx.length&&r.id!==7);
   // 能力：Cp/Cpk 用組內 σ，Pp/Ppk 用長期 σ；混合多個元件群組時逐群組計算，整體取最差群組，預估 PPM 為各群組加權；單邊規格下僅計算 Cpk/Ppk（Cp/Pp 為 NaN）

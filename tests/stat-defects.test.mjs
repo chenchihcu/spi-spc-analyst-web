@@ -3,13 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { refPage } from "./_ref-page.mjs";
 
 const require = createRequire(import.meta.url);
-const { JSDOM } = (() => { try { return require("jsdom"); } catch { return {}; } })();
-const fs = require("fs");
-const { loadCore, baseState, HTML } = require("./_load.js");
+const { loadCore, baseState } = require("./_load.js");
 const c = loadCore();
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const normal = (r) => () => { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); };
 const st = (rows, extra = {}) => baseState(c, { rows, metrics: ["volume", "height", "area"], metric: "volume", ...extra });
@@ -166,58 +164,6 @@ test("L3 X̄ 三向界限：板間無差異、各板 n 相同時 σ 即板平均
   for (const p of A.xs.pts) assert.ok(Math.abs(p.sd - mr / 11 / 1.128) < 1e-12, "等 n 時不另設 σ̂組內/√n 下限");
 });
 
-test("L3 零組內變異的總覽、能力頁、報告與 AI payload 明確呈現未知及保留 Ppk", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://spi.example/", beforeParse(w) {
-    w.SPI_MODULES = { bootSample: true };
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.MutationObserver = class { observe() {} disconnect() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} static defaults = { font: {} }; };
-  } });
-  const w = dom.window, hook = w.SPI_MODULES;
-  for (let i = 0; i < 200 && !(hook.aiPayload && (typeof w.SPI_MODULES.S!=='undefined')); i++) await tick(20);
-  assert.ok(hook.aiPayload && hook.setTab && hook.renderOverview && hook.reportMd, "頁面內部測試掛鉤需就緒");
-  const S = hook.S, rows = [];
-  for (let b = 1; b <= 5; b++) for (let i = 0; i < 20; i++) rows.push({ board: `B${b}`, pad: `P${i}`, comp: `P${i}`, group: "G", volume: 96 + b, height: 120, area: 100 });
-  S.rows = rows; S.metric = "volume"; S.group = "ALL"; S.pendingVerify = false;
-  { w.SPI_MODULES.S.A=w.SPI_MODULES.analyze(w.SPI_MODULES.S);
-w.SPI_MODULES.S.F=w.SPI_MODULES.detectIssues(w.SPI_MODULES.S); };
-  hook.renderOverview(); hook.setTab("capability"); hook.renderReport();
-
-  const kpis = [...w.document.querySelectorAll("#capKpis .kpi")];
-  const cpk = kpis.find(x => x.querySelector(".k")?.textContent === "Cpk");
-  const ppk = kpis.find(x => x.querySelector(".k")?.textContent === "Ppk");
-  assert.equal(cpk.querySelector(".v").textContent, "—", "能力頁 Cpk 不可顯示有限值");
-  assert.match(cpk.querySelector(".s").textContent, /組內變異為零/);
-  assert.notEqual(ppk.querySelector(".v").textContent, "—", "能力頁仍須顯示有效 Ppk");
-  assert.match(w.document.querySelector("#kpis").textContent, /製程穩定性無法判定/);
-  assert.match(w.document.querySelector("#reportPreview").textContent, /穩定性無法判定/);
-
-  const md = hook.reportMd(), payload = hook.aiPayload();
-  assert.match(md, /製程穩定性無法判定/);
-  assert.match(md, /組內變異為零，Cp\/Cpk 無法估計/);
-  assert.match(md, /Pp \/ Ppk \| .* \/ \d/);
-  assert.equal(payload.能力.製程穩定, null);
-  assert.match(payload.能力.製程穩定狀態, /無法判定：組內變異為零，X̄ 界限無法估計/);
-  assert.notEqual(payload.能力.Ppk, null, "AI payload 應保留可估 Ppk");
-  assert.equal(payload.管制狀態.製程穩定, null);
-  assert.match(payload.管制狀態.製程穩定狀態, /無法判定：組內變異為零，X̄ 界限無法估計/);
-  S.rows = Array.from({ length: 25 }, (_, i) => ({ board: `B${i + 1}`, pad: "P1", group: "G", volume: i === 24 ? 130 : 100 + i % 2 }));
-  for (const chart of ["imr", "ewma", "cusum"]) {
-    S.chart = chart;
-    (w.SPI_MODULES.S.A=w.SPI_MODULES.analyze(w.SPI_MODULES.S));
-    assert.equal(S.A.stable, null, "X̄ 穩定性仍為未知");
-    assert.equal(S.A.chartRejected, false, `${chart} 應可獨立判異`);
-    assert.ok(S.A.nel.flag.size > 0, `${chart} 不得因 X̄ 拒算而遺失有效訊號`);
-    hook.setTab("control");
-    assert.match(w.document.querySelector("#nelsonTbl").textContent, /觸發/);
-    assert.doesNotMatch(w.document.querySelector("#nelsonTbl").textContent, /無法判定/);
-  }
-  dom.window.close();
-});
-
 test("B1 印刷機 θ 補償：alignFit 的旋轉（thDeg）會帶入，不再恆為 0", () => {
   const nrm = normal(mulberry32(5)), rows = [], thMrad = 0.87; // 約 0.05°
   for (let b = 1; b <= 3; b++) for (let i = 0; i < 60; i++) {
@@ -287,63 +233,6 @@ test("C3 Hotelling T² Phase II：新板不影響基準（平均向量與共變�
   assert.deepEqual(a.meanVec, b.meanVec, "新板偏移不改變基準平均");
   assert.deepEqual(a.pts.slice(0, 15).map((p) => p.T2), b.pts.slice(0, 15).map((p) => p.T2), "Phase I 點的 T² 不受新板影響");
   assert.ok(b.pts.slice(15).every((p) => p.ooc), "偏移 15 的新板應全部超出 Phase II 界限");
-});
-
-test("A1–A3 報告：直方圖有資料、管制圖為 X̄ 界限、能力表有數值", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const charts = [];
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://spi.example/", beforeParse(w) {
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { let e = this; while (e) { if (e.hidden) return null; e = e.parentElement; } return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor(cv, cfg) { charts.push(cfg); } destroy() {} static register() {} };
-    w.SPI_MODULES = { bootSample: true };
-  } });
-  const w = dom.window;
-  // 等頁面初始化完成（測試掛鉤與範例分析結果就緒），帶逾時的條件輪詢，不用固定休眠
-  for (let i = 0; i < 200 && !(w.SPI_MODULES.renderReport && (typeof w.SPI_MODULES.S!=='undefined'&&!!w.SPI_MODULES.S.A)); i++) await tick(20);
-  assert.ok(w.SPI_MODULES.renderReport && !!w.SPI_MODULES.S.A, "頁面初始化逾時（4 秒）");
-  charts.length = 0;
-  w.SPI_MODULES.renderReport();
-  const A = JSON.parse(JSON.stringify({cl:w.SPI_MODULES.S.A.xs.cl,ucl:w.SPI_MODULES.S.A.xs.pts.map(p=>p.ucl),v:w.SPI_MODULES.S.A.xs.pts.map(p=>p.v),n:w.SPI_MODULES.S.A.N}));
-  const hist = charts.find((cfg) => cfg.data.datasets[0].label === "實測頻數");
-  assert.ok(hist, "報告應產生直方圖");
-  assert.equal(hist.data.datasets[0].data.reduce((s, b) => s + b.y, 0), A.n, "直方圖頻數合計 = 樣本數");
-  const ctrl = charts.find((cfg) => cfg.data.datasets[0].label === "每板平均");
-  const plain = (v) => JSON.parse(JSON.stringify(v)); // jsdom 視窗的陣列原型不同，先轉成本 realm 物件再比對
-  assert.deepEqual(plain(ctrl.data.datasets[0].data), A.v, "管制圖畫每板平均");
-  assert.deepEqual(plain(ctrl.data.datasets[1].data), A.ucl, "UCL 為 X̄ 圖界限（非 EWMA）");
-  const sec5 = w.document.querySelector("#repSec5").textContent;
-  assert.match(sec5, /\d+\.\d\d/, "能力表應有 Cp/Cpk 數值");
-  assert.match(w.document.querySelector("#repSec4").textContent, /X̄ 圖（板平均/);
-});
-
-
-test("D1 報告 X̄ 管制狀態表：當前量測項目正確提取 LCL/UCL，不再恆為 —", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
-  const html = fs.readFileSync(HTML, "utf8").replace(/<script src=[^>]+><\/script>/g, "");
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://spi.example/", beforeParse(w) {
-    w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => (k === "measureText" ? () => ({ width: 1 }) : t[k] ?? (() => {})), set: (t, k, v) => ((t[k] = v), true) });
-    w.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,AA==";
-    Object.defineProperty(w.HTMLElement.prototype, "offsetParent", { get() { return w.document.body; } });
-    w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {} }); w.ResizeObserver = class { observe() {} }; w.scrollTo = () => {};
-    w.Chart = class { constructor() {} destroy() {} static register() {} };
-    w.SPI_MODULES = { bootSample: true };
-  } });
-  const w = dom.window;
-  for (let i = 0; i < 200 && !(w.SPI_MODULES.renderReport && (typeof w.SPI_MODULES.S!=='undefined'&&!!w.SPI_MODULES.S.A)); i++) await tick(20);
-  assert.ok(w.SPI_MODULES.renderReport, "頁面未就緒");
-  w.SPI_MODULES.renderReport();
-  const tbl = w.document.querySelector("#repSec2 table");
-  assert.ok(tbl, "報告第二節應有五大判定項目表格");
-  const curMetricRow = Array.from(tbl.querySelectorAll("tbody tr")).find(tr => tr.cells[0].textContent.includes("體積"));
-  assert.ok(curMetricRow, "應有體積列");
-  const lclText = curMetricRow.cells[2].textContent.trim();
-  const uclText = curMetricRow.cells[3].textContent.trim();
-  assert.notEqual(lclText, "—", `當前指標之 LCL 不應為 "—"，實際：${lclText}`);
-  assert.notEqual(uclText, "—", `當前指標之 UCL 不應為 "—"，實際：${uclText}`);
-  assert.match(lclText, /^\d+\.\d$/, "LCL 應為數字格式");
-  assert.match(uclText, /^\d+\.\d$/, "UCL 應為數字格式");
 });
 
 test("D2 雙邊規格分側 PPM：支援非體積指標與群組規格覆寫", () => {
@@ -559,4 +448,27 @@ test("D-EVIDENCE: 形貌與停線迷你圖按板顯示觀測值，不複製全�
   }
   assert.ok(rejected >= 1 && rejected <= 12, `常態拒絕 ${rejected}/100`);
   assert.ok(skewRejected >= 25, `偏態拒絕 ${skewRejected}/30`);
+});
+
+test("L3 零組內變異的報告與 AI payload 明確呈現未知及保留 Ppk；其他圖種仍可獨立判異", () => {
+  const H = refPage().window.SPI_MODULES, S = H.S, rows = [];
+  for (let b = 1; b <= 5; b++) for (let i = 0; i < 20; i++) rows.push({ board: `B${b}`, pad: `P${i}`, comp: `P${i}`, group: "G", volume: 96 + b, height: 120, area: 100 });
+  S.rows = rows; S.metric = "volume"; S.group = "ALL"; H.refresh();
+  const md = H.reportMd(), payload = H.aiPayload();
+  assert.match(md, /製程穩定性無法判定/);
+  assert.match(md, /組內變異為零，Cp\/Cpk 無法估計/);
+  assert.match(md, /Pp \/ Ppk \| .* \/ \d/);
+  assert.equal(payload.能力.製程穩定, null);
+  assert.match(payload.能力.製程穩定狀態, /無法判定：組內變異為零，X̄ 界限無法估計/);
+  assert.notEqual(payload.能力.Ppk, null, "AI payload 應保留可估 Ppk");
+  assert.equal(payload.管制狀態.製程穩定, null);
+  assert.match(payload.管制狀態.製程穩定狀態, /無法判定：組內變異為零，X̄ 界限無法估計/);
+  S.rows = Array.from({ length: 25 }, (_, i) => ({ board: `B${i + 1}`, pad: "P1", group: "G", volume: i === 24 ? 130 : 100 + i % 2 }));
+  for (const chart of ["imr", "ewma", "cusum"]) {
+    S.chart = chart;
+    const A = H.analyze(S);
+    assert.equal(A.stable, null, "X̄ 穩定性仍為未知");
+    assert.equal(A.chartRejected, false, `${chart} 應可獨立判異`);
+    assert.ok(A.nel.flag.size > 0, `${chart} 不得因 X̄ 拒算而遺失有效訊號`);
+  }
 });

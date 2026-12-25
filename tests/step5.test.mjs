@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = (() => { try { return require('jsdom'); } catch { return {}; } })();
@@ -153,7 +152,7 @@ test('D-46: 試產比較整體 Ppk 取最差群組（跨規格模式）', { skip
 test('D-28: 不再單獨使用「實測 PPM」或「實測PPM」字樣，且 JSON 鍵名分離', () => {
   const html = fs.readFileSync(HTML, 'utf8');
   const matches = html.match(/實測 ?PPM/g);
-  assert.equal(matches, null, 'grep -cE "實測 ?PPM" spi-spc.html 必須為 0');
+  assert.equal(matches, null, '頁面不得出現「實測 PPM」');
 
   assert.ok(html.includes('不良PPM_全部判定項目'));
   assert.ok(html.includes('超規PPM_'));

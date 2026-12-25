@@ -2,7 +2,7 @@
 // 固定 |z| ≥ 3.5 依常態尾機率 2(1−Φ(3.5)) ≈ 4.65e-4 只在 n 很大時成立；板數少時 MAD 本身晃動，尾巴很厚
 // （i.i.d. 模擬：20 板約名目 14 倍、10 板約 36 倍）。
 // 本工具以 i.i.d. 常態模擬，對核心的 robust()（與偵測同一函式）求 |z| 在各尾機率 α 的分位數，
-// 產出內嵌於 spi-spc.html 的 ROBZ_N／ROBZ_A／ROBZ_Q 表；另以獨立 seed 的 holdout 自檢每次檢定誤報 ≈ α。
+// 產出寫入 src/core 的 ROBZ_N／ROBZ_A／ROBZ_Q 表；另以獨立 seed 的 holdout 自檢每次檢定誤報 ≈ α。
 // 用法：node tools/gen-robustz-table.mjs [--points 100000000] [--workers 12] [--output tools/robustz-table.json]
 //       [--ns 13,14,…]（只算這些板數，併入 --output 既有的表）
 import fs from 'node:fs';

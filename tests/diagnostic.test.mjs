@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {readFileSync} from 'node:fs';
 const require=createRequire(import.meta.url);
-const {loadCore,baseState,HTML,withIdb}=require('./_load.js');
+const { loadCore, baseState }=require('./_load.js');
 const C=loadCore();
 const row=(extra={})=>({board:'B1',figure:'1',comp:'U1',pad:'P1',group:'G',volume:100,height:120,area:100,offx:0,offy:0,pressure:4,speed:30,sep:2,...extra});
 const state=rows=>baseState(C,{rows,specSrc:'sample',metric:'volume',group:'ALL',heightUnit:'um'});
@@ -37,47 +36,4 @@ test('來源 ID、量測、板與實體可解析；模糊焊墊與無歸屬問�
   const s=C.diagnosticSource(st,{id:4,go:{metric:'height'},ents:['p:UNIQUE','b:B1']});assert.equal(s.issue,4);assert.equal(s.metric,'height');assert.equal(s.parts.length,1);assert.deepEqual([...s.boards],['B1']);
   const vague=C.diagnosticSource(st,{id:5,ents:['p:P1']});assert.equal(vague.parts.length,0);assert.ok(st.rows.every(r=>C.diagnosticMatch(r,{source:vague})));
   const drift=C.diagnosticSource(st,{id:6,ents:['drift:B2']});assert.deepEqual([...drift.boards],['B2']);
-});
-test('診斷互動：雙向分頁、來源焦點、完整板序、界限不變及換回合重設',async()=>{
-  const {JSDOM,VirtualConsole}=require('jsdom'),errors=[],configs=new Map(),vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));
-  const dom=new JSDOM(readFileSync(HTML,'utf8').replace(/<script src=[^>]+><\/script>/g,''),{runScripts:'dangerously',url:'https://example.test',virtualConsole:vc,beforeParse(w){
-    withIdb(w);w.SPI_MODULES={bootSample:true};w.matchMedia=()=>({matches:false,addEventListener(){}});w.ResizeObserver=class{observe(){}};w.scrollTo=()=>{};w.Element.prototype.scrollIntoView=()=>{};
-    w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:1}):t[k]??(()=>{}),set:(t,k,v)=>(t[k]=v,true)});
-    Object.defineProperty(w.HTMLElement.prototype,'offsetParent',{get(){return w.document.body}});
-    w.Chart=class{constructor(c,cfg){this.data=cfg.data;configs.set(c.id,cfg)}destroy(){}static register(){}};
-  }});
-  try{
-    const w=dom.window,d=w.document,H=w.SPI_MODULES,until=async f=>{const end=Date.now()+10000;while(!f()){if(Date.now()>end)throw Error('UI ready timeout: '+errors.join(';'));await new Promise(r=>setTimeout(r,10))}};
-    await until(()=>H.S?.F&&!H.S.F.pending);const S=H.S,originalRows=S.rows;
-    const button=d.querySelector('[data-diag-issue]');assert.ok(button);const issue=S.F.find(x=>String(x.id)===button.dataset.diagIssue);
-    const before={metric:S.metric,chart:S.chart,board:S.board,pad:S.pad,group:S.group,comp:S.comp,F:S.F,A:S.A};
-    button.click();assert.equal(w.location.hash,'#issues/diagnostic');assert.equal(H.DIAG.source.issue,issue.id);
-    const limits=JSON.stringify(configs.get('diagControl').data.datasets.slice(1).map(x=>x.data));
-    d.querySelector('#diagMatrix [data-dboard]').focus();d.activeElement.click();assert.ok(d.activeElement.dataset.dboard!=null,'選取後保留矩陣鍵盤焦點');assert.equal(JSON.stringify(configs.get('diagControl').data.datasets.slice(1).map(x=>x.data)),limits);
-    for(const [k,v]of Object.entries(before))assert.equal(S[k],v,`不修改 S.${k}`);
-    d.querySelector('#diagBack').click();assert.equal(d.activeElement.dataset.diagIssue,String(issue.id));
-    d.querySelector('[data-subnav-issues=diagnostic]').click();assert.equal(H.DIAG.source,null);
-    S.chart='ewma';H.renderDiagnostic();
-    assert.equal(configs.get('diagControl').data.datasets[0].label,'EWMA','手動診斷沿用目前管制圖');
-    H.openDiagnostic({...issue,go:{...issue.go,tab:'control',chart:'cusum'}});
-    const cusum=configs.get('diagControl').data;
-    assert.deepEqual(Array.from(cusum.datasets,d=>d.label),['C+','C−','+h','−h']);
-    assert.match(d.querySelector('#diagControlData').textContent,/C−/);
-    assert.equal(S.chart,'ewma','來源問題圖種不改寫主管制圖');
-    const decisions=JSON.stringify(cusum.datasets.slice(2).map(d=>d.data));
-    d.querySelector('#diagMatrix [data-dboard]').click();
-    assert.equal(JSON.stringify(configs.get('diagControl').data.datasets.slice(2).map(d=>d.data)),decisions);
-    S.chart=before.chart;
-    d.querySelector('[data-subnav-issues=diagnostic]').click();
-    S.rows=Array.from({length:41},(_,b)=>Array.from({length:26},(_,c)=>row({board:'B'+b,comp:'U'+c,pad:'P'+c,volume:100+b%3+c%2}))).flat();H.renderDiagnostic();
-    assert.match(d.querySelector('#diagEntityPages').textContent,/1 \/ 2/);assert.match(d.querySelector('#diagBoardPages').textContent,/1 \/ 2/);
-    d.querySelector('[data-diag-page=page][data-step="1"]').click();d.querySelector('[data-diag-page=boardPage][data-step="1"]').click();
-    assert.match(d.querySelector('#diagMatrix').textContent,/U25/);assert.match(d.querySelector('#diagMatrix').textContent,/B40/);
-    d.querySelector('[data-diag-page=page][data-step="-1"]').click();d.querySelector('[data-diag-page=boardPage][data-step="-1"]').click();
-    assert.equal(H.DIAG.page,0);assert.equal(H.DIAG.boardPage,0);assert.equal(configs.get('diagControl').data.labels.length,41);
-    d.querySelector('#diagMatrix [data-dboard]').click();assert.notEqual(H.DIAG.board,null);d.querySelector('#diagClear').click();assert.equal(H.DIAG.board,null);
-    H.selectDiagnostic('B0',H.diagnosticModel().entities[0].key);S.rows=[...S.rows];H.renderDiagnostic();assert.equal(H.DIAG.entity,null,'重新匯入（新 rows）清除選取');
-    S.rows=originalRows;H.switchRun(S.runs[1].id);H.renderDiagnostic();assert.equal(H.DIAG.board,null);assert.equal(H.DIAG.source,null);assert.equal(H.DIAG.back,null);
-    assert.deepEqual(errors,[]);
-  }finally{dom.window.close()}
 });

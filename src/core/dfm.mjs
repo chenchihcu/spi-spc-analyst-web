@@ -10,7 +10,7 @@ import { S, padThk } from "../domain/state.mjs";
 function dfmTable(st){const R=st.rows;if(!R.length)return[];const s=anStore(R),sig=clsSig(st)+JSON.stringify(st.aperture||null);
   if(!(s.dfm&&s.dfm.sig===sig))s.dfm={sig,res:dfmTable0(st,R,clsOf(st))};return s.dfm.res.slice()}
 function scopedDfmTable(st=S){const D=dfmTable(st);if(!scopeIsNarrow(st))return D;const gs=new Set(st.rows.filter(scopeFilter(st)).map(r=>r.group));return D.filter(d=>gs.has(d.group))}
-function dfmTable0(st,R,clsF){const b0=R[0].board,groups=[...new Set(R.map(r=>r.group))],sp=st.specs.volume,vt=specTgtFallback(sp,100);
+function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st.specs.volume,vt=specTgtFallback(sp,100);
   return groups.map(g=>{const all=R.filter(r=>r.group===g),one=padReps(all);if(!one.length)return null;
     /* 0.7 mm 估算幾何不計入面積比／寬厚比（與 detectIssues 同一規則）；全群組皆為估算時為 NaN，風險分數不計幾何項 */
     const geo=one.filter(r=>!geomAssumed(r,st)),noGeo=!geo.length,gx=noGeo?one:geo;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
-const source = readFileSync(new URL("../spi-spc.html",import.meta.url),"utf8");
+const source = readFileSync(new URL("../src/render/issues.mjs",import.meta.url),"utf8");
 const builder = source.slice(source.indexOf("function partMapKey"),source.indexOf("function pmapState"));
 const build = runInNewContext('const PM_RANK={ng:0,warn:1,info:2};'+builder+";buildPartProblemIndex");
 const row = (board,comp,pad,extra={}) => ({board,comp,pad,group:"0402",...extra});

@@ -1,3 +1,4 @@
+/* global curRun -- 由頁面提供，核心單獨載入時不存在（呼叫前都有 typeof 檢查） */
 /* domain/import.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { NUMF, autoMap, normH, safeId } from "../../lib/import-schema.mjs";
 import { orderRows, unwrapMidnight } from "./board-order.mjs";

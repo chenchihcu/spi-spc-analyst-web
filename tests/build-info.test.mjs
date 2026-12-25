@@ -18,7 +18,7 @@ test('更新時間以台北時間（UTC+8）格式化，跨日與 0 時正確', 
 });
 
 test('原始碼只保留預設時間，不在提交時寫入實際時間', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'spi-spc.html'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'next', 'index.html'), 'utf8');
   assert.equal(builtOf(html), APP_BUILT, '主頁與 lib/version.mjs 的預設值一致');
   assert.equal(APP_BUILT, '', '未注入時不顯示佔位時間，實際時間由 build 注入');
 });
