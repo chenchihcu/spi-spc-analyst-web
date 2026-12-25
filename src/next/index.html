@@ -193,6 +193,8 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .wide-first{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}@media(max-width:1180px){.wide-first{grid-template-columns:minmax(0,1fr)}}
 .btn.sm{padding:3px 10px;line-height:var(--lh-tight)}.bmap{width:100%;height:auto;display:block;touch-action:pan-y}.bmap.zoomed{touch-action:none;cursor:grab}.bmap .board{vector-effect:non-scaling-stroke}
 .bmap .board{fill:var(--panel);stroke:var(--line)}
+.bmap .gerber{pointer-events:none}.bmap .gerber path{vector-effect:non-scaling-stroke}.bmap .gerber .pads{fill:var(--mute);fill-opacity:.35}.bmap rect.geo,.bmap circle.geo{fill-opacity:.75}.bmap .gerber .edge{fill:none;stroke:var(--mute);stroke-width:1}.bmap .grab{fill:transparent;stroke:none}
+.bmap g.spot path{vector-effect:non-scaling-stroke}
 .bmap .spot{stroke:var(--line);stroke-width:.6;cursor:pointer;vector-effect:non-scaling-stroke}
 .bmap .spot.bad{stroke:var(--bad);stroke-width:2}
 .bmap .spot.on{stroke:var(--acc);stroke-width:3}.bmap .spot.dim{opacity:.15}.svgc rect.hit,.svgc circle.hit,.hist rect.hit{cursor:pointer}.hist rect.on{stroke:var(--ink);stroke-width:2}.hist rect.hit:focus-visible{outline:none;stroke:var(--acc);stroke-width:3}.binlist{margin:6px 0 8px}.binlist .scroll{max-height:260px;overflow:auto}.svgc rect.on{stroke:var(--ink);stroke-width:2}.svgc rect.hit:focus-visible{outline:none;stroke:var(--acc);stroke-width:3}tr.pick>*{background:var(--acct)}

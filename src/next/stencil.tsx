@@ -5,10 +5,11 @@ import type { ChangeEvent, FormEvent } from "react";
 import type { Run } from "./engine.mjs";
 import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil, withStepOn, withZoneAdded, withZoneEdit, withZoneRemoved } from "./engine.mjs";
 import { fmt, errText } from "../app/format.mts";
+import { GerberCard } from "./gerber-card.tsx";
 
 const LV: Record<string, [string, string]> = { na: ["待確認", "mute"], ok: ["正常", "ok"], warn: ["注意", "warn"], ng: ["風險", "ng"] };
 
-export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onClose: () => void }) {
+export function StencilModal(props: { run: Run; board: { part: string; rev: string; side: string }; onChange: (r: Run) => void; onClose: () => void }) {
   const v = stencilView(props.run);
   const [thk, setThk] = useState(String(v.stencil));
   const [msg, setMsg] = useState("");
@@ -71,6 +72,8 @@ export function StencilModal(props: { run: Run; onChange: (r: Run) => void; onCl
               <option value="X">沿 PCB X 方向</option>
             </select>
           </label>
+
+          <GerberCard run={props.run} board={props.board} csvAperture={v.csvAperture} onApply={apply} />
 
           <h3>鋼板開孔</h3>
           {v.csvAperture && <p className="note">資料內含逐焊墊開孔尺寸，已優先採用。</p>}

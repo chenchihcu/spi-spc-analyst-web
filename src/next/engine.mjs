@@ -4,6 +4,7 @@
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
+import { layoutForRun, layoutShapes, layoutSummary, withLayout as putLayout } from "../domain/layout-apply.mjs";
 import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
 import { currentAnalysisResult } from "../render/issues.mjs";
 import { getT2BoardsData } from "../render/advanced.mjs";
@@ -457,6 +458,44 @@ export async function savePlacement(file, part, rev, side, unit) {
   await recordsDb().ready;
   return (await saveControlledPlacement(file, part, rev, side, unit)).rec;
 }
+
+/** 這個料號、版次、面別已登錄的板面圖檔（每個圖層一份）；未登入或資料不齊時回空陣列 */
+export async function layoutRecordsFor(part, rev, side) {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud" || !part || !rev || (side !== "TOP" && side !== "BOT")) return [];
+  const seen = new Set();
+  return (await db.layoutsFor(part, rev, side)).filter((r) => LAYOUT_LAYER_NAME[r.layer] && !seen.has(r.layer) && seen.add(r.layer));
+}
+
+/** 取回已登錄的板面圖檔並解析；指紋與登錄時不同就不用 */
+export async function layoutItemsOf(recs) {
+  const out = [];
+  for (const r of recs) {
+    const name = LAYOUT_LAYER_NAME[r.layer], g = await recordsDb().get(r);
+    if (!g.ok) throw new Error(`${name}指紋與登錄時不同，未套用`);
+    const p = parseGerberFile(r.name, g.bytes);
+    if (p.error) throw new Error(`${name}：${p.error}`);
+    out.push({ id: r.id, sha256: r.sha256, name: r.name, layer: r.layer, parsed: p.parsed });
+  }
+  return out;
+}
+
+/** 把板面圖檔套用到這次分析：鋼板開孔進面積比，焊墊位置進板面位置圖。不改量測值與雲端紀錄；對不上時拋出原因。
+ *  items：[{ layer, parsed, name, id?, sha256? }]；source：lookup（依料號版次）或 file（這次選的檔案） */
+export function withGerber(run, items, source) {
+  const layers = {}, ids = [];
+  for (const it of items) {
+    if (!it.parsed || !LAYOUT_LAYER_NAME[it.layer]) continue;
+    if (layers[it.layer]) throw new Error(`${LAYOUT_LAYER_NAME[it.layer]}選了兩份，請只留一份`);
+    layers[it.layer] = it.parsed;
+    ids.push({ id: it.id || "", sha256: it.sha256 || "", layer: it.layer, name: it.name });
+  }
+  return putLayout(run, layoutForRun(run.rows, layers, ids, source));
+}
+/** 移除板面圖檔：開孔回到套用前的來源，數值與沒套用時相同 */
+export function withoutGerber(run) { return putLayout(run, null); }
+export { layoutShapes, layoutSummary };
 
 export { LAYOUT_LAYER_NAME };
 
