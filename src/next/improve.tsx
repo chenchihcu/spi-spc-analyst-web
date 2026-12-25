@@ -234,6 +234,16 @@ function AoiCard(props: { run: Run; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] |
           <p className="mute small" data-testid="aoi-state">
             已載入 {ac.aoiN.toLocaleString("zh-Hant")} 筆（AOI {ac.boardsAOI} 片板）· 對上 SPI：{ac.boardsMatched} 片板、{ac.padsMatched} 個焊墊
           </p>
+          {ac.compOnlyNG > 0 && (
+            <p className="note small" data-testid="aoi-comp-only">
+              {ac.compOnlyNG.toLocaleString("zh-Hant")} 筆不良只有元件位號、沒有焊墊，該元件的焊墊全部算不良，不良數會偏多。
+            </p>
+          )}
+          {ac.ngUnmatched > 0 && (
+            <p className="err" data-testid="aoi-unmatched">
+              {ac.ngUnmatched.toLocaleString("zh-Hant")} 筆不良的焊墊在 SPI 資料裡找不到，沒有計入；請確認焊墊命名。
+            </p>
+          )}
           {ac.boardsMatched === 0 ? (
             <p className="err" data-testid="aoi-err">
               AOI 的板號都不在目前回合中（AOI：{ac.sampleA.join("、")}；回合：{ac.sampleS.join("、")}）。
