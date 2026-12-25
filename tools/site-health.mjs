@@ -1,5 +1,6 @@
 // 檢查正式站是否正常（.github/workflows/site-health.yml 每小時執行）。異常時以失敗結束，GitHub 會寄信給使用者。
-// 網址來自 Actions secret SITE_URL。執行紀錄是公開的：不印網址，也不印連線錯誤的原文（會夾帶主機名稱）。
+// 用法：node tools/site-health.mjs <存放網址的檔案>（檔案來自私人 repo）。執行紀錄是公開的：不印網址，也不印連線錯誤的原文（會夾帶主機名稱）。
+import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const LABEL = { login: "登入設定不完整", database: "資料庫無法讀取", files: "檔案儲存無法讀取", noRecentErrors: "最近 2 小時內發生過伺服器錯誤" };
@@ -7,7 +8,7 @@ const LABEL = { login: "登入設定不完整", database: "資料庫無法讀取
 /** 回傳 { ok, message }；連不上時間隔重試，避免網路瞬斷就寄信 */
 export async function checkSite(siteUrl, { fetchFn = fetch, tries = 3, waitMs = 20_000 } = {}) {
   let url;
-  try { url = new URL("/api/health", String(siteUrl).trim()); } catch { return { ok: false, message: "SITE_URL 不是有效的網址（要以 https:// 開頭）" }; }
+  try { url = new URL("/api/health", String(siteUrl).trim()); } catch { return { ok: false, message: "site-url.txt 不是有效的網址（要以 https:// 開頭）" }; }
   let message = "";
   for (let i = 0; i < tries; i++) {
     if (i) await new Promise((r) => setTimeout(r, waitMs));
@@ -25,10 +26,14 @@ export async function checkSite(siteUrl, { fetchFn = fetch, tries = 3, waitMs = 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
-  if (!process.env.SITE_URL) {
-    console.log("::warning::尚未設定 SITE_URL，沒有檢查網站（設定方式見 docs/site-health.md）");
+  const file = process.argv[2] || "";
+  if (process.env.HAS_KEY === "false") {
+    console.log("::warning::沒有讀取網址的金鑰，沒有檢查網站（見 docs/site-health.md）");
   } else {
-    const r = await checkSite(process.env.SITE_URL);
+    const site = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
+    // 遮住整個網址與主機名稱：其他工具若意外印出，公開紀錄也只會顯示 ***
+    for (const m of [site, URL.canParse(site) ? new URL(site).hostname : ""]) if (m) console.log(`::add-mask::${m}`);
+    const r = await checkSite(site);
     console.log(r.ok ? r.message : `::error::${r.message}（處理方式見 docs/site-health.md）`);
     process.exitCode = r.ok ? 0 : 1;
   }
