@@ -28,4 +28,5 @@ const r = spawnSync(process.execPath, [gate, ...args], {
 });
 if (jsonMode && r.stdout) process.stdout.write(r.stdout);
 if (jsonMode && r.stderr) process.stderr.write(r.stderr);
+{ const f = process.getBuiltinModule('node:fs'); if (!jsonMode && f.existsSync('.ui-gate/cmp.txt')) { console.log(f.readFileSync('.ui-gate/cmp.txt', 'utf8')); f.rmSync('.ui-gate/cmp.txt'); } } // 暫時
 process.exit(r.status ?? 1);
