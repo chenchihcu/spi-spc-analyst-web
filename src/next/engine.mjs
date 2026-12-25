@@ -36,8 +36,14 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const BASE_METRICS = ["volume", "height", "area", "offx", "offy"];
 let nextId = 1;
 
+/** 沒有給規格的回合用內建示範規格；高度 µm 的界限由高度 % 依本回合鋼板厚度換算，與「鋼板設定」改厚度同一個公式 */
+function demoSpecs(stencil) {
+  const specs = clone(DEF_SPECS);
+  specs.height = hpctToH(specs.hpct, stencil);
+  return specs;
+}
 function makeRun(name, rows, metrics, cfg, sample) {
-  return { id: nextId++, name, rows, metrics, cfg: { specs: clone(DEF_SPECS), stencil: 120, htol: { lo: 75, hi: 125 }, step: { on: false, zones: [] }, aperture: { groups: {} }, wipe: 5, ...cfg }, sample };
+  return { id: nextId++, name, rows, metrics, cfg: { specs: demoSpecs(cfg.stencil || 120), stencil: 120, htol: { lo: 75, hi: 125 }, step: { on: false, zones: [] }, aperture: { groups: {} }, wipe: 5, ...cfg }, sample };
 }
 
 /** 內建範例：與現行版「載入範例資料」相同的兩個回合 */
