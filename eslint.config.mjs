@@ -1,4 +1,4 @@
-// ESLint（健檢：AI 冗餘碼與死碼檢查）。檢查 src/、伺服器端與工具（舊版頁面已於 v10.151.0 退役）。
+// ESLint（健檢：AI 冗餘碼與死碼檢查）。檢查 src/、伺服器端與工具（舊版頁面已於 v10.153.0 退役）。
 // 規則刻意精簡：未使用的變數與 import、React hooks 規則、常見錯誤；風格交給既有寫法，不在此處強制。
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";

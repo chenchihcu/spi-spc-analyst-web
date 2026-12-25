@@ -19,6 +19,6 @@ export * from "./doe.mjs";
 export * from "./grr.mjs";
 export * from "../domain/export.mjs";
 export { EVIDENCE_KINDS, PENDING_VERIFY_LABEL, REL_CHART_TYPES, aggregateParetoByVendor, computePadCoverage, computeSidedPpmBlock, crossEvidenceKind, evidenceKindBadge, formatOverviewCpkKpi, formatSidedPpmBlock, gateKpiPendingVerify, hasValidSpatialXY, isTwoSidedSpec, issueCollapsedSummary, issueFactsEvidenceKind, issueInferenceEvidenceKind, issueMetricLabel, normPadKeyForCoverage, overviewCpkSnapshotKey, paretoGroupKey, parseGeometryPadListCsv, relChartAxisKey, relChartCollinearityReject, relChartDuplicateReason, reportSpatialExclusionLines, scatterDisplayDisclosure, spatialChartUnavailableText, validateKbRulesPayload } from "../../lib/windows-parity.mjs";
-export { _extStrokeNorm, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcDoeInteraction, calcGChart, calcLaneyUChart, calcMultiVari, calcOffsetEllipse, calcRollingCpk, calcVarianceComponents } from "../../lib/spi-stats-ext.mjs";
+export { _extStrokeNorm, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcDoeInteraction, calcGChart, calcLaneyUChart, calcMultiVari, calcOffsetEllipse, calcRollingCpk, calcRollingCpkByGroup, calcVarianceComponents } from "../../lib/spi-stats-ext.mjs";
 export { FIELDS, MEASURE_SIDE_COLS, NUMF, PLACE_COLS, WIDE_KEY_COLS, autoMap, findCol, headerPlaceUnit, isWide, normH, placementSide, safeId, wideCols, wideRole } from "../../lib/import-schema.mjs";
 export * as GERBER from "../../lib/gerber-pads.mjs";
