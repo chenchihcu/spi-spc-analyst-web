@@ -102,7 +102,17 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     await pick("盒鬚圖分組", "group");
     await until(() => Number(d.querySelector("[data-testid=box-chart]").dataset.boxes) === A.groups.length, "依群組");
 
-    // 焊墊 Cpk 排行
+    // 用整體標準差算的三張圖叫 Ppk／Pp，不叫 Cpk／Cp（驗收第 10 項）
+    const card = (id) => txt(d.querySelector(`[data-testid=${id}]`));
+    assert.match(card("padcpk"), /焊墊 Ppk 排行/);
+    assert.match(card("roll"), /滑動視窗 Ppk 趨勢/);
+    assert.match(card("cacp"), /精密度 Pp/);
+    for (const id of ["padcpk", "roll", "cacp"]) {
+      assert.doesNotMatch(card(id), /Cpk|Cp /, id);
+      assert.match(card(id), /整體標準差/, id + " 註明算法");
+    }
+
+    // 焊墊 Ppk 排行
     const V = hook.advAnalyze(st, A);
     assert.equal(txt(d.querySelector("[data-testid=padcpk-summary]")), `${V.padCpk.length} 個焊墊位置中 ${V.padCpk.filter((p) => p.cpk < 1.33).length} 個低於 1.33（列出最差 ${Math.min(15, V.padCpk.length)} 個）`);
 

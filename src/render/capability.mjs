@@ -16,7 +16,7 @@ function buildCaCpChartCfg(res,colors){
   const yMax=res.softYMax||3.5;
   const maxAbsCa=Math.max(40,...valid.map(p=>Math.abs(p.ca)));
   const xLim=Math.min(150,Math.ceil(maxAbsCa/10)*10);
-  // Cpk = 1.33 等值曲線：Cp = 1.33 / (1 - |Ca|/100)
+  // Ppk = 1.33 等值曲線：Pp = 1.33 / (1 - |Ca|/100)；這張圖的 σ 是整體標準差
   const isoPts=[];
   for(let ca=-Math.min(95,xLim);ca<=Math.min(95,xLim);ca+=5){
     const cp=1.33/(1-Math.abs(ca)/100);
@@ -30,20 +30,20 @@ function buildCaCpChartCfg(res,colors){
         pointStyle:valid.map(p=>p.capped?"triangle":"circle"),
         backgroundColor:valid.map(p=>colMap[p.zone]||colors.s2),
         borderColor:valid.map(p=>colMap[p.zone]||colors.s2)},
-      {type:"line",label:"Cpk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
-      {type:"line",label:"Cp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
+      {type:"line",label:"Ppk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
+      {type:"line",label:"Pp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = −25%",data:[{x:-25,y:0},{x:-25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = +25%",data:[{x:25,y:0},{x:25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0}
     ]},
     options:baseOpts({
       scales:{
         x:{min:-xLim,max:xLim,title:{display:true,text:"準度偏移 Ca (%)",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}},
-        y:{min:0,max:yMax,title:{display:true,text:"精密度 Cp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
+        y:{min:0,max:yMax,title:{display:true,text:"精密度 Pp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
       },
       plugins:{legend:{display:false},tooltip:{filter:i=>i.datasetIndex===0,callbacks:{label:i=>{
         const p=i.raw&&i.raw.meta;if(!p)return"";
         const zLbl={healthy:"健康製程",offCenter:"偏心可調回",highVar:"變異過大",both:"雙重失控"}[p.zone]||"";
-        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Cp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Cpk ${f(p.cpk,2)} · ${zLbl}`;
+        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Pp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Ppk ${f(p.cpk,2)} · ${zLbl}`;
       }}}}
     })
   };
@@ -54,8 +54,8 @@ function buildRollingCpkChartCfg(res,colors){
   return{
     type:"line",
     data:{labels:labs,datasets:[
-      {label:"Cpk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
-      {label:"Cp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
+      {label:"Ppk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
+      {label:"Pp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
       {label:"1.33 合格",data:labs.map(()=>1.33),borderColor:colors.ok,borderDash:[6,4],borderWidth:1.2,pointRadius:0},
       {label:"1.00 警戒",data:labs.map(()=>1.0),borderColor:colors.ng,borderDash:[6,4],borderWidth:1.2,pointRadius:0}
     ]},

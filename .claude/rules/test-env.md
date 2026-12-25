@@ -18,7 +18,7 @@ paths:
   - 出處：步驟 14 除錯紀錄（2026-10-17）；P1-2 階段 4（2026-12-15）移除正式程式內的測試掛鉤。
 - **原始碼在 `src/`，不提交建置產物**：`core/` 純統計、`domain/` 資料與流程、`app/` 各頁資料整理、`render/` 與 `ui/` 共用繪圖與雲端存取、`next/` 畫面（React）。`lib/*.mjs` 由 `src/` 直接匯入，沒有內嵌副本。部署產物（`dist/`、離線版）由 `build:cloudflare`／`build:offline` 從 `src/` 打包並壓縮，首頁 gzip 上限見 `tests/home-size.test.mjs`。
   - 測試頁：`.build/spi-spc.test.html` 由 `tests/_load.js` 自動重建，內容是 `tests/_entry.mjs` 把共用模組攤平成 `window.SPI_MODULES`，沒有畫面。需要範例資料與參考數字時用 `tests/_ref-page.mjs` 的 `refPage()`；畫面流程用 `renderNextHtml()` 開真正的首頁。
-  - 舊版主畫面於 v10.63.0 停止部署，程式與綁舊頁的測試於 v10.153.0 移除；舊程式在 commit `9f335b8`（v10.150.0）以前的版本紀錄。舊畫面最後顯示的文字與數字凍結在 `tests/fixtures/classic-reference.json`，供新版面核對。舊網址 `/classic`、`/spi-spc.html` 由 Worker 轉到首頁。
+  - 舊版主畫面於 v10.63.0 停止部署，程式與綁舊頁的測試於 v10.154.0 移除；舊程式在 commit `9f335b8`（v10.150.0）以前的版本紀錄。舊畫面最後顯示的文字與數字凍結在 `tests/fixtures/classic-reference.json`，供新版面核對。舊網址 `/classic`、`/spi-spc.html` 由 Worker 轉到首頁。
   - 發布檢查（`tools/release-check.js`）的版本、除錯殘留、鎖版與無障礙掃描對象是部署首頁：`tools/release-home.mjs` 以 `build:cloudflare` 同一個 `renderNextHtml` 建置 `.build/release-home.html`，除錯殘留只掃打包進首頁的本專案原始碼；README 主頁籤數與名稱對照 `src/next/App.tsx` 的 `LAYERS`（健檢 H4，v10.95.0）。同一種計算只寫一份，放在共用模組。
   - 模組載入陷阱：頂層常數若在載入時就會被別的模組讀取，必須放在無依賴的 `src/next/dom.mjs`（否則循環匯入會造成 TDZ 錯誤）。
   - 檢查：`node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json`（統計輸出逐位元一致）、`node tools/mutation-check.mjs`。
