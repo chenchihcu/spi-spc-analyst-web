@@ -62,6 +62,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # 缺基準圖時 ui-gate-report 只記錄「缺少」、不含圖。這裡產生候選圖供使用者核可；只附在執行結果，不寫回 repo，
+      # 這次檢查仍是失敗，核可後由 PR 提交才會通過。
+      - name: Generate candidate baselines for missing pages
+        if: failure() && steps.ui_gate.outputs.triggered == 'true'
+        run: node tools/ui-gate-run.mjs --init-baseline
+
+      - name: Upload candidate baselines
+        if: failure() && steps.ui_gate.outputs.triggered == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ui-baseline-candidates
+          path: tests/ui-baseline/win32
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run release check including unit & integration tests
         run: npm run release-check
 
