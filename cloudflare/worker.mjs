@@ -3,7 +3,7 @@ import { SEC } from '../lib/security-headers.mjs';
 import * as buildInfo from '#build-info';
 import { reportOnlyCsp } from '../lib/csp.mjs';
 import { CSP_REPORT_GROUP, CSP_REPORT_PATH, handleCspReport } from '../lib/csp-report.mjs';
-import { Repo, RESTORED_NOTE } from '../lib/repo.mjs';
+import { maskRef, Repo, RESTORED_NOTE } from '../lib/repo.mjs';
 import { checkMeta, checkMetaPatch, checkBatchDeleteIds, clean, MAX_GZ, MAX_RAW } from '../lib/records-core.mjs';
 import { checkSpecBody, MAX_SPEC_RAW } from '../lib/part-spec-core.mjs';
 import { handleAnalyze } from './ai.mjs';
@@ -597,10 +597,12 @@ export async function handleRequest(req, env) {
       repo,
       ip: req.headers.get('CF-Connecting-IP') || '',
     });
+    // 各 API 自己回的 5xx 也留一行，錯誤紀錄才看得出是哪個功能失敗；只記方法與路徑，不記查詢字串與帳號
+    if (response.status >= 500) console.error(`伺服器錯誤 ${response.status}：${req.method} ${maskRef(path).slice(0, 100)}`);
     return secure(response, path);
   } catch (e) {
     // 只印錯誤名稱與訊息前綴，不印整個物件（避免把 token／連結帶進 log）
-    console.error('Cloudflare Worker request failed', e?.name || 'Error', String(e?.message || e).slice(0, 120));
+    console.error('Cloudflare Worker request failed', req.method, maskRef(path).slice(0, 100), e?.name || 'Error', String(e?.message || e).slice(0, 120));
     return secure(plain('服務暫時無法使用，請稍後再試。', 503), path);
   }
 }
