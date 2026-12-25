@@ -1,0 +1,34 @@
+name: Site health
+
+# 每小時檢查正式站；失敗時 GitHub 寄信給建立這個排程的帳號（使用者本人）。說明見 docs/site-health.md
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-health
+
+jobs:
+  check:
+    if: github.repository == 'chenchihcu/spi-spc-analyst-web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Check production site
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: node tools/site-health.mjs
