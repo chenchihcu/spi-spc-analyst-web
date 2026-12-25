@@ -30,6 +30,7 @@ function bucket() {
   const objects = new Map();
   return { objects, put: async (key, value) => { objects.set(key, value); },
     get: async key => objects.has(key) ? { arrayBuffer: async () => objects.get(key) } : null,
+    head: async key => (objects.has(key) ? { key } : null),
     delete: async key => { objects.delete(key); } };
 }
 const id = n => `record_${String(n).padStart(15, '0')}`;

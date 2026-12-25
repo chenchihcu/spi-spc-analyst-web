@@ -3,7 +3,7 @@ import { SEC } from '../lib/security-headers.mjs';
 import * as buildInfo from '#build-info';
 import { reportOnlyCsp } from '../lib/csp.mjs';
 import { CSP_REPORT_GROUP, CSP_REPORT_PATH, handleCspReport } from '../lib/csp-report.mjs';
-import { Repo } from '../lib/repo.mjs';
+import { Repo, RESTORED_NOTE } from '../lib/repo.mjs';
 import { checkMeta, checkMetaPatch, checkBatchDeleteIds, clean, MAX_GZ, MAX_RAW } from '../lib/records-core.mjs';
 import { checkSpecBody, MAX_SPEC_RAW } from '../lib/part-spec-core.mjs';
 import { handleAnalyze } from './ai.mjs';
@@ -330,7 +330,7 @@ async function handleRecordsApi(req, repo, user, env) {
         const q = quickCheckGerber(raw);
         if (q.error) return json(q, 422);
         const occupied = await repo.layoutScope(chk.meta.part, chk.meta.rev, chk.meta.side, chk.meta.layer);
-        if (occupied) return occupied.sha256 === sha256 ? json({ record: occupied, existing: occupied.id }, 200)
+        if (occupied) return occupied.sha256 === sha256 ? json({ record: occupied, existing: occupied.id, ...(await repo.restoreMissingFile(occupied, bodyBuf, sha256)) }, 200)
           : json({ error: '同料號、版次、面別與圖層已有板面圖檔；內容不同請用新版次，或由管理者刪除舊檔', code: 'version_conflict', existing: occupied.id }, 409);
         layoutMeta = { layer: chk.meta.layer, flashes: q.flashes, regions: q.regions, draws: q.draws, parser: q.parser, fileFunction: q.fileFunction, unit: q.unit };
       }
@@ -376,7 +376,10 @@ async function handleRecordsApi(req, repo, user, env) {
           if (new Set(layoutProof.map(l => l.layer)).size !== layoutProof.length) return json({ error: '同一圖層只能引用一份板面圖檔', code: 'layout_mismatch' }, 409);
         }
         const duplicate = await repo.measurementFingerprint(chk.meta.part, chk.meta.rev, chk.meta.side, sha256);
-        if (duplicate) return json({ error: '這個量測檔已匯入', code: 'duplicate_file', existing: duplicate.id }, 409);
+        if (duplicate) {
+          const back = await repo.restoreMissingFile(duplicate, bodyBuf, sha256);
+          return json({ error: `這個量測檔已匯入${back.restored ? RESTORED_NOTE : ''}`, code: 'duplicate_file', existing: duplicate.id, ...back }, 409);
+        }
         const captured = await captureDefaultSpec(repo, chk.meta.part);
         if (captured.error) return json(captured, 409);
         specProof = captured.proof;

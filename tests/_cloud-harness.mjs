@@ -32,6 +32,7 @@ export async function createCloudHarness() {
       body: objects.get(key),
       arrayBuffer: async () => objects.get(key),
     } : null,
+    head: async key => (objects.has(key) ? { key } : null),
     delete: async key => { objects.delete(key); } };
   const env = { DB, BLOBS, ASSETS: { fetch: async () => new Response('ok') },
     AUTH_USERS: JSON.stringify({ [USER]: `pepper-hmac-sha256$600000$${'a'.repeat(64)}`, [VIEWER]: `pepper-hmac-sha256$600000$${'b'.repeat(64)}` }),
@@ -61,7 +62,7 @@ export async function createCloudHarness() {
     return (await response.json()).record;
   };
   // repo：直接寫入歷史（legacy）紀錄，模擬受控匯入前已存在的資料
-  return { fetch, post, upload, db, objects, repo: new Repo(DB, BLOBS), close: () => db.close() };
+  return { env, fetch, post, upload, db, objects, repo: new Repo(DB, BLOBS), close: () => db.close() };
 }
 
 export function installBrowserCloud(window, harness) {

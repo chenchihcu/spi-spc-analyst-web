@@ -152,7 +152,7 @@ function makeD1() {
     async batch(list) { sqlite.exec("BEGIN"); try { const out = []; for (const s of list) out.push(await s.run()); sqlite.exec("COMMIT"); return out; } catch (e) { sqlite.exec("ROLLBACK"); throw e; } },
   };
 }
-const r2 = () => { const m = new Map(); return { m, put: async (k, v) => m.set(k, v), get: async (k) => (m.has(k) ? { body: m.get(k) } : null), delete: async (k) => m.delete(k) }; };
+const r2 = () => { const m = new Map(); return { m, put: async (k, v) => m.set(k, v), get: async (k) => (m.has(k) ? { body: m.get(k) } : null), head: async (k) => (m.has(k) ? { key: k } : null), delete: async (k) => m.delete(k) }; };
 let seq = 0;
 const newId = () => ("id" + String(++seq).padStart(20, "0")).slice(0, 22);
 const specRec = (o, extra = {}) => { const b = body(o); return { rec: { id: newId(), kind: "spec", part: o.part, name: "料號規格.json", note: o.note, basedOn: "", makeDefault: false, bytes: b.length, sha256: sha(b), user: "a@x.tw", created: Date.now() + seq, ...extra }, gz: gzipSync(b) }; };
