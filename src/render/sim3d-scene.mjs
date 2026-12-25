@@ -81,15 +81,13 @@ export function buildScene(THREE, model, colors) {
   };
 
   // 零件範圍：不良圈、對不上的方框、零件外框用
-  const comps = new Map();
+  const compList = model.comps.map((m) => ({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, items: m.items, odd: m.odd, pads: 0 }));
   items.forEach((it, i) => {
-    let c = comps.get(it.comp);
-    if (!c) comps.set(it.comp, (c = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, items: [], odd: false, pads: 0 }));
+    const c = compList[model.compOf[i]];
     const hx = it.kind === "pad" ? Math.max(it.padL, it.L) / 2 : it.side / 2, hy = it.kind === "pad" ? Math.max(it.padW, it.W) / 2 : it.side / 2;
     c.x0 = Math.min(c.x0, it.x - hx); c.x1 = Math.max(c.x1, it.x + hx); c.y0 = Math.min(c.y0, it.y - hy); c.y1 = Math.max(c.y1, it.y + hy);
-    c.items.push(i); if (it.kind === "pad") c.pads++; if (it.odd != null) c.odd = true;
+    if (it.kind === "pad") c.pads++;
   });
-  const compList = [...comps.values()];
   const reach = (c) => Math.max(c.x1 - c.x0, c.y1 - c.y0) / 2;
   const oddList = compList.filter((c) => c.odd);
   // 四段的環轉 45 度就是方框
@@ -352,7 +350,6 @@ export function createViewer(THREE, el, { onPick, onView, onLost, onRestored }) 
       if (!touched && (Math.abs(t - top) > 0.05 * top || home.for !== obj)) { top = t; api.view(kind); } else { top = t; draw(); }
     },
     select(i) { if (obj) { obj.select(i); draw(); } },
-    /** 靠近看一個項目 */
     /** 靠近看一個項目，或一次把一組項目（一顆零件的焊墊）放進畫面 */
     focus(list) {
       if (!obj) return;

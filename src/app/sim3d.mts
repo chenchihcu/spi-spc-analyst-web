@@ -80,7 +80,7 @@ export interface SimValue {
 }
 
 /** 一顆零件 */
-export interface SimComp { comp: string; group: string; x: number; y: number; /** 焊墊數 */ pads: number; /** 在 items 的位置 */ items: number[]; odd: boolean; thk: number }
+export interface SimComp { comp: string; group: string; x: number; y: number; /** 焊墊數 */ pads: number; /** 在 items 的位置 */ items: number[]; odd: boolean; /** 對不上的焊墊，比值在每片板都相同（至少兩片） */ steady: boolean; thk: number }
 
 export interface SimModel {
   items: SimItem[];
@@ -129,15 +129,15 @@ const padId = (r: Row) => figOf(r) + "\0" + compOf(r) + "\0" + r.pad;
 const compId = (r: Row) => figOf(r) + "\0" + compOf(r);
 
 /** 找出體積和 面積 × 高度 對不上的焊墊。只有整個檔案的體積都是算出來的時候才有意義；體積另外量測的檔案本來就會有差異，不標 */
-export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: boolean; ratio: Map<string, number>; odd: Map<string, number> } {
-  const acc = new Map<string, { s: number; n: number }>();
+export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: boolean; ratio: Map<string, number>; odd: Map<string, number>; steady: Set<string> } {
+  const acc = new Map<string, { s: number; n: number; lo: number; hi: number }>();
   for (const r of rows) {
     const k = volumeRatio(r, thkOf(r));
     if (!Number.isFinite(k)) continue;
     const id = padId(r);
     let e = acc.get(id);
-    if (!e) acc.set(id, (e = { s: 0, n: 0 }));
-    e.s += k; e.n++;
+    if (!e) acc.set(id, (e = { s: 0, n: 0, lo: k, hi: k }));
+    e.s += k; e.n++; e.lo = Math.min(e.lo, k); e.hi = Math.max(e.hi, k);
   }
   const ratio = new Map<string, number>();
   for (const [id, e] of acc) ratio.set(id, e.s / e.n);
@@ -147,16 +147,18 @@ export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: bool
   for (const k of ratio.values()) if (Math.abs(k / med - 1) <= DERIVED_TOL) fit++;
   const derived = ratio.size > 0 && fit / ratio.size >= DERIVED_SHARE;
   if (derived) for (const [id, k] of ratio) if (Math.abs(k / med - 1) > ODD_TOL) odd.set(id, k / med);
-  return { derived, ratio, odd };
+  const steady = new Set<string>();
+  for (const id of odd.keys()) { const e = acc.get(id)!; if (e.n > 1 && e.hi - e.lo <= (2 * DERIVED_TOL * e.s) / e.n) steady.add(id); }
+  return { derived, ratio, odd, steady };
 }
 
 export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
-  const { derived, odd } = oddPads(rows, deps.thkOf);
+  const { derived, odd, steady } = oddPads(rows, deps.thkOf);
   const items: SimItem[] = [], index = new Map<string, number>(), byRow = new Map<Row, number>(), rowsOf = new Map<string, Row[]>();
   const count = { pads: 0, measured: 0, gerber: 0, gerberPart: 0, chip: 0, grid: 0, blocks: 0, blockPads: 0, noPos: 0, sizeAssumed: 0, sizeChip: 0, odd: 0, oddComps: 0 };
   const has = { offset: false, peak: false, bridge: false };
   let peer: SimModel["peer"] = "同封裝";
-  const cids: string[] = [], none = new Set<string>(), oddComp = new Set<string>();
+  const cids: string[] = [], none = new Set<string>(), oddComp = new Set<string>(), drift = new Set<string>();
   for (const r of rows) {
     let list = rowsOf.get(r.board);
     if (!list) rowsOf.set(r.board, (list = []));
@@ -192,21 +194,21 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         if (g.size === "assumed") count.sizeAssumed++; else if (g.size === "chip") count.sizeChip++;
       }
       index.set(id, i);
-      if (k != null) { count.odd++; oddComp.add(compId(r)); }
+      if (k != null) { count.odd++; oddComp.add(compId(r)); if (!steady.has(id)) drift.add(compId(r)); }
     }
     byRow.set(r, i);
   }
   count.oddComps = oddComp.size;
   sizeBlocks(items);
-  const { comps, compOf: compIdx } = compsOf(items, cids);
+  const { comps, compOf: compIdx } = compsOf(items, cids, drift);
   return { items, byRow, comps, compOf: compIdx, boards: [...rowsOf.keys()], rowsOf, box: boxOf(items), count, has, derived, peer };
 }
 
-function compsOf(items: SimItem[], cids: string[]): { comps: SimComp[]; compOf: number[] } {
+function compsOf(items: SimItem[], cids: string[], drift: Set<string>): { comps: SimComp[]; compOf: number[] } {
   const at = new Map<string, number>(), comps: SimComp[] = [], idx: number[] = [], ext: { x0: number; x1: number; y0: number; y1: number }[] = [];
   items.forEach((it, i) => {
     let k = at.get(cids[i]);
-    if (k === undefined) { at.set(cids[i], (k = comps.length)); comps.push({ comp: it.comp, group: it.group, x: 0, y: 0, pads: 0, items: [], odd: false, thk: it.thk }); ext.push({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }); }
+    if (k === undefined) { at.set(cids[i], (k = comps.length)); comps.push({ comp: it.comp, group: it.group, x: 0, y: 0, pads: 0, items: [], odd: false, steady: !drift.has(cids[i]), thk: it.thk }); ext.push({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }); }
     const c = comps[k], e = ext[k];
     c.items.push(i); c.pads += it.kind === "pad" ? 1 : it.n; if (it.odd != null) c.odd = true;
     e.x0 = Math.min(e.x0, it.x); e.x1 = Math.max(e.x1, it.x); e.y0 = Math.min(e.y0, it.y); e.y1 = Math.max(e.y1, it.y);

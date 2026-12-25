@@ -250,3 +250,20 @@ test("比較對象的名稱：群組來自封裝寫「同封裝」，由位號�
   const mixed = rowsOf(1).map((r) => ({ ...r, groupBasis: r.comp === "J1" ? "refdes" : "package" }));
   assert.equal(buildSimModel(mixed, deps).peer, "同封裝", "少數零件沒有封裝時自成一組、不比較，名稱不變");
 });
+
+test("對不上的比值每片板都相同才寫「每片板都一樣」；不同小板的同名零件各自畫圈", () => {
+  const at = (rows, name) => { const m = buildSimModel(rows, deps); return m.comps.find((c) => c.comp === name); };
+  // U2 只留 6 個對不上的焊墊：整個檔案九成以上符合 體積＝面積 × 高度，才會標記
+  const few = (n) => rowsOf(n).map((r) => (r.comp === "U2" && Number(r.pad.slice(3)) > 6 ? { ...r, volume: r.volume / 1.2 } : r));
+  assert.deepEqual([at(few(3), "U2").odd, at(few(3), "U2").steady], [true, true]);
+  assert.equal(at(few(1), "U2").steady, false, "只有一片板，不能說每片都一樣");
+  const drift = few(3).map((r) => (r.comp === "U2" && Number(r.pad.slice(3)) <= 6 && r.board === "B2" ? { ...r, volume: r.volume * 1.1 } : r));
+  assert.deepEqual([at(drift, "U2").odd, at(drift, "U2").steady], [true, false]);
+
+  const twin = rowsOf(1).flatMap((r) => [{ ...r, figure: 1 }, { ...r, figure: 2, x: r.x == null ? r.x : r.x + 100, cx: r.cx == null ? r.cx : r.cx + 100, componentX: r.componentX == null ? r.componentX : r.componentX + 100 }]);
+  const m = buildSimModel(twin, deps), sc = buildScene(THREE, m, COLORS), { vals } = boardValues(m, "B1", noCodes);
+  sc.set({ vals, colors: vals.map(() => "#888888"), bad: vals.map(() => true) }, {});
+  const bad = sc.root.children.find((o) => o.name === "bad"), M = new THREE.Object3D().matrix.clone();
+  assert.equal(bad.count, m.comps.length);
+  for (let k = 0; k < bad.count; k++) { bad.getMatrixAt(k, M); assert.ok(M.elements[0] < 20, "圈不會跨到另一塊小板"); }
+});
