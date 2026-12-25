@@ -83,6 +83,29 @@ jobs:
       - name: Calibrate statistical rules with full stable-process simulations
         run: npm run test:slow
 
+      # 固定驗證資料核對：資料在私人 repo，用唯讀金鑰取出；沒有金鑰（含 fork 來的 PR）就是未驗證，檢查失敗、不能合併。
+      # 本 repo 公開，紀錄只印哪一項不符；不得把 .golden-data 或核對輸出加進 artifact。
+      - name: Require read key for golden data
+        shell: bash
+        env:
+          GOLDEN_DATA_TOKEN: ${{ secrets.GOLDEN_DATA_TOKEN }}
+        run: |
+          if [ -z "$GOLDEN_DATA_TOKEN" ]; then
+            echo "::error::未驗證：讀不到固定驗證資料的唯讀金鑰 GOLDEN_DATA_TOKEN（設定方式見 docs/golden-data-check.md）"
+            exit 1
+          fi
+
+      - name: Checkout golden data (private repository, read only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: chenchihcu/spi-spc-golden-data
+          token: ${{ secrets.GOLDEN_DATA_TOKEN }}
+          path: .golden-data
+          persist-credentials: false
+
+      - name: Verify against golden data
+        run: npm run golden:check -- --dir .golden-data --public
+
       - name: Build Cloudflare assets
         run: npm run build:cloudflare
 
