@@ -131,6 +131,21 @@ test("記錄庫：修正既有、重新命名、登錄座標檔與板面圖檔�
     all = await listAll(h);
     assert.ok(!all.some((r) => r.id === first.id), "伺服器已刪除");
 
+    // 已刪除：列出剛刪的那一筆，按「救回」後回到清單
+    btn(modal, "已刪除").click();
+    const trash = await until(() => modal.querySelector("[data-testid=trash-list]"), "已刪除清單");
+    assert.equal(trash.querySelectorAll("li").length, 1);
+    assert.match(trash.textContent, /A\.csv/);
+    btn(trash, "救回").click();
+    await until(() => /已救回 A\.csv/.test(modal.textContent) && /沒有可以救回的紀錄/.test(modal.textContent), "救回完成");
+    all = await listAll(h);
+    assert.equal(all.find((r) => r.id === first.id).lifecycle, "superseded", "救回後保留原本的狀態");
+    btn(modal, "量測紀錄").click();
+    await until(() => list() && list().querySelectorAll("li").length === 2, "救回後回到 2 筆");
+    [...list().querySelectorAll("li")].find((li) => /已修正/.test(li.textContent)).querySelector("input[type=checkbox]").click();
+    btn(modal, "刪除選取").click();
+    await until(() => /已處理刪除 1 筆/.test(modal.textContent) && list() && list().querySelectorAll("li").length === 1, "再次刪除");
+
     // 座標檔：沒有失效的「設為預設」；刪除仍被量測使用的座標檔，先列出引用、取消不刪、按「仍要刪除」才刪
     btn(modal, "座標檔").click();
     await until(() => list() && list().querySelectorAll("li").length === 2, "座標檔 2 筆");

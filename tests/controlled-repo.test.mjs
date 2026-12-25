@@ -97,7 +97,7 @@ test('measurement fingerprint ignores work-order changes; related different file
   assert.equal((await repo.getRecord(id(10))).lifecycle, 'superseded');
   assert.equal((await repo.getRecord(id(11))).lifecycle, 'active');
   assert.equal((await repo.deleteRecord(id(10), 'admin@example.com')).ok, true);
-  assert.equal(r2.objects.has(`records/${id(10)}`), false);
+  assert.equal(r2.objects.has(`records/${id(10)}`), true, '原始檔保留 30 天供救回');
   assert.equal(await repo.getRecord(id(10)), null);
   const another = { ...spi(12, 'sha-c', 'WO-1'), lifecycle: 'pending_review' };
   await repo.createRecord(another, new Uint8Array([12]));
@@ -105,7 +105,7 @@ test('measurement fingerprint ignores work-order changes; related different file
   assert.equal((await repo.getRecord(id(12))).lifecycle, 'pending_review');
 });
 
-test('admin delete place removes scope row, raw file, and audit entry; non-admin forbidden', async () => {
+test('admin delete place removes scope row, keeps raw file for restore, writes audit entry; non-admin forbidden', async () => {
   const db = database(), r2 = bucket(), repo = new Repo(db, r2);
   await repo.bootstrapAdmin('admin@example.com', true, 1);
   await repo.createRecord(place(1), new Uint8Array([1]));
@@ -114,7 +114,7 @@ test('admin delete place removes scope row, raw file, and audit entry; non-admin
   assert.equal((await repo.deleteRecord(id(1), 'admin@example.com')).ok, true);
   assert.equal((await repo.getRecord(id(1))), null);
   assert.equal((await repo.coordinateScope('P', 'V5', 'TOP')), null);
-  assert.equal(r2.objects.has(`records/${id(1)}`), false);
+  assert.equal(r2.objects.has(`records/${id(1)}`), true, '原始檔保留 30 天供救回');
   const spiRec = await repo.getRecord(id(10));
   assert.equal(spiRec.place_id, id(1), '引用 place_id 保留');
 });
@@ -306,7 +306,7 @@ test('重新受控匯入：原檔指紋必須等於舊紀錄，舊紀錄保留�
   assert.equal((await (await linkCheck(rec.id)).json()).refs.matched, 1);
 });
 
-test('管理者硬刪 place 釋放占用、spi 的 place_id 不變', async () => {
+test('管理者刪除 place 釋放占用、spi 的 place_id 不變', async () => {
   const db = database(), r2 = bucket(), repo = new Repo(db, r2);
   await repo.bootstrapAdmin('admin@example.com', true, 1);
   await repo.createRecord(place(1), new Uint8Array([1]));
@@ -318,7 +318,7 @@ test('管理者硬刪 place 釋放占用、spi 的 place_id 不變', async () =>
   assert.equal(spiRow.place_id || spiRow.placeId, id(1));
   assert.equal((await repo.deleteRecord(id(10), 'admin@example.com')).ok, true);
   assert.equal(await repo.getRecord(id(10)), null);
-  assert.equal(r2.objects.has(`records/${id(10)}`), false);
+  assert.equal(r2.objects.has(`records/${id(10)}`), true, '原始檔保留 30 天供救回');
 });
 
 test('稽核紀錄刪除：只限管理者，留下不可刪的 audit_delete 列，並行只成功一次', async () => {
@@ -431,8 +431,8 @@ test('管理者批次刪除（POST /api/records/batch-delete）：權限、數�
   assert.equal(data.failed[0].id, missingId);
   assert.equal(await repo.getRecord(sp.id), null);
   assert.equal(await repo.getRecord(pl.id), null);
-  assert.equal(r2.objects.has(`records/${sp.id}`), false);
-  assert.equal(r2.objects.has(`records/${pl.id}`), false);
+  assert.equal(r2.objects.has(`records/${sp.id}`), true, '原始檔保留 30 天供救回');
+  assert.equal(r2.objects.has(`records/${pl.id}`), true);
   assert.equal((await repo.listAuditLog()).filter(e => e.action === 'delete').length, 2);
 });
 

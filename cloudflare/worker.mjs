@@ -3,7 +3,7 @@ import { SEC } from '../lib/security-headers.mjs';
 import * as buildInfo from '#build-info';
 import { reportOnlyCsp } from '../lib/csp.mjs';
 import { CSP_REPORT_GROUP, CSP_REPORT_PATH, handleCspReport } from '../lib/csp-report.mjs';
-import { maskRef, Repo, RESTORED_NOTE } from '../lib/repo.mjs';
+import { maskRef, Repo, RESTORED_NOTE, TRASH_DAYS } from '../lib/repo.mjs';
 import { checkMeta, checkMetaPatch, checkBatchDeleteIds, clean, MAX_GZ, MAX_RAW } from '../lib/records-core.mjs';
 import { checkSpecBody, MAX_SPEC_RAW } from '../lib/part-spec-core.mjs';
 import { handleAnalyze } from './ai.mjs';
@@ -195,6 +195,12 @@ async function handleRecordsApi(req, repo, user, env) {
       const entries = await repo.listAuditLog(100, beforeSeq);
       const hasMore = entries.hasMore === true;
       return json({ entries, hasMore, next: hasMore ? entries.next : null });
+    }
+
+    // 已刪除、還救得回的紀錄：只限管理者（含別人刪除的內容摘要）
+    if (url.searchParams.get('trash') === '1') {
+      if (!admin) return json({ error: '只有管理者可以查看已刪除的紀錄' }, 403);
+      return json({ ...(await repo.listTrash()), days: TRASH_DAYS });
     }
 
     const parseCursor = (raw) => {
@@ -415,7 +421,7 @@ async function handleRecordsApi(req, repo, user, env) {
       const owners = await repo.layoutScopeOwners(chk.meta.part, chk.meta.rev, chk.meta.side, chk.meta.layer);
       const first = owners[0];
       if (first && first.id !== res.record.id) {
-        await repo.deleteRecord(res.record.id, user);
+        await repo.deleteRecord(res.record.id, user, undefined, { permanent: true });
         return first.sha256 === sha256 ? json({ record: first, existing: first.id }, 200)
           : json({ error: '同料號、版次、面別與圖層已有板面圖檔；內容不同請用新版次，或由管理者刪除舊檔', code: 'version_conflict', existing: first.id }, 409);
       }
@@ -477,6 +483,11 @@ async function handleRecordsApi(req, repo, user, env) {
         validationSource: 'server_verified', lifecycle: 'active', meta: { sourceLegacyId: legacy.id } };
       const res = await repo.createRecord(rec, gz);
       return json(res, res.status || (res.error ? 500 : 201));
+    }
+    if (body.action === 'restore' || body.action === 'unarchive_place') {
+      if (!admin) return json({ error: '需要管理者權限' }, 403);
+      const res = body.action === 'restore' ? await repo.restoreRecord(body.id, user) : await repo.unarchivePlacement(body.id, user);
+      return json(res, res.status || 200);
     }
     if (body.action === 'archive_place' || body.action === 'new_batch' || body.action === 'correct') {
       if (!admin) return json({ error: '需要管理者權限' }, 403);
@@ -626,5 +637,8 @@ export default {
     // 清除 30 分鐘前登入嘗試紀錄 (9.5 定案設計)
     const thirtyMinsAgo = now - 30 * 60_000;
     await env.DB.prepare(`DELETE FROM auth_attempts WHERE at < ?`).bind(thirtyMinsAgo).run();
+
+    // 已刪除滿 30 天的紀錄：永久刪除原始檔
+    await new Repo(env.DB, env.BLOBS).purgeTrash(now);
   },
 };

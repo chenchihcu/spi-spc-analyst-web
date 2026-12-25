@@ -357,6 +357,19 @@ export async function placeRefs(id, exclude = []) {
   return { count: Number(j.count) || 0, refs };
 }
 
+/** 已刪除、還救得回的紀錄（只限管理者；伺服器回 403 時拋出原因） */
+export async function trashList() {
+  const db = recordsDb();
+  await db.ready;
+  if (db.mode !== "cloud") throw new Error("記錄庫需要登入雲端資料庫");
+  const j = await db.jfetch("/api/records?trash=1");
+  const records = (Array.isArray(j.records) ? j.records : []).map((r) => deepClean({
+    id: String(r.id), kind: String(r.kind || ""), name: String(r.name || ""), part: String(r.part || ""), rev: String(r.rev || ""), side: String(r.side || ""), lot: String(r.lot || ""),
+    workOrder: String(r.work_order || ""), measuredDate: String(r.measured_date || ""), deletedBy: String(r.deleted_by || ""), deletedAt: Number(r.deleted_at) || 0, restorableUntil: Number(r.restorable_until) || 0,
+  }));
+  return { records, total: Number(j.total) || 0 };
+}
+
 /** 取回原始檔（核對指紋）並下載；回傳指紋是否相符 */
 export async function downloadRecord(rec) {
   const g = await recordsDb().get(rec);

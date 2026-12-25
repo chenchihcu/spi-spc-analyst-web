@@ -29,9 +29,9 @@ test('刪除紀錄：資料庫寫入失敗時記下原因，紀錄 id 只留前 
   assert.ok(!lines[0].includes(ID));
 });
 
-test('刪除紀錄：原始檔刪除失敗時記下原因', async () => {
+test('撤回剛寫入的紀錄：原始檔刪除失敗時記下原因', async () => {
   const repo = repoWith({}, { delete: async () => { throw new Error('R2 down'); } });
-  const { result, lines } = await errorsOf(() => repo.deleteRecord(ID, 'u'));
+  const { result, lines } = await errorsOf(() => repo.deleteRecord(ID, 'u', 1, { permanent: true }));
   assert.equal(result.code, 'r2_pending');
   assert.match(lines.join('\n'), /R2 刪除原始檔失敗.*R2 down/);
 });
