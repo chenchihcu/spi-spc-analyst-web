@@ -53,15 +53,18 @@ for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
     } finally {
       child.kill("SIGKILL");
       for (const [f, t] of orig) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t);
-      killSleeper(marker);
+      await killSleeper(marker);
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 }
+// 送出 SIGKILL 後等到行程真的消失（process.kill(pid, 0) 丟 ESRCH）才回來。
 // 測試子行程把自己的 PID 寫進 marker，用 Node 終止它；不用 pkill（Windows 沒有，spawn 的 ENOENT 是非同步事件，try/catch 接不住）
-function killSleeper(marker) {
+async function killSleeper(marker) {
   const pid = existsSync(marker) ? Number(readFileSync(marker, "utf8")) : 0;
-  if (pid > 0) try { process.kill(pid, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
+  if (!(pid > 0)) return;
+  const alive = (sig) => { try { process.kill(pid, sig); return true; } catch (e) { if (e.code !== "ESRCH") throw e; return false; } };
+  for (let i = 0, sig = "SIGKILL"; i < 500 && alive(sig); i++, sig = 0) await sleep(10);
 }
 
 // SIGKILL 無法攔截：下一次啟動 mutation-check 時要自動還原上次遺留的破壞
@@ -84,8 +87,7 @@ test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", asy
     assert.ok(existsSync(marker), "前提：破壞已套用、測試子行程在跑");
     first.kill("SIGKILL");
     await new Promise((r) => first.on("exit", r));
-    killSleeper(marker);
-    await sleep(300);
+    await killSleeper(marker);
     assert.equal(dirtyFiles().length, 1, "前提：SIGKILL 後 src/ 留下一個被破壞的檔案");
     const second = run(empty);
     const code = await new Promise((r) => second.on("exit", r));
@@ -94,7 +96,7 @@ test("mutation-check 被 SIGKILL 殺掉後，下次啟動自動還原 src/", asy
   } finally {
     first.kill("SIGKILL");
     for (const [f, t] of orig) if (readFileSync(f, "utf8") !== t) writeFileSync(f, t);
-    killSleeper(marker);
+    await killSleeper(marker);
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

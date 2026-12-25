@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/*.test.js tests/*.test.mjs",
+    "test": "node tools/run-tests.mjs",
     "test:slow": "node -e \"process.env.RUN_SLOW='1'; const { spawnSync } = require('child_process'); process.exit(spawnSync(process.execPath, ['--test', 'tests/verdict-sim.test.mjs'], { stdio: 'inherit', env: process.env }).status);\"",
     "typecheck": "tsc -p tsconfig.json",
     "golden:check": "node tools/golden-check.mjs",

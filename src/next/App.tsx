@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withPreservedCfg, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -64,10 +64,16 @@ const withThk = (r: Run): RunMeta => ({ ...NO_META, trace: { ...EMPTY_TRACE, ste
 interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
 type FileOpt = ReadOpt;
 /** 讀檔時要使用者回答的問題（engine 丟出的 code） */
-type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order";
+type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order" | "aperture";
 const fileNeed = (e: unknown): FileNeed | null => {
   const c = e && typeof e === "object" ? (e as { code?: string }).code : "";
-  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" ? c : null;
+  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" || c === "aperture" ? c : null;
+};
+/** 振順豐格式缺開孔尺寸的項目（鍵為封裝或位號） */
+interface MissingAperture { ref: string; pkg?: string; key: string }
+const missingOf = (e: unknown): MissingAperture[] | undefined => {
+  const m = e && typeof e === "object" ? (e as { missing?: unknown }).missing : null;
+  return Array.isArray(m) ? (m as MissingAperture[]) : undefined;
 };
 const placeNote = (p: LocalPlace) => `座標檔：${p.rec.part} ${p.rec.rev} ${p.side}（受控座標檔，位置與封裝群組依位號對應）`;
 const MAX_RUNS = 6;
@@ -351,7 +357,9 @@ export function App() {
     setLoadError("");
     setFileAsk(null);
     try {
-      const r = await runFromFile(name, bytes, place ? { ...opt, place: place.parsed, side: place.side } : opt);
+      const raw = await runFromFile(name, bytes, place ? { ...opt, place: place.parsed, side: place.side } : opt);
+      const prev = replaceId != null ? runs.find((x) => x.id === replaceId) : undefined;
+      const r = prev ? withPreservedCfg(raw, prev, opt.stencil) : raw;
       localSrc.current.set(r.id, { name, bytes, opt });
       // 已知厚度（橫排時回答的、換座標檔前填的）直接帶入製程資料，不必再填一次
       const base = opt.stencil ? withThk(r) : NO_META;
@@ -370,7 +378,7 @@ export function App() {
       } else loadRuns([r], false, { ...base, ...extra });
     } catch (err) {
       const need = fileNeed(err);
-      if (need) setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "" });
+      if (need) setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "", place, replaceId, missing: missingOf(err) });
       else setLoadError(errText(err));
     }
   }
@@ -379,7 +387,11 @@ export function App() {
   function pickLocalPlace(p: LocalPlace | null) {
     setLocalPlace(p);
     const src = run ? localSrc.current.get(run.id) : undefined;
-    if (run && src) openFile(src.name, src.bytes, stencilOf(cur.trace) == null ? src.opt : { ...src.opt, stencil: Number(run.cfg.stencil) }, p, run.id);
+    if (run && src) {
+      const base = stencilOf(cur.trace) == null ? src.opt : { ...src.opt, stencil: Number(run.cfg.stencil) };
+      // 振順豐換算用原回合的開孔／幾何設定；取代後其餘 cfg 由 withPreservedCfg 保留
+      openFile(src.name, src.bytes, { ...base, aperture: run.cfg.aperture as FileOpt["aperture"], geometryPads: run.cfg.geometryPads as FileOpt["geometryPads"] }, p, run.id);
+    }
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -517,7 +529,7 @@ export function App() {
               check={check}
               loadError={loadError}
               fileAsk={fileAsk}
-              onFileAnswer={(more) => fileAsk && openFile(fileAsk.name, fileAsk.bytes, { ...fileAsk.opt, ...more })}
+              onFileAnswer={(more) => fileAsk && openFile(fileAsk.name, fileAsk.bytes, { ...fileAsk.opt, ...more }, fileAsk.place ?? null, fileAsk.replaceId ?? null)}
               onFileCancel={() => setFileAsk(null)}
               locked={locked}
               notes={notes}
@@ -788,11 +800,17 @@ interface FileAsk {
   opt: FileOpt;
   /** decimal_sep、date_order：讀檔的說明（哪一欄、哪個值） */
   msg?: string;
+  /** 補填後重試要沿用的座標檔與被取代的回合（換座標檔途中被問時不遺失） */
+  place?: LocalPlace | null;
+  replaceId?: number | null;
+  /** aperture：缺開孔尺寸的項目 */
+  missing?: MissingAperture[];
 }
 
 /** 本機量測檔缺資料時請使用者補填：加工廠橫排要鋼板厚度、高度欄沒標單位要選 µm／mm */
 function FileAskBox(props: { ask: FileAsk; onAnswer: (more: FileOpt) => void; onCancel: () => void }) {
   const [thk, setThk] = useState("");
+  const [aps, setAps] = useState<Record<string, { L: string; W: string }>>({});
   const n = Number(thk);
   const ok = thk.trim() !== "" && Number.isFinite(n) && n >= 30 && n <= 300;
   if (props.ask.need === "decimal_sep")
@@ -844,6 +862,42 @@ function FileAskBox(props: { ask: FileAsk; onAnswer: (more: FileOpt) => void; on
         </button>
       </div>
     );
+  if (props.ask.need === "aperture") {
+    const list = props.ask.missing && props.ask.missing.length ? props.ask.missing : [];
+    const val = (k: string, f: "L" | "W") => Number((aps[k] || { L: "", W: "" })[f]);
+    const allOk = list.length > 0 && list.every((m) => val(m.key, "L") > 0 && val(m.key, "L") <= 50 && val(m.key, "W") > 0 && val(m.key, "W") <= 50);
+    return (
+      <form
+        className="ask"
+        aria-label="開孔尺寸"
+        data-testid="file-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (allOk) props.onAnswer({ apertures: Object.fromEntries(list.map((m) => [m.key, { L: val(m.key, "L"), W: val(m.key, "W") }])) });
+        }}
+      >
+        <p>{props.ask.name} 是振順豐格式，換算體積／面積 % 要開孔尺寸，請提供：</p>
+        {list.map((m) => (
+          <span key={m.key}>
+            <label className="field">
+              <span>{m.pkg ? `${m.pkg}（${m.ref}）` : m.ref} 開孔長（mm）</span>
+              <input type="number" inputMode="decimal" min={0} step="any" value={(aps[m.key] || { L: "", W: "" }).L} onChange={(e) => setAps((s) => ({ ...s, [m.key]: { ...(s[m.key] || { L: "", W: "" }), L: e.target.value } }))} />
+            </label>
+            <label className="field">
+              <span>{m.pkg ? `${m.pkg}（${m.ref}）` : m.ref} 開孔寬（mm）</span>
+              <input type="number" inputMode="decimal" min={0} step="any" value={(aps[m.key] || { L: "", W: "" }).W} onChange={(e) => setAps((s) => ({ ...s, [m.key]: { ...(s[m.key] || { L: "", W: "" }), W: e.target.value } }))} />
+            </label>
+          </span>
+        ))}
+        <button type="submit" className="btn" disabled={!allOk}>
+          換算並載入
+        </button>
+        <button type="button" className="btn ghost" onClick={props.onCancel}>
+          取消
+        </button>
+      </form>
+    );
+  }
   return (
     <form
       className="ask"
@@ -1168,7 +1222,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   const [qd, setQd] = useState("");
   const [gen, setGen] = useState(0);
   /** 開啟時要使用者回答的問題；已回答的留在 opt，連續問兩題時不會忘記前一題 */
-  const [ask, setAsk] = useState<{ rec: CloudRecord; opt: FileOpt; need: FileNeed; msg?: string } | null>(null);
+  const [ask, setAsk] = useState<{ rec: CloudRecord; opt: FileOpt; need: FileNeed; msg?: string; missing?: MissingAperture[] } | null>(null);
 
   // 關鍵字停止輸入 300 ms 後才向伺服器查；1 個字不查
   useEffect(() => {
@@ -1226,7 +1280,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
       props.onOpened(await openRecord(fetch.bind(globalThis), r, opt));
     } catch (e) {
       const need = fileNeed(e);
-      if (need) setAsk({ rec: r, opt, need, msg: e instanceof Error ? e.message : "" });
+      if (need) setAsk({ rec: r, opt, need, msg: e instanceof Error ? e.message : "", missing: missingOf(e) });
       else setErr(`無法開啟 ${r.part} ${r.rev}：${errText(e)}`);
     } finally {
       setBusy(null);
@@ -1258,7 +1312,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
       {err && <p className="err">{err}</p>}
       {ask && (
         <FileAskBox
-          ask={{ name: [ask.rec.part, ask.rec.rev, ask.rec.side].filter(Boolean).join(" ") || ask.rec.name, bytes: new Uint8Array(), need: ask.need, opt: ask.opt, msg: ask.msg }}
+          ask={{ name: [ask.rec.part, ask.rec.rev, ask.rec.side].filter(Boolean).join(" ") || ask.rec.name, bytes: new Uint8Array(), need: ask.need, opt: ask.opt, msg: ask.msg, missing: ask.missing }}
           onAnswer={(more) => open(ask.rec, { ...ask.opt, ...more })}
           onCancel={() => setAsk(null)}
         />

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 import * as core from "../src/core/core.mjs";
 import { build } from "vite";
 import { aiProvidersMetaPlugin } from "../tools/ai-meta-plugin.mjs";

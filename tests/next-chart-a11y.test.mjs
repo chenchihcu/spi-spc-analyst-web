@@ -1,10 +1,11 @@
 // 健檢 M14：可互動的圖表元素，讀屏器讀得到、鍵盤操作得了。
 // role="img" 底下不能有可聚焦的子元素（讀屏器會把整張圖當一張圖片，裡面的按鈕讀不到）；
 // 圖裡可聚焦的元素都要有 role 與 aria-label；板面位置圖的方塊可用 Tab 移到、Enter 選取。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 15000) {
@@ -51,7 +52,7 @@ test("四層畫面的圖：role=img 不含可聚焦元素、可聚焦元素有 r
     spot.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await until(() => { const s = d.querySelector(`[data-testid=bmap] .spot[data-key="${spot.getAttribute("data-key")}"]`); return s && s.classList.contains("on") && s.getAttribute("aria-pressed") === "true"; }, "Enter 選取位置");
     btn(d, "4 關聯分析").click();
-    await sleep(300);
+    await settled(w);
     auditSvgs(d, "4 關聯分析");
   } finally {
     w.close();

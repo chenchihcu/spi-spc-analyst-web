@@ -1,8 +1,9 @@
 // 圖表互動（docs/chart-standard.md 第 9 節）：即時提示、點選開到細節等。同一頁走完，避免重複開頁（每開一頁約 2.5–5 秒）。
+import { settled } from "./_wait.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderNextHtml } from "../tools/build-next.mjs";
+import { renderNextHtml } from "./_next-html.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what, ms = 10000) {
@@ -275,7 +276,7 @@ test("#277 小項：直方圖區間清單切到別的量測項目再切回來，
   await until(() => !d.querySelector("[data-testid=hist-bin]"), "換項目時清單收起");
   tabOf(firstName).click();
   await until(() => tabOf(firstName).getAttribute("aria-selected") === "true", "切回原項目");
-  await new Promise((r) => setTimeout(r, 80));
+  await settled(d.defaultView);
   assert.equal(Boolean(d.querySelector("[data-testid=hist-bin]")), false, "切回原項目時清單維持收起");
 });
 
