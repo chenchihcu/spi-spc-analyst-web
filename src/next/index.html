@@ -82,7 +82,7 @@ details.drop{display:block}details.drop>summary{cursor:pointer}details.drop[open
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
 .tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px}
 .tlabel{font-size:var(--fs-ui);color:var(--mute)}
-.tval{font-size:var(--fs-kpi);font-weight:var(--fw-bold);line-height:var(--lh-tight);display:grid}
+.tval{overflow-wrap:anywhere;font-size:var(--fs-kpi);font-weight:var(--fw-bold);line-height:var(--lh-tight);display:grid}
 .tval small{font-size:var(--fs-ui);font-weight:var(--fw-normal);color:var(--mute)}
 .tile.bad{border-color:var(--bad)}.tile.bad .tval{color:var(--bad)}
 .tile.warn{border-color:var(--warn)}.tile.warn .tval{color:var(--warn)}
@@ -244,9 +244,14 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 .report-doc h1{font-size:var(--fs-title);margin:0 0 10px}.report-doc h2{font-size:var(--fs-heading);margin:18px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
 .report-doc table{border-collapse:collapse;width:100%;font-size:var(--fs-ui)}.report-doc th,.report-doc td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
 .report-doc td.num,.report-doc th.num{text-align:right}.report-doc table.kv th{width:7em;white-space:nowrap}
-@media print{.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
+/* 寬表格在卡片內左右捲；列印時不能捲，改為完整顯示 */
+@media print{.scroll{overflow:visible}.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
   .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
+/* 手機與窄平板：頁籤獨立一列、可左右捲，不和右上按鈕擠在同一列 */
+@media(max-width:1023px){.top{gap:6px 12px;padding:10px 14px}.site{margin-left:auto;gap:8px}.order{order:1;flex:1 0 100%}.step.side{margin-left:0}}
+/* 直向手機：元件群組改用分析範圍列的「元件群組」選單，不在每頁最上方列出全部群組 */
+@media(max-width:760px){.side-nav{padding:10px}.tree .leaves{display:none}.problems li>.link{grid-column:2/-1;justify-self:start}.runs li{flex-wrap:wrap}.runs li>.link{flex:1 0 100%}.runs .btn{white-space:nowrap}}
 .exp-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
 .exp-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;min-width:0}
 .exp-info{display:flex;flex-direction:column;gap:2px;min-width:0}.exp-list .btn{flex:none}.btn:disabled{color:var(--dis);border-color:var(--line);cursor:not-allowed}
@@ -275,11 +280,11 @@ html:has(.modal-bg){overflow:hidden}
 /* 視窗本身已會捲動，清單不再另設 360px 內層捲軸；窄螢幕時列的按鈕換到下一行，不擠壓名稱 */
 .modal .recs{max-height:none;overflow:visible}
 .rec-ask{border:1px solid var(--acc);border-radius:8px;padding:10px 12px;background:var(--panel)}.rec-ask .field{flex:1 1 280px}
-@media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
+@media(max-width:600px){.modal-bg{padding:0;align-items:stretch}.modal,.modal.wide{max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))}.modal .cloud-bar{flex-wrap:wrap}.modal .cloud-bar input{flex:1 0 100%}.modal .recs li{flex-wrap:wrap}.modal .recs li>.charts{width:100%;padding-left:24px}}
 .field select{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font-size:var(--fs-body);max-width:100%}
 .spec-grid{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center}
 .spec-groups{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0}.spec-groups legend{font-weight:var(--fw-bold);padding:0 4px}.spec-groups .spec-row{display:grid;grid-template-columns:minmax(0,1.1fr) repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:center;margin:4px 0}.spec-row{display:contents}.spec-row input{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:5px 6px;background:var(--bg);color:inherit;font-size:var(--fs-body)}
-@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.legend .lgbtn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button{min-height:44px}.step,.tab,.btn,.link,.runs .link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.heat td{padding:1px}}
+@media(pointer:coarse){.step,.tab,.btn,.pareto .prow,.legend .lgbtn,.node,.link,.site a,.cell button,.scope select,.charts select,.field input,.field select,.spec-row input,.cloud-bar input,.cmp-pick select,.chips button,.charts input,.seg3 button,.num-in,td select{min-height:44px}.step,.tab,.btn,.link,.runs .link,.site a,.chips button{min-width:44px}details.fm summary,details.drop>summary{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}.site a,.link{display:inline-flex;align-items:center;justify-content:center}.node{display:flex;align-items:center}.gbars .link,.problems .link{justify-content:flex-start}label.small,details.small>summary{min-height:44px;display:flex;align-items:center;gap:6px}.recs li input[type=checkbox]{flex:none;width:24px;height:24px}.heat td{padding:1px}}
 /* 文字規則收尾（docs/typography.md）：放在最後，同權重後者勝。
    圖表內文字的字級用圖表標準的 --chart-fs（12px，與 --fs-caption 相同），字型同介面。
    觸控裝置與窄螢幕的輸入框、選單 16px，避免 iOS Safari 點選時自動放大。 */
