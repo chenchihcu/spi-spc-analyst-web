@@ -1980,7 +1980,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
 
         <h2>五、交叉驗證（{rel.label}）</h2>
         <div className="scroll">
-          <table>
+          <table className="checks">
             <thead>
               <tr>
                 <th>面向</th>

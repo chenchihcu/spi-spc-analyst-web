@@ -22,7 +22,7 @@ test("直向手機：產品導覽收起群組清單，群組仍可由分析範�
 
 test("分析報告的資料表在卡片內捲動，列印時完整顯示", () => {
   const rep = app.slice(app.indexOf('data-testid="report">'));
-  for (const h of ["三、量測項目總表", "五、交叉驗證"]) assert.match(rep.slice(rep.indexOf(h)), /^[^\n]*\n\s*<div className="scroll">\s*<table>/, h);
+  for (const h of ["三、量測項目總表", "五、交叉驗證"]) assert.match(rep.slice(rep.indexOf(h)), /^[^\n]*\n\s*<div className="scroll">\s*<table[^>]*>/, h);
   assert.match(css, /@media print\{\.scroll\{overflow:visible\}/);
 });
 
