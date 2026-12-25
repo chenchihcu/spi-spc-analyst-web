@@ -425,12 +425,19 @@ export function App() {
     go("l2");
   }
 
+  // 窄螢幕的頁籤列可左右捲：換頁後把目前頁籤捲到看得見（從頁內連結換頁時也一樣）
+  const orderRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const bar = orderRef.current, on = bar && bar.querySelector<HTMLElement>(".step.on");
+    if (bar && on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  }, [layer]);
+
   return (
     <div className="app">
       <ChartTip />
       <header className="top">
         <div className="brand">SPI·SPC 分析台</div>
-        <nav className="order" aria-label="分析順序">
+        <nav className="order" aria-label="分析順序" ref={orderRef}>
           {LAYERS.map((l) => (
             <button
               key={l.key}
@@ -495,7 +502,7 @@ export function App() {
                             {r.name}
                           </button>
                           {r.id === runId && facts && (
-                            <ul>
+                            <ul className="leaves">
                               {facts.groups.map((g) => (
                                 <li key={g}>
                                   <button
@@ -1990,35 +1997,37 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
         )}
 
         <h2>三、量測項目總表</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>項目</th>
-              <th>規格</th>
-              <th className="num">平均</th>
-              <th className="num">σ</th>
-              <th className="num">Cpk</th>
-              <th className="num">超規</th>
-            </tr>
-          </thead>
-          <tbody data-testid="report-metrics">
-            {overview.metrics.map((m) => (
-              <tr key={m.key}>
-                <th scope="row">
-                  {m.label} <span className="small">{m.unit}</span>
-                </th>
-                <td>{specText(m)}</td>
-                <td className="num">{fmt(m.mean, 1)}</td>
-                <td className="num">{fmt(m.sd, 1)}</td>
-                <td className="num">
-                  {fmt(m.cpk)}
-                  {m.cpkGroup ? ` ${m.cpkGroup}` : ""}
-                </td>
-                <td className="num">{m.outPct == null ? "—" : `${fmt(m.outPct, 1)} %`}</td>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>規格</th>
+                <th className="num">平均</th>
+                <th className="num">σ</th>
+                <th className="num">Cpk</th>
+                <th className="num">超規</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody data-testid="report-metrics">
+              {overview.metrics.map((m) => (
+                <tr key={m.key}>
+                  <th scope="row">
+                    {m.label} <span className="small">{m.unit}</span>
+                  </th>
+                  <td>{specText(m)}</td>
+                  <td className="num">{fmt(m.mean, 1)}</td>
+                  <td className="num">{fmt(m.sd, 1)}</td>
+                  <td className="num">
+                    {fmt(m.cpk)}
+                    {m.cpkGroup ? ` ${m.cpkGroup}` : ""}
+                  </td>
+                  <td className="num">{m.outPct == null ? "—" : `${fmt(m.outPct, 1)} %`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2>四、不良類型</h2>
         {overview.pareto.length === 0 ? (
@@ -2034,26 +2043,28 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
         )}
 
         <h2>五、交叉驗證（{rel.label}）</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>面向</th>
-              <th>來源</th>
-              <th>判定</th>
-              <th>依據</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rel.checks.map((x) => (
-              <tr key={x.k}>
-                <th scope="row">{x.k}</th>
-                <td>{x.src}</td>
-                <td>{({ ok: "一致／正常", warn: "警示", ng: "異常", na: "—" } as Record<string, string>)[x.st]}</td>
-                <td>{x.ev}</td>
+        <div className="scroll">
+          <table className="checks">
+            <thead>
+              <tr>
+                <th>面向</th>
+                <th>來源</th>
+                <th>判定</th>
+                <th>依據</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rel.checks.map((x) => (
+                <tr key={x.k}>
+                  <th scope="row">{x.k}</th>
+                  <td>{x.src}</td>
+                  <td>{({ ok: "一致／正常", warn: "警示", ng: "異常", na: "—" } as Record<string, string>)[x.st]}</td>
+                  <td className="wrap">{x.ev}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </article>
     </>
   );
