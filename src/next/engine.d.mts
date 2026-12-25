@@ -126,7 +126,7 @@ export interface StencilView {
   step: { on: boolean; zones: StepZone[]; basePads: number };
   groups: string[];
 }
-export interface StepZone { id: number; name: string; mode: "group" | "rect"; group: string; x0: number; y0: number; x1: number; y1: number; t: number; pads: number }
+export interface StepZone { id: number; name: string; mode: "group" | "rect"; group: string; x0: number; y0: number; x1: number; y1: number; t: number; pads: number; by?: string }
 /** 鋼板設定（與現行版「鋼板規格設定」同一套計算） */
 export function stencilView(run: Run): StencilView;
 export function withStencil(run: Run, t: number): Run;
@@ -137,6 +137,10 @@ export function withoutGeometry(run: Run): Run;
 export function withStepOn(run: Run, on: boolean): Run;
 export function withZoneAdded(run: Run): Run;
 export function withZoneEdit(run: Run, i: number, k: string, value: string): Run;
+export interface ZoneRect { x0: number; y0: number; x1: number; y1: number }
+export interface ZoneMapView { level: "pad" | "comp" | "none"; box: ZoneRect | null; pts: [number, number][]; rects: { id: number; name: string; t: number; r: ZoneRect | null }[] }
+export function withZoneDrawn(run: Run, i: number | null, rect: ZoneRect): Run;
+export function zoneMap(run: Run): ZoneMapView;
 export function withZoneRemoved(run: Run, i: number): Run;
 /** parsePlacement 的結果（只在新版面內轉交，不讀內容） */
 export type PlaceRes = { items: unknown[]; [k: string]: unknown };

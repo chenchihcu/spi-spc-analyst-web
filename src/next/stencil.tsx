@@ -5,6 +5,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import type { Run } from "./engine.mjs";
 import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil, withStepOn, withZoneAdded, withZoneEdit, withZoneRemoved } from "./engine.mjs";
 import { fmt, errText } from "../app/format.mts";
+import { ZoneDraw } from "./zone-draw.tsx";
 import { GerberCard } from "./gerber-card.tsx";
 
 const LV: Record<string, [string, string]> = { na: ["待確認", "mute"], ok: ["正常", "ok"], warn: ["注意", "warn"], ng: ["風險", "ng"] };
@@ -142,6 +143,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
             <input type="checkbox" checked={v.step.on} onChange={(e) => apply(withStepOn(props.run, e.target.checked), e.target.checked ? "階梯鋼板已啟用" : "階梯鋼板已關閉，區域設定保留")} data-testid="step-on" /> 啟用階梯鋼板
           </label>
           {!v.step.on && v.step.zones.length > 0 && <p className="mute small">目前關閉，設定會保留，勾選後才套用到判定。</p>}
+          <ZoneDraw run={props.run} onApply={apply} />
           <div className="scroll">
             <table data-testid="zone-table">
               <thead>
