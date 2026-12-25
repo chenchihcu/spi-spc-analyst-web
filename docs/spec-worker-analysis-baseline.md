@@ -50,3 +50,27 @@
 `tests/fixtures/worker-baseline.json`：內建範例（2,900 筆）與三種大形狀，各記錄 analyze（不含 rows 參照）／detectIssues／buildStatsData 輸出序列化後的 SHA-256。序列化規則與 tools/gen-baseline.mjs 相同（NaN／Infinity／-0／Map／Set 帶標記）。
 - CI：`tests/worker-baseline.test.mjs` 只比對內建範例（約 0.6 秒）。
 - 2-2 驗收：`node tools/worker-baseline.mjs --check tests/fixtures/worker-baseline.json` 全形狀 IDENTICAL，且 Worker 路徑輸出與同步路徑逐位元相同。
+
+## 完成後的架構（2026-12-25）
+
+2-2（#326）只搬了問題偵測；其餘統計與讀檔由這一版搬完。上面的盤點保留當時的內容。
+
+| 檔案 | 工作 |
+|---|---|
+| `src/next/engine-calc.mjs` | 全部 compute* 計算。不碰畫面、不讀網路，主執行緒與背景執行緒跑同一份 |
+| `src/next/engine-read.mjs` | 量測檔位元組 → 量測列 |
+| `src/next/calc-worker.mjs`、`calc-host.mjs` | 背景執行緒入口與訊息處理（測試直接用 calc-host） |
+| `src/next/calc-client.mjs` | 主執行緒端：排隊、取消、逾時與降級 |
+| `src/next/use-calc.tsx` | 畫面取得結果的方式：2 萬筆以下直接計算，超過送背景 |
+| `src/render/issues.mjs` | 範圍內的問題與主數字（v10.154.0 起只剩純計算），主執行緒與背景共用 |
+
+規則：
+- 新增畫面要用的統計，寫在 `engine-calc.mjs`，畫面以 `useCalcs`／`useCalc` 取得，不在元件裡直接呼叫。
+- `engine-calc.mjs` 與它匯入的模組不得讀 `document`、`window` 或網路，否則背景會失敗並降級成同步計算。
+- 背景執行緒跑的就是首頁那一段程式（`calc-client.mjs` 以 blob 啟動，`main.tsx` 沒有 `document` 時只啟動計算），所以全部前端模組在載入時（函式以外）都不得直接用 `document`、`window`。
+- 量測列每份只送一次，留在背景，最多三份；之後只送回合設定。背景讀的檔案直接留在背景，不重送。
+- 同一頁的計算整組算完才一起換上，不混用新舊數字；等待時標示計算中。
+
+仍在主執行緒：匯出、3D 模擬與 AI 送出前的整理（使用者按下時才做，問題清單沿用背景結果）、`.xlsx` 解析（需要瀏覽器的 DOMParser）、2 萬筆以下的計算。
+
+檢查：`tests/calc-worker.test.mjs`（逐項比對背景與同步結果）、`tests/calc-worker-ui.test.mjs`（計算中可換頁、不混用新舊數字）、`tools/ui-responsiveness.mjs`（真的瀏覽器量每一步畫面最久多久沒反應，CI 執行）。

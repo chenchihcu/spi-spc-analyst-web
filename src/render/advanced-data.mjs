@@ -98,4 +98,34 @@ function relChartData(st, kind) {
   };
 }
 
-export { arGroupVerdict, arPadLevel, relChartData };
+/** Hotelling T² 的輸入：每片板各維度的平均；缺任一維度的板不列入 */
+function getT2BoardsData(rows, dims){
+  const bMap = new Map();
+  for (const r of rows) {
+    let entry = bMap.get(r.board);
+    if (!entry) {
+      entry = { board: r.board, counts: {}, sums: {} };
+      for (const d of dims) { entry.counts[d] = 0; entry.sums[d] = 0; }
+      bMap.set(r.board, entry);
+    }
+    for (const d of dims) {
+      if (r[d] != null && isFinite(r[d])) {
+        entry.counts[d]++;
+        entry.sums[d] += r[d];
+      }
+    }
+  }
+  const result = [];
+  for (const [board, entry] of bMap.entries()) {
+    const obj = { board, lab: board };
+    let valid = true;
+    for (const d of dims) {
+      if (!entry.counts[d]) { valid = false; break; }
+      obj[d] = entry.sums[d] / entry.counts[d];
+    }
+    if (valid) result.push(obj);
+  }
+  return result;
+}
+
+export { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData };

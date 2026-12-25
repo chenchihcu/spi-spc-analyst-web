@@ -6,7 +6,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { handleAnalyze } from "../cloudflare/ai.mjs";
 import { configured, loginPage, users } from "../lib/auth-handler.mjs";
-import { runDetect } from "../src/next/detect-core.mjs";
+import { detectIssues } from "../src/core/issues.mjs";
 
 const USER = { id: "u1", email: "test@example.com" };
 const BODY = JSON.stringify({ payload: { 系統偵測問題清單: [{ 問題: "體積偏低", 事實: ["平均 82%"] }] } });
@@ -167,10 +167,10 @@ test("問題偵測：進度回報失敗時結果不變，並寫明原因", async
     rows.push({ board, group: "R0402", pad: `R${i}-1`, refdes: `R${i}`, pin: "1", idx: k, volume: 95 + ((k * 7) % 11), height: 120 + (k % 5), area: 98 + (k % 7), offx: (k % 5) - 2, offy: (k % 3) - 1, x: i * 2, y: 3 });
   }
   const st = { rows, specs: {}, stencil: 120, heightUnit: "um", step: { on: false }, group: "ALL", comp: null };
-  const plain = await capture(() => runDetect(structuredClone(st), () => {}));
+  const plain = await capture(() => detectIssues(structuredClone(st), () => {}));
   assert.deepEqual(plain.logs, [], "正常回報進度時沒有輸出");
-  const broken = await capture(() => runDetect(structuredClone(st), () => { throw new Error("port closed"); }));
-  assert.deepEqual(broken.value.F, plain.value.F, "進度回報失敗不影響偵測結果");
+  const broken = await capture(() => detectIssues(structuredClone(st), () => { throw new Error("port closed"); }));
+  assert.deepEqual([...broken.value], [...plain.value], "進度回報失敗不影響偵測結果");
   assert.ok(broken.logs.some((l) => /問題偵測進度回報失敗.*port closed/.test(l)), broken.logs.join(" | "));
 });
 

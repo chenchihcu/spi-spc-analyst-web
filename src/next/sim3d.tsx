@@ -1,8 +1,9 @@
 /* 展示層：第 3 層「3D 錫膏模擬」。場景、側欄說明、本板不良表與剖面圖都由現行版 render/view3d.mjs 畫在下面這些固定 id 的元素裡
    （同一份程式，數字與畫面和現行版相同）；這裡只放操作列與「本板 vs 全體」表。 */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { boardVsAll, dispose3d, rebuild3d, redrawProfile, show3d } from "./engine.mjs";
+import { useEffect, useRef, useState } from "react";
+import { dispose3d, rebuild3d, redrawProfile, show3d } from "./engine.mjs";
 import type { Run, Scope, Sim3dOpts, Sim3dState } from "./engine.mjs";
+import { useCalc } from "./use-calc.tsx";
 import { METRICS } from "../domain/state.mjs";
 import { fmt, errText } from "../app/format.mts";
 
@@ -86,7 +87,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
     return () => clearInterval(t);
   }, [play, st, board]);
 
-  const cmp = useMemo(() => (on && st && st.board ? boardVsAll(props.run, props.scope, props.metric, st.board) : null), [on, st, props.run, props.scope, props.metric]);
+  const { value: cmp } = useCalc("boardVsAll", [props.run], on && st && st.board ? [props.scope, props.metric, st.board] : null, "3d");
   const set = <K extends keyof Look>(k: K, v: Look[K]) => setLook((o) => ({ ...o, [k]: v, ...(k === "colorMode" && v === "density" && o.sim3dMode === "real" ? { sim3dMode: "heatmap" } : {}) }));
   const dis = !st || !st.ok;
 

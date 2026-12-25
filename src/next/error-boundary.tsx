@@ -1,7 +1,7 @@
 /* 展示層：錯誤保護。一塊畫面在畫圖或計算時丟錯，只換掉那一塊並說明原因；頁首、其他頁與已載入的回合都保留。
    React 沒有錯誤邊界時，任何一個元件丟錯會移除整個網站的畫面（驗收第 1 項：稽核紀錄）。 */
-import { Component, useMemo } from "react";
-import type { DependencyList, ErrorInfo, ReactNode } from "react";
+import { Component } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { errText } from "../app/format.mts";
 
 /** 出錯說明與重試 */
@@ -60,17 +60,4 @@ export class ErrorBoundary extends Component<Props, { error: unknown; failed: bo
       </div>
     );
   }
-}
-
-/** 分析計算用的 useMemo：丟錯時回傳錯誤、不往外丟，否則會連同已載入的回合一起消失。retry 改變時重算 */
-export function useCalc<T>(fn: () => T | null, deps: DependencyList, retry: number): [T | null, unknown] {
-  return useMemo<[T | null, unknown]>(() => {
-    try {
-      return [fn(), null];
-    } catch (e) {
-      console.error("分析計算失敗", e);
-      return [null, e ?? new Error("未知錯誤")];
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, retry]);
 }

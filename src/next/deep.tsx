@@ -4,6 +4,7 @@ import type { DeepExt, StatsList } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { Bars, Boxes, Legend, Lines, Parallel, Radar, Scatter, Vectors } from "./charts.tsx";
 import { fmt, fmtP } from "../app/format.mts";
+import { Stagger } from "./use-calc.tsx";
 
 const short = (k: string) => (METRICS[k] ? METRICS[k].short : k);
 const PILL: Record<string, string> = { ok: "正常", warn: "注意", ng: "風險", na: "待確認" };
@@ -36,10 +37,10 @@ function Na(props: { children: string; testid?: string }) {
 /** 散佈點可點時開到 3 板與焊墊細節：board 為 null 表示全部板（點是跨板的焊墊） */
 type OnPad = (board: string | null, pad: string) => void;
 
-export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel) => void; onPad?: OnPad }) {
+export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel) => void; onPad?: OnPad; big?: boolean }) {
   const { x, sel, setSel } = props;
   return (
-    <>
+    <Stagger on={!!props.big}>
       <h2 className="sect" id="h-deep">
         製程跡象
       </h2>
@@ -69,7 +70,7 @@ export function DeepCards(props: { x: DeepExt; sel: DeepSel; setSel: (s: DeepSel
           <PauseCard x={x} />
         </div>
       )}
-    </>
+    </Stagger>
   );
 }
 
