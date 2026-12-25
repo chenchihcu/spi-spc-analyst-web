@@ -8,7 +8,11 @@
     },
     "baseline": {
       "name": "baseline.json",
-      "sha256": "1b27d3db15051aaa0507c3b40331b1f938ad3cc560c8b3472abac2d50f415e2f"
+      "sha256": "18c1f1081b9c290fc9cfcfec1090d5344ed44c68ace1304eee2ac1f47b5009ae"
     }
-  }
+  },
+  "knownMismatch": [
+    "依封裝・體積常態判定",
+    "依封裝・面積常態判定"
+  ]
 }

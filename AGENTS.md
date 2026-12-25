@@ -76,7 +76,7 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 
 - **固定驗證資料相符才算完成**：任何程式修改，最後都要用使用者指定的兩個檔案（量測紀錄與座標檔）核對，結果相符才算完成。這是使用者 2026-12-25 訂的規則，不分改動大小。
   - 檢查：PR 最新 commit 的 CI 步驟 `Verify against golden data` 成功；本機用 `npm run golden:check`。輸出「未驗證」不等於通過。
-  - 核對值由不使用本專案程式的獨立計算產生。不相符時先查明哪一邊錯；是程式錯就修程式。核對值、驗證條件與 `tests/golden-data.lock.json` 只有使用者同意後才能改，並在 PR 寫明原因與前後差異。
+  - 核對值由不使用本專案程式的獨立計算產生。不相符時先查明哪一邊錯；是程式錯就修程式。核對值、驗證條件與 `tests/golden-data.lock.json` 只有使用者同意後才能改，並在 PR 寫明原因與前後差異；唯一例外是修好程式後把該項從 `knownMismatch` 移除。
   - 本 repo 是公開的：原始檔、核對值、位號與數值不得寫進本 repo、PR、commit 訊息、CI 紀錄或 artifact。
   - 細節：`docs/golden-data-check.md`。
 - **驗證避免重複**：安排關卡前先讀 `package.json` 與包裝腳本，確認是否內含相同測試。發布需跑 `npm run release-check` 時，直接以其內含的完整測試滿足 `npm test` 關卡，不先另跑一遍；統計變更所需的 `test:slow`、build 與 UI 驗收仍各自執行。同一份受測內容、相依與環境已有通過證據時，只因相關變更、失敗或具體未解疑慮重跑；commit／push 本身不使結果失效。

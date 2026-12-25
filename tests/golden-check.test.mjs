@@ -34,6 +34,23 @@ test("報告：公開模式只列項目，不含位置、程式值與核對值�
   assert.equal(report(new Map(), true).ok, false);
 });
 
+test("已知不符：仍不符時列出但不擋；修好或沒核對到就失敗，逼著從鎖檔移除；其他項目照樣擋", () => {
+  const c = comparer();
+  c.eq("常態判定", "x", false, true);
+  c.eq("平均", "x", 1, 1);
+  const r = report(c.items, true, ["常態判定"]);
+  assert.equal(r.ok, true);
+  assert.match(r.text, /相符：1 個項目、1 個數值[\s\S]*已知不符[^\n]*常態判定/);
+  assert.equal(report(c.items, true).ok, false, "沒列入已知就擋");
+  c.eq("平均", "x", 2, 1);
+  assert.equal(report(c.items, true, ["常態判定"]).ok, false);
+  const fixed = comparer();
+  fixed.eq("常態判定", "x", true, true);
+  assert.match(report(fixed.items, true, ["常態判定"]).text, /knownMismatch 移除：常態判定/);
+  assert.equal(report(fixed.items, true, ["常態判定"]).ok, false);
+  assert.equal(report(fixed.items, true, ["不存在"]).ok, false);
+});
+
 test("資料：缺檔或任何一個檔案被改動都拒絕，訊息不含檔名", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "golden-"));
   try {

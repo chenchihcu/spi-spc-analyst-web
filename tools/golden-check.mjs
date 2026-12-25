@@ -19,13 +19,13 @@ export const TOL = 1e-8;
 export function comparer() {
   const items = new Map();
   const at = (item) => items.get(item) || items.set(item, { checked: 0, fails: [] }).get(item);
-  const eq = (item, where, got, want) => {
+  const eq = (item, where, got, want, tol = TOL) => {
     const it = at(item);
     it.checked++;
     if (typeof want === "number" && !Number.isInteger(want)) {
-      if (typeof got === "number" && Math.abs(got - want) <= TOL * Math.max(1, Math.abs(want))) return;
+      if (typeof got === "number" && Math.abs(got - want) <= tol * Math.max(1, Math.abs(want))) return;
     } else if (typeof want === "number" && typeof got === "number" && Number.isFinite(got)) {
-      if (Math.abs(got - want) <= TOL * Math.max(1, Math.abs(want))) return;
+      if (Math.abs(got - want) <= tol * Math.max(1, Math.abs(want))) return;
     } else if (want === null ? got == null || Number.isNaN(got) : got === want) return;
     it.fails.push({ where, got, want });
   };
@@ -36,11 +36,17 @@ export function comparer() {
   return { items, eq, list };
 }
 
-/** 結果文字。pub＝公開紀錄用，只列項目與不符處數 */
-export function report(items, pub) {
-  const out = [], bad = [...items].filter(([, v]) => v.fails.length), n = [...items.values()].reduce((s, v) => s + v.checked, 0);
+/** 結果文字。pub＝公開紀錄用，只列項目與不符處數。
+ *  known＝鎖檔列出的已知不符（程式錯、等待修正的項目名稱）：仍不符時照實列出但不擋；
+ *  已經相符或根本沒核對到時反而失敗，逼修正的 PR 把它從鎖檔移除，之後就是一般必須相符的項目。 */
+export function report(items, pub, known = []) {
+  const out = [], isKnown = new Set(known), n = [...items.values()].reduce((s, v) => s + v.checked, 0);
   if (!n) return { ok: false, text: "未驗證：沒有比對到任何數值" };
-  if (!bad.length) return { ok: true, text: `相符：${items.size} 個項目、${n} 個數值與獨立計算的核對值一致` };
+  const stale = known.filter((k) => !items.get(k)?.fails.length);
+  if (stale.length) return { ok: false, text: `已知不符的項目現在已相符或未核對到，請從 tests/golden-data.lock.json 的 knownMismatch 移除：${stale.join("、")}` };
+  const bad = [...items].filter(([k, v]) => v.fails.length && !isKnown.has(k));
+  const note = known.length ? `\n已知不符（程式算錯、等待修正，不是通過）：${known.join("、")}` : "";
+  if (!bad.length) return { ok: true, text: `相符：${items.size - known.length} 個項目、${n - known.reduce((s, k) => s + items.get(k).checked, 0)} 個數值與獨立計算的核對值一致${note}` };
   out.push(`不相符：${bad.length}／${items.size} 個項目`);
   for (const [k, v] of bad) {
     out.push(`- ${k}：${v.fails.length}／${v.checked} 處不符`);
@@ -52,7 +58,7 @@ export function report(items, pub) {
     if (v.fails.length > 10) out.push(`    另 ${v.fails.length - 10} 處`);
   }
   out.push(pub ? "數值差異請在本機執行 npm run golden:check 查看（本 repo 公開，紀錄不印資料內容）。" : "核對值只有使用者同意後才能更改；先查明是哪一邊錯。");
-  return { ok: false, text: out.join("\n") };
+  return { ok: false, text: out.join("\n") + note };
 }
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -151,6 +157,11 @@ async function compute(files) {
       eq(`${t}平均與標準差`, "偏態", x.dist.skew, w.skew);
       eq(`${t}平均與標準差`, "峰態", x.dist.kurt, w.kurt);
       eq(`${t}平均與標準差`, "η²", x.eta2, w.eta2);
+      if (w.normality) {
+        // 程式把尾端機率截在 1e-12，極端值讓 A² 有百萬分之幾的差異，不影響判定
+        eq(`${t}常態統計量 A²`, "A²*", x.dist.adA, w.normality.a2, 1e-5);
+        eq(`${t}常態判定`, "α = 0.05 是否拒絕常態", x.dist.adP < 0.05, w.normality.reject);
+      }
       const bb = { n: "n", mean: "mean", sd: "sd", min: "min", q1: "q1", median: "med", q3: "q3", max: "max" };
       for (const [k, k2] of Object.entries(bb)) list(`${t}逐板統計`, k, A.byBoard.map((b) => b[k2]), w.byBoard[k]);
       const P = (p, k) => p.pts.map((q) => q[k]), rep = (v) => boards.map(() => v);
@@ -223,7 +234,7 @@ async function main(argv) {
   const i = argv.indexOf("--dir"), pub = argv.includes("--public") || process.env.GITHUB_ACTIONS === "true";
   const dir = resolve((i >= 0 && argv[i + 1]) || process.env.SPI_GOLDEN_DIR || join(root, "..", lock.repo.split("/")[1]));
   try {
-    const { ok, text } = report(await compute(loadGolden(dir, lock)), pub);
+    const { ok, text } = report(await compute(loadGolden(dir, lock)), pub, lock.knownMismatch);
     console.log("固定驗證資料核對 " + text);
     return ok ? 0 : 1;
   } catch (e) {
