@@ -7,7 +7,7 @@
 
 本規格不構成發布授權。核准後方得進行實作 PR。
 
-> **2026-12-25 起（v10.156.0）**：使用者決定刪除的紀錄保留 30 天，管理者可救回。刪除改為同一交易內把 `records` 整列移到 `system_settings` 的 `trash:<id>`，R2 `records/{id}` 保留；滿 30 天由排程（`Repo.purgeTrash`）永久刪除並寫 `purge` 稽核。本文「永久刪除」「不實作回收站」的敘述以此為準更新；救回的衝突規則見 `Repo.restoreConflict`。
+> **2026-12-25 起（v10.157.0）**：使用者決定刪除的紀錄保留 30 天，管理者可救回。刪除改為同一交易內把 `records` 整列移到 `system_settings` 的 `trash:<id>`，R2 `records/{id}` 保留；滿 30 天由排程（`Repo.purgeTrash`）永久刪除並寫 `purge` 稽核。本文「永久刪除」「不實作回收站」的敘述以此為準更新；救回的衝突規則見 `Repo.restoreConflict`。
 >
 > **實作以 [spec-record-file-manager-rfc.md](spec-record-file-manager-rfc.md) 為準**（下列與該契約衝突時不採用）：不使用 6 秒 `PICKER_CONFIRM` 連點，改為記錄庫內確認對話框；R2 刪除失敗仍回 200，不回 `r2_pending`；刪除目前座標後頂欄顯示「座標檔：雲端檔已刪除」，而非僅「未套用」。
 

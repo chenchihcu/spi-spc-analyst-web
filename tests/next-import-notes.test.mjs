@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import { loadEngine } from "./_engine-bundle.mjs";
+import * as core from "../src/core/core.mjs";
 
 const E = await loadEngine();
 const FULL = { group: "ALL", comp: null, from: 1, to: 0 };
@@ -80,6 +81,59 @@ test("日期分不清日與月：先問，依選的順序排板", async () => {
   // 只要有一筆看得出來（日大於 12），就不必問；即使它在 200 列以後
   const long = csv("Date," + HEAD, 30, 10, (b, p) => `${String(b).padStart(2, "0")}/04/2026,B${b},U1,${p},${vol(b, p)},120,100`);
   assert.equal(E.runFacts(await load(long)).boards.length, 30);
+});
+
+test("全空列只計一次：略過的列不另外計入不是數字的格數", async () => {
+  const text = csv(HEAD, 2, 5, (b, p) => `B${b},U1,${p},100,120,100`)
+    + "B1,U1,11,N/A,N/A,N/A\nB1,U1,12,N/A,N/A,N/A\nB1,U1,99,100,ERR,100\n";
+  const b = core.parseCSV(text);
+  assert.equal(b.read.skippedRows, 2);
+  assert.equal(b.info.unparsed.length, 1, "只有保留列的 ERR 算一格，全空列已在略過筆數裡");
+  const r = await load(text);
+  assert.ok(r.readNotes.some((n) => /^略過：2 筆沒有任何量測值/.test(n)), r.readNotes.join("\n"));
+  assert.ok(r.readNotes.some((n) => /^略過：1 格不是數字/.test(n)), r.readNotes.join("\n"));
+  assert.ok(!r.readNotes.some((n) => /7 格/.test(n)), r.readNotes.join("\n"));
+});
+
+test("覆蓋歸因分開計：沒有焊墊編號與同一焊墊重複各算各的", async () => {
+  const head = HEAD + "\n";
+  // 有編號重複蓋掉 2 筆（B1/U1/1 出現 3 次）；沒有編號蓋掉 1 筆（B1/C1 兩列分不開）
+  const mixed = head
+    + "B1,U1,1,100,120,100\nB1,U1,1,101,120,100\nB1,U1,1,102,120,100\nB1,U1,2,100,120,100\n"
+    + "B1,C1,,100,120,100\nB1,C1,,101,120,100\nB2,U1,1,100,120,100\nB2,C1,,100,120,100\n";
+  const r = await load(mixed);
+  assert.ok(r.readNotes.some((n) => /^覆蓋：沒有焊墊編號/.test(n) && /1 筆沒有使用/.test(n)), r.readNotes.join("\n"));
+  assert.ok(r.readNotes.some((n) => /^覆蓋：同一片板的同一焊墊重複/.test(n) && /2 筆沒有使用/.test(n)), r.readNotes.join("\n"));
+  assert.ok(!r.readNotes.some((n) => /沒有焊墊編號/.test(n) && /3 筆/.test(n)), r.readNotes.join("\n"));
+  // 有沒有編號的列、但覆蓋全來自有編號的重複：不可歸因給沒有編號
+  const onlyPadDup = head
+    + "B1,U1,1,100,120,100\nB1,U1,1,101,120,100\nB1,C1,,100,120,100\nB2,C1,,100,120,100\n";
+  const r2 = await load(onlyPadDup);
+  assert.ok(r2.readNotes.some((n) => /^覆蓋：同一片板的同一焊墊重複/.test(n) && /1 筆沒有使用/.test(n)), r2.readNotes.join("\n"));
+  assert.ok(!r2.readNotes.some((n) => /沒有焊墊編號/.test(n)), r2.readNotes.join("\n"));
+});
+
+test("日期格式衝突：同時出現兩種順序就先問，不靜默選一種", async () => {
+  const mk = (dates) => "Date," + HEAD + "\n" + dates.map((d, i) => `${d},B${i + 1},U1,1,100,120,100`).join("\n") + "\n";
+  // 日/月 與 月/日 同時有證據（13 只能是日）
+  assert.equal(core.parseCSV(mk(["13/04/2026", "04/13/2026"])).info.ambiguousDate, true);
+  await assert.rejects(load(mk(["13/04/2026", "04/13/2026"])),
+    (e) => e.code === "date_order" && /13\/04\/2026/.test(e.message) && /04\/13\/2026/.test(e.message));
+  // 年/月/日 與 日/月/年 混在一起
+  assert.equal(core.parseCSV(mk(["2026/04/13", "13/04/2026"])).info.ambiguousDate, true);
+  await assert.rejects(load(mk(["2026/04/13", "13/04/2026"])), (e) => e.code === "date_order");
+  // 年/月/日 加上分不清日月的年尾寫法：年尾那列的順序仍未定
+  assert.equal(core.parseCSV(mk(["2026/04/13", "03/04/2026"])).info.ambiguousDate, true);
+  // 衝突出現在 200 列之後也要發現
+  const many = Array.from({ length: 250 }, (_, i) => `13/04/2026,B${1 + Math.floor(i / 10)},U1,${1 + (i % 10)},100,120,100`);
+  assert.equal(core.parseCSV("Date," + HEAD + "\n" + many.join("\n") + "\n04/13/2026,B99,U1,1,100,120,100\n").info.ambiguousDate, true);
+  // 只有一種順序有證據、分不清的列跟著它：不問
+  assert.equal(core.parseCSV(mk(["13/04/2026", "03/04/2026"])).info.ambiguousDate, false);
+  assert.equal(core.parseCSV(mk(["2026/04/13", "2026/04/14"])).info.ambiguousDate, false);
+  // 使用者選了日/月/年後：年尾列照選的讀，年在前的列仍照年月日讀
+  const r = await load(mk(["2026/04/13", "14/04/2026"]), { dateOrder: "DMY" });
+  const ts = Object.fromEntries(r.rows.map((x) => [x.board, new Date(x.ts).toISOString().slice(0, 10)]));
+  assert.deepEqual(ts, { B1: "2026-04-13", B2: "2026-04-14" });
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

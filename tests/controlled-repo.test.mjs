@@ -523,3 +523,62 @@ test('pageRecords：依座標檔篩選、量測日期與料號排序（offset �
   assert.equal(gone.place_id, id(2));
   assert.equal(gone.place_part, null, '座標檔已刪除時對應欄位為 null');
 });
+
+test('createRecord batch 失敗後查到同 id 但 kind／sha256 不符：拋原錯且保留原始檔', async () => {
+  // sha256 不符（kind 相同）
+  {
+    const db = database(), r2 = bucket(), repo = new Repo(db, r2);
+    db.raw.prepare(`INSERT INTO records (id, kind, part, rev, side, sha256) VALUES (?, 'spi', 'P', 'V5', 'TOP', ?)`)
+      .run(id(900), 'a'.repeat(64));
+    const rec = { id: id(900), kind: 'spi', part: 'P', rev: 'V5', side: 'TOP', name: 'm.csv',
+      sha256: 'b'.repeat(64), user: 'user@example.com', bytes: 10, created: 900 };
+    await assert.rejects(repo.createRecord(rec, new Uint8Array([9])), /UNIQUE|constraint/i, 'sha256 不符不可視為存檔成功');
+    assert.equal(r2.objects.has(`records/${id(900)}`), true, '不符時保留原始檔，不 deleteBlob');
+    assert.equal((await repo.getRecord(id(900))).sha256, 'a'.repeat(64), '既有紀錄不被覆寫');
+  }
+  // kind 不符（sha256 相同）
+  {
+    const db = database(), r2 = bucket(), repo = new Repo(db, r2);
+    db.raw.prepare(`INSERT INTO records (id, kind, part, rev, side, sha256) VALUES (?, 'place', 'P', 'V5', 'TOP', ?)`)
+      .run(id(901), 'c'.repeat(64));
+    const rec = { id: id(901), kind: 'spi', part: 'P', rev: 'V5', side: 'TOP', name: 'm.csv',
+      sha256: 'c'.repeat(64), user: 'user@example.com', bytes: 10, created: 901 };
+    await assert.rejects(repo.createRecord(rec, new Uint8Array([9])), /UNIQUE|constraint/i, 'kind 不符不可視為存檔成功');
+    assert.equal(r2.objects.has(`records/${id(901)}`), true, '不符時保留原始檔，不 deleteBlob');
+    assert.equal((await repo.getRecord(id(901))).kind, 'place', '既有紀錄不被覆寫');
+  }
+});
+
+test('createRecord batch 已提交但回應遺失（kind／sha256 相符）仍視為成功', async () => {
+  const db = database(), r2 = bucket();
+  const committedThenLost = { ...db, prepare: db.prepare,
+    batch(stmts) { const result = db.batch(stmts); throw new Error('response lost'); } };
+  const repo = new Repo(committedThenLost, r2);
+  const rec = { id: id(902), kind: 'spi', part: 'P', rev: 'V5', side: 'TOP', name: 'm.csv',
+    sha256: 'd'.repeat(64), user: 'user@example.com', bytes: 10, created: 902 };
+  const out = await repo.createRecord(rec, new Uint8Array([9]));
+  assert.equal(out.record.id, id(902));
+  assert.equal(r2.objects.has(`records/${id(902)}`), true);
+});
+
+test('restoreMissingFile：R2 head／put 異常降級回 {} 並去敏記錄，不拋錯', async () => {
+  const sha = 'e'.repeat(64), existing = { id: id(903), sha256: sha };
+  const logs = [], originalError = console.error;
+  console.error = (...args) => logs.push(args.join(' '));
+  try {
+    const headDown = { ...bucket(), head: async () => { throw new Error(`head failed records/${id(903)} ${sha}`); } };
+    assert.deepEqual(await new Repo(database(), headDown).restoreMissingFile(existing, new Uint8Array([1])), {});
+    const putDown = { ...bucket(), put: async () => { throw new Error(`put failed records/${id(903)} ${sha}`); } };
+    assert.deepEqual(await new Repo(database(), putDown).restoreMissingFile(existing, new Uint8Array([1])), {});
+  } finally { console.error = originalError; }
+  assert.equal(logs.length, 2, '兩種異常都要留下 log');
+  for (const line of logs) {
+    assert.ok(line.includes(`${id(903).slice(0, 6)}…`), 'log 只留 id 前 6 碼');
+    assert.equal(line.includes(id(903)), false, 'log 不可含完整 id');
+    assert.equal(line.includes(sha), false, 'log 不可含完整 sha256');
+  }
+  // 正常補存路徑不變
+  const r2 = bucket();
+  assert.deepEqual(await new Repo(database(), r2).restoreMissingFile(existing, new Uint8Array([1])), { restored: true });
+  assert.equal(r2.objects.has(`records/${id(903)}`), true);
+});

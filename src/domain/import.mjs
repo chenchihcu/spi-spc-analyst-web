@@ -100,33 +100,37 @@ function buildRows(tab,map,opts={},sub=5){
   const unparsed=[];
 
   let detectedDateFmt=o.dateFormat;
-  let ambiguousDate=false,ambiguousSample="";
+  let ambiguousDate=false,ambiguousSample="",dateConflict=null;
   if(detectedDateFmt==="auto"&&(col("date")!=null||col("time")!=null)){
-    let hasYMD=false,hasDMY=false,hasMDY=false,hasAmb=false,checked=0;
-    /* 前 200 筆都分不清日與月時繼續往後找，直到有一筆看得出來 */
-    for(let i=0;i<tab.data.length&&(checked<200||!(hasYMD||hasDMY||hasMDY));i++){
+    const seenFmt=new Map();let hasAmb=false,ambSample="";
+    /* 掃完整個檔案找日期順序的證據：只掃前段會漏掉後段才出現的另一種順序，靜默用先看到的那種讀全部。
+       同時有兩種順序的證據（或年月日混著分不清日月的年尾寫法）就是格式衝突，標 ambiguous 請使用者選，
+       不以優先序默默決定；確認衝突後可提早停。 */
+    for(let i=0;i<tab.data.length&&seenFmt.size<2;i++){
       const r=tab.data[i];if(!r)continue;
       const d=col("date")!=null?r[col("date")]:null;
       const t=col("time")!=null?r[col("time")]:null;
       const s=d||t;if(!s)continue;
-      checked++;
       const seg=String(s).trim().split(/[ T]/)[0];
       const pts=seg.split(/[\/\-\.]/);
       if(pts.length>=3){
         const[p1,p2,p3]=pts;
         const n1=parseInt(p1,10),n2=parseInt(p2,10);
-        if(p1.length===4)hasYMD=true;
+        if(p1.length===4){if(!seenFmt.has("YMD"))seenFmt.set("YMD",seg)}
         else if(p3.length===4){
-          if(n1>12)hasDMY=true;
-          else if(n2>12)hasMDY=true;
-          else{if(!hasAmb)ambiguousSample=seg;hasAmb=true}
+          if(n1>12){if(!seenFmt.has("DMY"))seenFmt.set("DMY",seg)}
+          else if(n2>12){if(!seenFmt.has("MDY"))seenFmt.set("MDY",seg)}
+          else{if(!hasAmb)ambSample=seg;hasAmb=true}
         }
       }
     }
-    if(hasYMD)detectedDateFmt="YMD";
-    else if(hasDMY)detectedDateFmt="DMY";
-    else if(hasMDY)detectedDateFmt="MDY";
-    else if(hasAmb){ambiguousDate=true;detectedDateFmt="YMD";}
+    if(seenFmt.size>1||(seenFmt.has("YMD")&&hasAmb)){
+      ambiguousDate=true;detectedDateFmt="YMD";
+      dateConflict=[...seenFmt.values(),...(seenFmt.size>1?[]:[ambSample])];
+      ambiguousSample=dateConflict.join(" 與 ");
+    }
+    else if(seenFmt.size===1)detectedDateFmt=seenFmt.keys().next().value;
+    else if(hasAmb){ambiguousDate=true;detectedDateFmt="YMD";ambiguousSample=ambSample;}
     else detectedDateFmt="YMD";
   }
 
@@ -142,7 +146,9 @@ function buildRows(tab,map,opts={},sub=5){
     let isoD=dPart;
     if(dTokens.length===3){
       let y,m,day;
-      if(detectedDateFmt==="DMY"){day=dTokens[0].padStart(2,"0");m=dTokens[1].padStart(2,"0");y=dTokens[2];}
+      /* 年在前（四位數開頭）本身就分得出來，不受使用者選的日月順序影響 */
+      if(dTokens[0].length===4){y=dTokens[0];m=dTokens[1].padStart(2,"0");day=dTokens[2].padStart(2,"0");}
+      else if(detectedDateFmt==="DMY"){day=dTokens[0].padStart(2,"0");m=dTokens[1].padStart(2,"0");y=dTokens[2];}
       else if(detectedDateFmt==="MDY"){m=dTokens[0].padStart(2,"0");day=dTokens[1].padStart(2,"0");y=dTokens[2];}
       else{y=dTokens[0];m=dTokens[1].padStart(2,"0");day=dTokens[2].padStart(2,"0");}
       isoD=`${y}-${m}-${day}`;
@@ -163,6 +169,7 @@ function buildRows(tab,map,opts={},sub=5){
 
   const hasBoardCol=col("board")!=null||col("panel")!=null;
   const rawRows=[];let skippedRows=0,noPadRows=0;   /* 沒有任何量測值而略過的列、沒有焊墊編號的列 */
+  const noPadSet=new Set();   /* 沒有焊墊編號的列（覆蓋歸因分開計用） */
   const cBoard=col("board"),cPanel=col("panel"),cFig=col("figure");
   const cComp=col("comp"),cPin=col("pin"),cPad=col("pad"),cRawComp=tab.head.findIndex(h=>normH(h)==="rawcomponentid");
   const cPkg=col("pkg"),cStrk=col("stroke"); /* 機台判定欄（Result／判定）讀入後忽略：好壞一律依使用者定義的料號規格 */
@@ -206,6 +213,7 @@ function buildRows(tab,map,opts={},sub=5){
     if(panel!=null)r.panel=String(panel);
     if(effFig!=null)r.figure=String(effFig);
     if(cPkg!=null&&c[cPkg]!=null)r.pkg=String(safeId(c[cPkg]));
+    const unparsedBefore=unparsed.length;
     for(let j=0;j<activeNumFields.length;j++)r[activeNumFields[j]]=numGetters[j](c,i);
     if(r.height!=null&&o.heightUnit==="mm")r.height=+(r.height*1000).toFixed(2);
     if(cStrk!=null&&c[cStrk]!=null&&c[cStrk]!=="")r.stroke=String(safeId(c[cStrk]));
@@ -216,9 +224,10 @@ function buildRows(tab,map,opts={},sub=5){
     }
     let hasAnyMet=false;
     for(let j=0;j<numMets.length;j++){if(c[numMets[j]]!=null&&c[numMets[j]]!==""){hasAnyMet=true;break}}
-    /* 空白或整列都不是數字（N/A、ERR）：沒有量到，不建立量測列，才不會算進不良 PPM 的分母 */
-    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){skippedRows++;continue}
-    if((padId==null||padId==="")&&(pin==null||pin===""))noPadRows++;
+    /* 空白或整列都不是數字（N/A、ERR）：沒有量到，不建立量測列，才不會算進不良 PPM 的分母。
+       這列已計入 skippedRows，它的非數字格不再計入 unparsed，同一列不重複呈報。 */
+    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){unparsed.length=unparsedBefore;skippedRows++;continue}
+    if((padId==null||padId==="")&&(pin==null||pin==="")){noPadRows++;noPadSet.add(r)}
     rawRows.push(r);
   }
 
@@ -244,11 +253,14 @@ function buildRows(tab,map,opts={},sub=5){
   }
 
   let rows=rawRows;
-  let dupCount=0;
+  let dupCount=0,dupNoPadRows=0,dupPadRows=0;
   if(hasBoardCol&&o.dupMode!=="keepAll"){
     const mapLast=new Map();
     for(const r of rawRows){
       const k=`${r.board}\0${r.figure||""}\0${r.pad}\0${r.pkg||r.comp||""}`;
+      /* 被蓋掉的是先前那一列：依它有沒有焊墊編號分開計，混合情境不把全部歸因給沒有編號 */
+      const prev=mapLast.get(k);
+      if(prev){if(noPadSet.has(prev))dupNoPadRows++;else dupPadRows++}
       mapLast.set(k,r);
     }
     dupCount=rawRows.length-mapLast.size;
@@ -356,6 +368,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
-  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,guessedVolume,ambiguousSample}}}
+  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };
