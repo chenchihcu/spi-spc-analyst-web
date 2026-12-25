@@ -2,7 +2,7 @@
    畫面只讀資料接口（engine）算好的結果，不自己算統計。 */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as RKeyboardEvent, PointerEvent as RPointerEvent, ReactNode } from "react";
-import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
+import { EMPTY_TRACE, TRACE_FIELDS, checkTrace, stencilOf, traceFromRecord, traceLine, withQty } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import { placeLight } from "../app/place-match.mts";
 import { cpkBand } from "../app/overview.mts";
@@ -11,7 +11,7 @@ import { CHART_KINDS, isChartKind } from "../app/item.mts";
 import type { ChartKind, ChartPanel, ItemView, RuleHit } from "../app/item.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
 import type { RelationsView } from "../app/relations.mts";
-import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
+import { aiSetup, compLabel, compsOf, computeBinRows, computeCapExt, computeDeepExt, doeSampleRun, computeIssueExt, computeStatsList, computeCompare, computeControlExt, computeDetail, computeRelations, computeItem, computeView, prepareIssues, WORKER_MIN_ROWS, legacyFile, legacyRecords, renameRun, withPartSpec, withStencil, runFacts, placeFromRecord, runFromFile, runsFromShare, viewFromShare, sampleRuns } from "./engine.mjs";
 import type { LegacyRecord, PlaceRes } from "./engine.mjs";
 import type { CompareView, Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -58,6 +58,8 @@ interface RunMeta {
   saved?: SavedSpec | null;
 }
 const NO_META: RunMeta = { trace: EMPTY_TRACE, locked: [], notes: [] };
+/** 厚度已知的回合：製程資料的鋼板厚度帶入計算用的值 */
+const withThk = (r: Run): RunMeta => ({ ...NO_META, trace: { ...EMPTY_TRACE, stencil: String(r.cfg.stencil) } });
 /** 本機量測檔要套用的受控座標檔（與現行版匯入時「受控座標檔」相同：只能選雲端已驗證的座標檔） */
 interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
 type FileOpt = { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: "comma" | "dot" };
@@ -171,6 +173,32 @@ export function App() {
     });
   }
 
+  /** 鋼板厚度只有一個來源（run.cfg.stencil）：製程資料填好後套到回合並重算；不能用的值擋下，不拿舊厚度繼續看結果 */
+  function commitStencil() {
+    if (!run) return;
+    const t = stencilOf(cur.trace);
+    if (t == null) {
+      setStarted(false);
+      return;
+    }
+    const hit = new Set(runs.filter((r) => (r.id === run.id || (run.sample && r.sample)) && r.cfg.stencil !== t).map((r) => r.id));
+    if (!hit.size) return;
+    setRuns((old) => old.map((r) => (hit.has(r.id) ? withStencil(r, t) : r)));
+    // 舊厚度算出的 AI 結論不留給新厚度
+    setAiMap((o) => Object.fromEntries(Object.entries(o).filter(([id]) => !hit.has(Number(id)))));
+  }
+
+  /** 從「鋼板設定」改厚度：製程資料跟著改；雲端帶入的厚度改過後就不再是紀錄的值，解除鎖定 */
+  function onStencilRun(next: Run) {
+    setRuns((old) => old.map((r) => (r.id === next.id ? next : r)));
+    if (run && next.cfg.stencil === run.cfg.stencil) return;
+    setAiMap(({ [next.id]: _old, ...rest }) => rest);
+    setMeta((m) => {
+      const c = m[next.id] || NO_META;
+      return { ...m, [next.id]: { ...c, trace: { ...c.trace, stencil: String(next.cfg.stencil) }, locked: c.locked.filter((k) => k !== "stencil") } };
+    });
+  }
+
   function resetView() {
     setScope({ group: "ALL", comp: null, from: 1, to: 0 });
     setMetric("volume");
@@ -185,21 +213,22 @@ export function App() {
   }
 
   /** 範例資料取代目前全部回合；本機檔案與雲端紀錄加成新回合（範例回合先移除），最多 MAX_RUNS 個 */
-  function loadRuns(list: Run[], sample: boolean, m?: RunMeta) {
+  function loadRuns(list: Run[], sample: boolean, m?: RunMeta | ((r: Run) => RunMeta)) {
     const keep = sample ? [] : runs.filter((r) => !r.sample);
     const next = [...keep, ...list].slice(-MAX_RUNS);
     setRuns(next);
     setRunId(list[0] ? list[0].id : null);
     setMeta((old) => {
       const out: Record<number, RunMeta> = {};
-      for (const r of next) out[r.id] = old[r.id] || m || (sample ? { ...NO_META, trace: { ...EMPTY_TRACE, stencil: "120" } } : NO_META);
+      for (const r of next) out[r.id] = old[r.id] || (typeof m === "function" ? m(r) : m) || (sample ? withThk(r) : NO_META);
       return out;
     });
     resetView();
   }
 
   function onOpened(o: Opened) {
-    const stencil = o.rec.stencil ?? (o.run.cfg.partSpec ? o.run.cfg.stencil : null);
+    // 顯示計算實際用的厚度；紀錄與料號規格都沒有時留空，由使用者填
+    const stencil = o.rec.stencil != null || o.run.cfg.partSpec ? Number(o.run.cfg.stencil) : null;
     const pre = traceFromRecord(o.rec, stencil);
     loadRuns([o.run], false, { trace: pre.trace, locked: pre.locked, notes: o.notes, src: { id: o.rec.id, supplierWo: o.rec.supplierWo, outsourceWo: o.rec.outsourceWo, lot: o.rec.lot, part: o.rec.part, side: o.rec.side, sha256: o.rec.sha256 }, place: o.place, saved: o.saved });
   }
@@ -255,7 +284,7 @@ export function App() {
       .then((d) => {
         const list = runsFromShare(d);
         if (!list.length) throw new Error("分享資料沒有量測值");
-        loadRuns(list, false);
+        loadRuns(list, false, withThk);
         // 還原分享當時選的項目與元件範圍；資料裡已沒有的群組或元件不套用
         const v = viewFromShare(d, list[0]);
         if (v.metric) setMetric(v.metric);
@@ -276,7 +305,7 @@ export function App() {
     }
     const doe = doeSampleRun();
     setRuns((old) => [...old, doe].slice(-MAX_RUNS));
-    setMeta((m) => ({ ...m, [doe.id]: { ...NO_META, trace: { ...trace } } }));
+    setMeta((m) => ({ ...m, [doe.id]: { ...NO_META, trace: { ...trace, stencil: String(doe.cfg.stencil) } } }));
     setRunId(doe.id);
     setScope({ group: "ALL", comp: null, from: 1, to: 0 });
   }
@@ -311,6 +340,8 @@ export function App() {
     try {
       const r = await runFromFile(name, bytes, place ? { ...opt, place: place.parsed, side: place.side } : opt);
       localSrc.current.set(r.id, { name, bytes, opt });
+      // 已知厚度（橫排時回答的、換座標檔前填的）直接帶入製程資料，不必再填一次
+      const base = opt.stencil ? withThk(r) : NO_META;
       const extra = place ? { notes: [placeNote(place)], place: { part: place.rec.part, rev: place.rec.rev } } : { notes: [] as string[], place: null };
       if (replaceId != null && runs.some((x) => x.id === replaceId)) {
         // 換座標檔：同一個本機檔重新讀取，取代原回合，製程資料保留
@@ -323,7 +354,7 @@ export function App() {
         localSrc.current.delete(replaceId);
         setRunId(r.id);
         resetView();
-      } else loadRuns([r], false, { ...NO_META, ...extra });
+      } else loadRuns([r], false, { ...base, ...extra });
     } catch (err) {
       const code = err && typeof err === "object" ? (err as { code?: string }).code : "";
       if (code === "stencil" || code === "height_unit" || code === "decimal_sep") setFileAsk({ name, bytes, need: code, opt, msg: err instanceof Error ? err.message : "" });
@@ -335,7 +366,7 @@ export function App() {
   function pickLocalPlace(p: LocalPlace | null) {
     setLocalPlace(p);
     const src = run ? localSrc.current.get(run.id) : undefined;
-    if (run && src) openFile(src.name, src.bytes, src.opt, p, run.id);
+    if (run && src) openFile(src.name, src.bytes, stencilOf(cur.trace) == null ? src.opt : { ...src.opt, stencil: Number(run.cfg.stencil) }, p, run.id);
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -487,7 +518,9 @@ export function App() {
               onPickPlace={pickLocalPlace}
               onRegisterPlace={() => setShowRecords("place")}
               cloudGen={cloudGen}
+              onStencilDone={commitStencil}
               onStart={() => {
+                commitStencil();
                 setStarted(true);
                 setLayer("l1");
               }}
@@ -594,7 +627,7 @@ export function App() {
         <ErrorBoundary what="鋼板設定" onClose={() => setShowStencil(false)}>
           <StencilModal
             run={run}
-            onChange={(next) => setRuns((old) => old.map((r) => (r.id === next.id ? next : r)))}
+            onChange={onStencilRun}
             onClose={() => setShowStencil(false)}
           />
         </ErrorBoundary>
@@ -828,6 +861,8 @@ function LoadPage(props: {
   onPickPlace: (p: LocalPlace | null) => void;
   onRegisterPlace: () => void;
   cloudGen?: number;
+  /** 鋼板厚度欄填完（離開欄位）：套到計算 */
+  onStencilDone: () => void;
   onStart: () => void;
 }) {
   const { run, facts, trace, setTrace, check } = props;
@@ -907,6 +942,7 @@ function LoadPage(props: {
                   type={f.type}
                   value={trace[f.key]}
                   onChange={f.auto ? undefined : (e) => setTrace({ ...trace, [f.key]: e.target.value })}
+                  onBlur={f.key === "stencil" ? props.onStencilDone : undefined}
                   aria-required={f.required}
                   disabled={!run}
                   readOnly={f.auto || props.locked.includes(f.key)}
@@ -917,7 +953,7 @@ function LoadPage(props: {
             ))}
           </div>
           {run && run.sample && (
-            <button type="button" className="btn ghost" onClick={() => setTrace(SAMPLE_TRACE)}>
+            <button type="button" className="btn ghost" onClick={() => setTrace({ ...SAMPLE_TRACE, stencil: String(run.cfg.stencil) })}>
               填入範例值
             </button>
           )}
@@ -926,6 +962,7 @@ function LoadPage(props: {
           <p className="complete">
             追溯性完整度：必填 {check.filled}／{check.required} 已填
           </p>
+          {check.invalid.map((x) => <p key={x} className="err" role="alert">{x}</p>)}
           {check.missing.length > 0 && <p className="mute small">還沒填：{check.missing.join("、")}</p>}
           <button type="button" className="btn primary" disabled={!check.ready || noSpec} onClick={props.onStart}>
             ③ 開始分析 →
@@ -1820,7 +1857,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
             </tr>
             <tr>
               <th>追溯資訊</th>
-              <td>{traceLine(props.trace).join("，")}{props.trace.lot.trim() ? `，批號 ${props.trace.lot.trim()}` : ""}，鋼板 {props.trace.stencil.trim() || "未填"} µm</td>
+              <td>{traceLine(props.trace).join("，")}{props.trace.lot.trim() ? `，批號 ${props.trace.lot.trim()}` : ""}，鋼板 {String(props.run.cfg.stencil)} µm</td>
             </tr>
             <tr>
               <th>分析範圍</th>

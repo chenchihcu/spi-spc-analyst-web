@@ -27,10 +27,20 @@ export const TRACE_FIELDS: readonly TraceField[] = [
 
 export const EMPTY_TRACE: TraceInfo = { part: "", rev: "", side: "", stencil: "", workOrder: "", lot: "", date: "", time: "", qty: "" };
 
+/** 鋼板厚度合理範圍（µm）；計算與畫面共用 */
+export const STENCIL_MIN_UM = 30, STENCIL_MAX_UM = 300;
+/** 製程資料的鋼板厚度文字 → µm；沒填、不是數字或超出範圍回 null */
+export function stencilOf(t: TraceInfo): number | null {
+  const n = t.stencil.trim() === "" ? NaN : Number(t.stencil);
+  return n >= STENCIL_MIN_UM && n <= STENCIL_MAX_UM ? n : null;
+}
+
 export interface TraceCheck {
   required: number;
   filled: number;
   missing: string[];
+  /** 有填但不能用的欄位說明 */
+  invalid: string[];
   /** 數量的來源說明；還沒有量測資料時為 null */
   qtyNote: string | null;
   ready: boolean;
@@ -39,8 +49,9 @@ export interface TraceCheck {
 export function checkTrace(t: TraceInfo, boardsInData: number): TraceCheck {
   const req = TRACE_FIELDS.filter((f) => f.required);
   const missing = req.filter((f) => !t[f.key].trim()).map((f) => f.label);
+  const invalid = t.stencil.trim() && stencilOf(t) == null ? [`鋼板厚度要在 ${STENCIL_MIN_UM}–${STENCIL_MAX_UM} µm`] : [];
   const qtyNote = boardsInData > 0 ? `數量 ${boardsInData} 片，依量測資料的板數自動算出` : null;
-  return { required: req.length, filled: req.length - missing.length, missing, qtyNote, ready: missing.length === 0 && boardsInData > 0 };
+  return { required: req.length, filled: req.length - missing.length - invalid.length, missing, invalid, qtyNote, ready: !missing.length && !invalid.length && boardsInData > 0 };
 }
 
 /** 數量一律取量測資料的板數（沒有資料時留空），蓋掉任何人工或舊紀錄的值 */
