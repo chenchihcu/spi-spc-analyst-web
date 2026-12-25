@@ -1,5 +1,6 @@
 /* domain/import.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { NUMF, autoMap, normH, safeId } from "../../lib/import-schema.mjs";
+import { orderRows, unwrapMidnight } from "./board-order.mjs";
 import { ALL_GRP, S } from "./state.mjs";
 import { parseNumInput } from "./num-parse.mjs";
 /* ============ CSV ============ */
@@ -221,6 +222,8 @@ function buildRows(tab,map,opts={},sub=5){
   }
 
   if(!rawRows.length)throw new Error("沒有可用的數值列");
+  /* 只有時間、沒有日期（parseDt 補成 1970-01-01）：跨過午夜的往後算一天，先後與間隔才對 */
+  const midnight=rawRows.every(r=>r.ts==null||Math.abs(r.ts)<172800000)&&unwrapMidnight(rawRows);
 
   if(!hasBoardCol){
     if(rawRows.some(r=>r.ts!=null))rawRows.sort((a,b)=>(a.ts??0)-(b.ts??0));
@@ -251,11 +254,8 @@ function buildRows(tab,map,opts={},sub=5){
     rows=[...mapLast.values()];
   }
 
-  if(rows.some(r=>r.ts!=null)){
-    const first={};
-    rows.forEach(r=>{if(r.ts!=null&&(first[r.board]==null||r.ts<first[r.board]))first[r.board]=r.ts;});
-    rows.sort((a,b)=>(first[a.board]??0)-(first[b.board]??0));
-  }
+  /* 板序由整個檔案決定一次；有時間就依時間 */
+  rows=orderRows(rows,mets,rows.some(r=>r.ts!=null));
 
   let placeInfo=null;
   if(o.place&&o.place.items){
@@ -355,6 +355,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
-  return{rows,metrics:mets,info,read:{skippedRows,noPadRows,guessedVolume,ambiguousSample}}}
+  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,guessedVolume,ambiguousSample}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };
