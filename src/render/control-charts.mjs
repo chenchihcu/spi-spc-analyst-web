@@ -3,7 +3,7 @@ import { METRICS, S, calcAcfPacf, f, scopeLabel, xbarSigTxt } from "../core/core
 import { clickOpts, hasData } from "./overview.mjs";
 import { esc } from "../ui/data-import.mjs";
 import { $, css } from "../next/dom.mjs";
-import { baseOpts, getExtStats, mk, withLimits } from "../ui/shell.mjs";
+import { baseOpts, getExtStats, mk, withLimits } from "../next/shell.mjs";
 /* ---------- 管制圖 ---------- */
 function drawCtrl(id,mini,context=null){const A=context?.A||S.A,c=context?.chart||S.chart,ng=css("--ng"),acc=css("--accent"),ink=css("--muted"),s2=css("--series2"),okc=css("--ok");
   const clicks=labs=>context?{onClick:(e,_,ch)=>{const hit=ch.getElementsAtEventForMode(e,"index",{intersect:false},true)[0];if(hit)context.onBoard(ch.data.labels[hit.index])}}:clickOpts(labs);

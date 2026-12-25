@@ -4,7 +4,7 @@ import { renderFM } from "./issues.mjs";
 import { hasData } from "./overview.mjs";
 import { esc } from "../ui/data-import.mjs";
 import { $, css } from "../next/dom.mjs";
-import { ZCOL, baseOpts, chartCaptionFontPx, charts, mk, zoneRect } from "../ui/shell.mjs";
+import { ZCOL, baseOpts, chartCaptionFontPx, charts, mk, zoneRect } from "../next/shell.mjs";
 /* ---------- 柏拉圖 ---------- */
 function drawPareto(id, dim){
   dim = dim || (document.getElementById("selParetoDim") ? document.getElementById("selParetoDim").value : "defect");

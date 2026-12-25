@@ -5,13 +5,13 @@ import { ALL_GRP, AN_STORE, DEF_SPECS, FACT, FIELDS, METRICS, PART_SPEC_METRICS,
 import { __set_pmapCache, renderPmap, renderTab } from "../render/issues.mjs";
 import { specDownloadInfo } from "../render/print.mjs";
 import { T, build3D, pos3D, updateGrid3dWarn } from "../render/view3d.mjs";
-import { setSub, stickyH } from "./boot-share.mjs";
+import { setSub, stickyH } from "../next/boot-share.mjs";
 import { setTab } from "../next/comp-scope.mjs";
 import { PLACE_MAX_MM, PLACE_SPAN_MIN_MM, X, XLSX_ENTRY_MAX, XLSX_LIM, XLSX_TOTAL_MAX, colIdx, decodeBytes, detectSide, inflateCapped, parsePlacement, placeSizeErr, placeUnitWarn, r0, unpivotWide, unzipEntries, xlDate, xlsxTable, xlsxTotal, xmlDoc } from "../domain/measure-file.mjs";
 import { $, $$, OFFLINE } from "../next/dom.mjs";
 import { partHint, placeSideHolds } from "./place-proof.mjs";
 import { LOAD_ERROR, RecDB, __set_LAST_PLACE_SYNC, fmtTime, recWhere, refreshLayoutRow, runSrc, saveBytes, sha256Hex, updateLoadStates } from "./records-db.mjs";
-import { __set_F_SIG, __set_detGen, applyStencil, busy, charts, fillSelect, legacyHpct, legacyHpctNote, perfSpan, persist, probeLegacyHpct, recompute, runBusy, syncControls } from "./shell.mjs";
+import { __set_F_SIG, __set_detGen, applyStencil, busy, charts, fillSelect, legacyHpct, legacyHpctNote, perfSpan, persist, probeLegacyHpct, recompute, runBusy, syncControls } from "../next/shell.mjs";
 /* ---------- 資料與規格 ---------- */
 /* ---------- 規格設定：規格一律由使用者定義並存成料號規格（範例資料使用內建示範規格） ---------- */
 const SPEC_ROWS=[["volume","體積","%"],["height","高度","µm"],["hpct","高度 % 鋼板厚","%"],["area","面積","%"],["offx","X 偏移","µm"],["offy","Y 偏移","µm"]];
