@@ -1,6 +1,6 @@
 /* 新版面的資料接口：畫面元件只呼叫這裡的函式，不直接碰統計核心的共用狀態 S。
    統計一律交給統計核心，問題數與不良 PPM 取 currentAnalysisResult()，與報告、匯出同一份。
-   共用狀態 S 只在這裡設定（setScope）；同步計算以 isolated() 借用後還原（健檢 M9），只有非同步匯出與 3D 保留 S。 */
+   共用狀態 S 只在這裡設定（setScope）；同步計算以 isolated() 借用後還原（健檢 M9），只有非同步匯出保留 S。 */
 import { DEF_SPECS, FACT, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, autoMap, buildRows, calcAcfPacf, calcCaCpQuadrant, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, parseAOI, parseGRR, sampleAOI, sampleGRR, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, csvTable, detectIssues, guessOpts, isWide, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecToState, sampleData } from "../core/core.mjs";
 import { decodeBytes, detectSide, parsePlacement, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId, updatePadCoverageState } from "../core/core.mjs";
@@ -15,7 +15,9 @@ import { LocalRec, RecDB, adminUsersList, setAdminRole, correctionChoices, layou
 import { deepClean } from "../next/boot-share.mjs";
 import { saveControlledPlacement } from "../ui/data-import.mjs";
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
-import { T as T3, build3D, dispose3D, drawCrossSectionProfile, ensureThree, loadScript, render3D } from "../render/view3d.mjs";
+import { diag3D, ensureThree, loadScript } from "../render/view3d.mjs";
+import { createViewer } from "../render/sim3d-scene.mjs";
+import { simPart, simTerrain, simView } from "../render/sim3d-view.mjs";
 import { generateReportPdfBlob, snap3dFile } from "../render/problem-map.mjs";
 import { pdfFileName } from "../render/print.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -989,49 +991,46 @@ export function sharePackOf(run, aoi, view) {
   return { kind: "spi-share", v: 1, created: Date.now(), app: el ? el.textContent : "", runs: [{ name: run.name, rows: run.rows, metrics: run.metrics, cfg, info: null, aoi: aoi || null }], view: { metric: view.metric, group: view.group, comp: view.comp || null, board: null, cur: 0, cmp: false } };
 }
 
-/* ---------- 3D 錫膏模擬：繪圖與側欄沿用現行版 render/view3d.mjs（同一份程式），這裡只設定狀態與板序 ---------- */
-const SIM_KEYS = ["colorMode", "sim3dMode", "comp3dMode", "exag", "ghost", "bridgeWarn", "csAxis"];
-function prep3d(run, scope, o) {
-  const { rows } = setScope(run, scope, { metric: o.metric || "volume" });
-  S.A = analyze(S);
-  S.F = issuesOf(rows);
-  for (const k of SIM_KEYS) if (o[k] !== undefined) S[k] = o[k];
-  S.tab = "sim3d";
-  const boards = S.A.boards || [];
-  S.board = o.board && boards.includes(o.board) ? o.board : S.A.worst ? S.A.worst.board : boards[0] || null;
-  if (S.selectedPad && S.selectedPad.board !== S.board) S.selectedPad = null;
-  return { board: S.board, boards: [...boards], worst: S.A.worst ? S.A.worst.board : null };
+/* ---------- 3D 錫膏模擬：資料由 render/sim3d-view.mjs 產生（互動檢視、快照與 PDF 同一份），畫面在 sim3d.tsx ---------- */
+/** 一片板的 3D 資料。o：{ metric（板面位置圖目前的項目，決定最差板）, board, color } */
+function sim3dViewRaw(run, scope, o) {
+  setScope(run, scope, { metric: o.metric || "volume" });
+  return simView(S, analyze(S), o.boards || o.board, o.color);
 }
-/** 第一次顯示：載入 three.js、建立場景並畫出目前板（與現行版切到「3D 模擬」頁相同） */
-export async function show3d(run, scope, o) {
-  try { await ensureThree(); } catch { /* 載不到時由 render3D 顯示原因 */ }
-  const r = prep3d(run, scope, o); // 載入期間其他畫面可能改過共用狀態，載完再設一次
-  await render3D();
-  return { ...r, ok: Boolean(T3.ok) };
+/** 全板地形。o：{ boards: 板名陣列或 null（全部）, metric: volume｜height｜area, base: peer｜target } */
+function sim3dTerrainRaw(run, scope, o) {
+  setScope(run, scope, { metric: o.metric });
+  const A = analyze(S);
+  return simTerrain(S, A, o.boards || A.boards, { metric: o.metric, base: o.base });
 }
-/** 換板、著色、外觀等設定改變：只重建場景 */
-export function rebuild3d(run, scope, o) {
-  const r = prep3d(run, scope, o);
-  if (T3.ok) build3D();
-  return { ...r, ok: Boolean(T3.ok) };
+/** 零件特寫。o：{ boards, comp: 零件在模型裡的位置, metric } */
+function sim3dPartRaw(run, scope, o) {
+  setScope(run, scope, { metric: o.metric });
+  const A = analyze(S);
+  return simPart(S, A, o.boards || A.boards, o.comp, o.metric);
 }
-/** 剖面切換 X／Y 軸：只重畫剖面圖 */
-export function redrawProfile(axis) {
-  S.csAxis = axis;
-  drawCrossSectionProfile(S.selectedPad);
+/** 載入 three.js 並回傳；失敗時丟出例外，由畫面顯示原因與重試 */
+export async function loadThree() {
+  if (!window.THREE) await ensureThree();
+  if (!window.THREE) throw new Error("3D 元件載入失敗");
+  return window.THREE;
 }
-/** 離開畫面時釋放 WebGL；下次進來重新掛上滑鼠與觸控操作 */
-export function dispose3d() {
-  dispose3D();
-  T3._eventsBound = false;
-}
+export { createViewer, diag3D };
 /** 本板 vs 全體：各元件群組在全部板與本板的平均（與現行版「本板 vs 全體」圖同一算法） */
 function boardVsAllRaw(run, scope, metric, board) {
   const { rows } = setScope(run, scope, { metric });
   const A = analyze(S), m = A.m;
-  const groups = [...new Set(rows.map((r) => r.group))];
-  const avg = (f) => { const v = rows.filter((r) => f(r) && r[m] != null).map((r) => r[m]); return v.length ? mean(v) : null; };
-  return { metric: m, groups, all: groups.map((g) => avg((r) => r.group === g)), board: groups.map((g) => avg((r) => r.group === g && r.board === board)) };
+  // 一次走完所有列：群組多、板數多時（十萬筆以上）逐群組重掃會讓換板變慢
+  const at = new Map();
+  for (const r of rows) {
+    let e = at.get(r.group);
+    if (!e) at.set(r.group, (e = { all: [], board: [] }));
+    if (r[m] == null) continue;
+    e.all.push(r[m]);
+    if (r.board === board) e.board.push(r[m]);
+  }
+  const g = [...at.values()], avg = (v) => (v.length ? mean(v) : null);
+  return { metric: m, groups: [...at.keys()], all: g.map((e) => avg(e.all)), board: g.map((e) => avg(e.board)) };
 }
 
 /* ---------- AI 診斷：請求、串流與去識別化沿用現行版 ui/ai.mjs（aiAnalyzeStream，同一份程式） ---------- */
@@ -1085,7 +1084,7 @@ export { adminUsersList, setAdminRole, partSpecBodyCheck, aiModelOptions, checkA
 
 /* ---------- 共用狀態 S 的隔離（健檢 M9） ----------
  * 同步的計算函式（畫面 render 期間呼叫）借用 S 算完就還原，不留下改動；
- * 只有非同步匯出與 3D 檢視會刻意保留 S。這樣匯出 PDF 等待載入的空檔裡，畫面重算不會把匯出用的狀態換掉。 */
+ * 只有非同步匯出會刻意保留 S。這樣匯出 PDF 等待載入的空檔裡，畫面重算不會把匯出用的狀態換掉。 */
 function isolated(fn) {
   return (...args) => {
     const saved = { ...S };
@@ -1115,6 +1114,9 @@ export const computeDoe = isolated(computeDoeRaw);
 export const grrSample = isolated(grrSampleRaw);
 export const computeGrr = isolated(computeGrrRaw);
 export const boardVsAll = isolated(boardVsAllRaw);
+export const sim3dView = isolated(sim3dViewRaw);
+export const sim3dTerrain = isolated(sim3dTerrainRaw);
+export const sim3dPart = isolated(sim3dPartRaw);
 export const aiPromptOf = isolated(aiPromptOfRaw);
 export const aiPreview = isolated(aiPreviewRaw);
 /** 測試用：目前共用狀態是哪個回合、哪個量測項目（驗證同步計算不會留下改動） */
