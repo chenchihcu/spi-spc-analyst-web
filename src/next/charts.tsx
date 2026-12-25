@@ -6,7 +6,7 @@ import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/t
 import { fmt } from "../app/format.mts";
 export { tickPlan, tickShown, xLabels };
 
-/** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Cpk、T²）：指到的板號（各圖畫同一條垂直參考線）
+/** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Ppk、T²）：指到的板號（各圖畫同一條垂直參考線）
     與放大的板序範圍（order 裡的位置，含頭尾）。沒有 Provider 時各圖照常獨立。 */
 export interface BoardLink {
   lab: string | null;

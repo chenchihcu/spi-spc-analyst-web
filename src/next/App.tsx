@@ -2008,7 +2008,7 @@ function ItemPage(props: {
   const { item } = props;
   const flagged = item.main.pts.filter((p) => p.flagged).length;
   const flagged2 = item.second ? item.second.pts.filter((p) => p.flagged).length : 0;
-  // 板序連動：管制圖、滑動視窗 Cpk、T² 共用「指到的板」與「放大範圍」；板序換了（換管制圖或焊墊）就取消放大
+  // 板序連動：管制圖、滑動視窗 Ppk、T² 共用「指到的板」與「放大範圍」；板序換了（換管制圖或焊墊）就取消放大
   const boardOrder = useMemo(() => item.main.pts.map((p) => p.lab), [item.main]);
   const orderKey = boardOrder.join("\u0001");
   const [hoverLab, setHoverLab] = useState<string | null>(null);
@@ -2144,7 +2144,7 @@ function boardShare(v: string) {
 }
 const specNum = (sp: { lsl?: unknown; usl?: unknown } | null | undefined, k: "lsl" | "usl") => (sp && typeof sp[k] === "number" && Number.isFinite(sp[k]) ? (sp[k] as number) : null);
 
-/** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk（與現行版「製程能力」頁同一組函式） */
+/** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk（與現行版「製程能力」頁同一組函式） */
 function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
   const nm = x.normal;
@@ -2193,12 +2193,13 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
       <div className="vstack">
         <div className="card" data-testid="padcpk">
           <div className="card-head">
-            <h2>焊墊 Cpk 排行</h2>
+            <h2>焊墊 Ppk 排行</h2>
           </div>
           <p className="small" data-testid="padcpk-summary">
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
-          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Cpk" label={`${item.label} 焊墊 Cpk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
+          <p className="mute small">Ppk 用每個焊墊跨板的整體標準差計算</p>
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
         </div>
         <div className="card" data-testid="sided">
           <div className="card-head">
@@ -2234,23 +2235,23 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                 cls={valid.map((p) => (ZONE[p.zone] || ["", "dot"])[1])}
                 names={valid.map((p) => p.key)}
                 xLabel="準度偏移 Ca (%)"
-                yLabel="精密度 Cp"
+                yLabel="精密度 Pp"
                 label="製程能力四象限圖"
                 refY={1.33}
-                refYLabel="Cp 1.33"
+                refYLabel="Pp 1.33"
                 refXs={[-25, 25]}
                 refXLabels={["Ca −25%", "Ca +25%"]}
                 xRange={[-xLim, xLim]}
                 yRange={[0, yMax]}
                 testid="cacp-chart"
               />
-              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；灰橫線 Cp 1.33，紅直虛線 Ca ±25%</Legend>
+              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；灰橫線 Pp 1.33，紅直虛線 Ca ±25%；Pp 用整體標準差計算</Legend>
             </>
           )}
         </div>
         <div className="card" data-testid="roll">
           <div className="card-head">
-            <h2>滑動視窗 Cpk 趨勢</h2>
+            <h2>滑動視窗 Ppk 趨勢</h2>
             <span className="charts">
               <label>
                 視窗
@@ -2265,7 +2266,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
             </span>
           </div>
           {roll.insufficient ? (
-            <p className="mute">{roll.reason || "板數不足，無法計算滑動 Cpk"}</p>
+            <p className="mute">{roll.reason || "板數不足，無法計算滑動 Ppk"}</p>
           ) : (
             <>
               <p className="small" data-testid="roll-level">
@@ -2282,8 +2283,8 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
                   {roll.noSpec?.length ? `；${roll.noSpec.join("、")} 沒有雙邊規格，沒有列入` : ""}
                 </p>
               )}
-              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Cpk" label="滑動視窗 Cpk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
-              <Legend>藍線是各視窗的 Cpk，紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Ppk" label="滑動視窗 Ppk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
+              <Legend>藍線是各視窗的 Ppk（用視窗內全部資料的整體標準差計算），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}
         </div>
@@ -2600,15 +2601,15 @@ const T2_DIMS: readonly [string, string][] = [
 ];
 
 /** 板序自相關（ACF）與偏自相關（PACF）：各板平均的序列，超出 95% 信賴帶的落後期標紅 */
-/** 滑動 Cpk 的水準結論：先說幾個視窗低於 1.00／1.33，再說趨勢，避免全部不合格卻只寫「趨勢平穩」 */
+/** 滑動 Ppk 的水準結論：先說幾個視窗低於 1.00／1.33，再說趨勢，避免全部不合格卻只寫「趨勢平穩」 */
 function rollLevel(cpks: (number | null)[]) {
   const v = cpks.filter((c): c is number => c != null && Number.isFinite(c));
   if (!v.length) return "";
   const lt1 = v.filter((c) => c < 1).length, lt133 = v.filter((c) => c < 1.33).length;
-  if (lt1 === v.length) return `全部 ${v.length} 個視窗的 Cpk 都低於 1.00（最低 ${fmt(Math.min(...v))}）。`;
+  if (lt1 === v.length) return `全部 ${v.length} 個視窗的 Ppk 都低於 1.00（最低 ${fmt(Math.min(...v))}）。`;
   if (lt1) return `${v.length} 個視窗中 ${lt1} 個低於 1.00（最低 ${fmt(Math.min(...v))}）。`;
   if (lt133) return `${v.length} 個視窗都在 1.00 以上，其中 ${lt133} 個低於 1.33。`;
-  return `全部 ${v.length} 個視窗的 Cpk 都達到 1.33。`;
+  return `全部 ${v.length} 個視窗的 Ppk 都達到 1.33。`;
 }
 
 /** 自相關結論：整體檢定（Ljung-Box）與個別落後期一起說，避免「p＝0.023 卻寫沒有自相關」這類互相矛盾的句子 */
@@ -2825,7 +2826,7 @@ function ZoomBar(props: { order: string[] }) {
       {r ? (
         <>
           <span>
-            放大：{props.order[r[0]]}–{props.order[r[1]]}（{r[1] - r[0] + 1} / {props.order.length} 片，管制圖、滑動視窗 Cpk、T² 同步）
+            放大：{props.order[r[0]]}–{props.order[r[1]]}（{r[1] - r[0] + 1} / {props.order.length} 片，管制圖、滑動視窗 Ppk、T² 同步）
           </span>
           <button type="button" className="link" onClick={() => link.setRange(null)}>
             顯示全部

@@ -696,7 +696,7 @@ function computeControlExtRaw(run, scope, pick) {
   return { acf, t2, dims };
 }
 
-/** 第 2 層的製程能力延伸：常態機率圖、盒鬚圖、焊墊 Cpk 排行、分側 PPM／DPMO、Ca–Cp 四象限、滑動視窗 Cpk。
+/** 第 2 層的製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk。
  *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
 function computeCapExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
@@ -718,17 +718,17 @@ function computeCapExtRaw(run, scope, pick) {
     for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
     box = box.slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
-  // 焊墊 Cpk 排行（前 15）
+  // 焊墊 Ppk 排行（前 15）
   const V = advAnalyze(S, A);
   const padCpk = { total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
   // 分側 PPM／DPMO：逐列用該群組的規格，與總覽的超規 % 同一個算法
   const specOfRow = (r) => specOfGroup(S, r.group, m), srows = S.rows.filter((r) => inScopeS(r));
   const sided = formatSidedPpmBlock(computeSidedPpmBlock(srows, null, m, { boards: [...new Set(srows.map((r) => r.board))], specFor: specOfRow }), fmtPpm);
-  // Ca–Cp 四象限：單一元件時依焊墊、單一群組時依元件、全部時依群組
+  // Ca–Pp 四象限：單一元件時依焊墊、單一群組時依元件、全部時依群組
   const keyFn = S.comp ? (r) => r.pad || r.pin || "焊墊" : S.group && S.group !== "ALL" ? (r) => compKeyOf(r) : (r) => r.group;
   const unit = S.comp ? "焊墊" : S.group && S.group !== "ALL" ? "元件" : "群組";
   const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn, specOfRow);
-  // 滑動視窗 Cpk
+  // 滑動視窗 Ppk
   const roll = calcRollingCpkByGroup(A.rows, A.boards, m, specOfRow, pick.win || 5);
   return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
 }
