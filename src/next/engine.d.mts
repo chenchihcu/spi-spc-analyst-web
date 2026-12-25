@@ -157,7 +157,7 @@ export interface CapExt {
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
-  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; pts: { lab: string; cp: number | null; cpk: number | null; n: number }[] };
+  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
 }
 export function computeCapExt(run: Run, scope: Scope, pick: { metric: string; boxBy: string; win: number }): CapExt;
 export interface FmEvidence { ok: boolean; kind: string; d: string; txt: string; ref: number[] }

@@ -1,5 +1,5 @@
 /* render/capability.mjs：由 src/ui/app.mjs 的單一閉包依區段拆出（P1-2 階段 3）。 */
-import { METRICS, PENDING_VERIFY_LABEL, S, adVerdict, advAnalyze, calcCaCpQuadrant, calcRollingCpk, compKeyOf, computeSidedPpmBlock, f, fmtPpm, fmtSpecSpan, formatSidedPpmBlock, hasTwoSpec, inScopeS, invPhi, isAllGrp, isNumLim, quant, scopeLabel, scopeParts, scopeSpecGroup, specOfGroup, stabilityCaveat } from "../core/core.mjs";
+import { METRICS, PENDING_VERIFY_LABEL, S, adVerdict, advAnalyze, calcCaCpQuadrant, calcRollingCpkByGroup, compKeyOf, computeSidedPpmBlock, f, fmtPpm, fmtSpecSpan, formatSidedPpmBlock, hasTwoSpec, inScopeS, invPhi, isAllGrp, isNumLim, quant, scopeLabel, scopeParts, scopeSpecGroup, specOfGroup, stabilityCaveat } from "../core/core.mjs";
 import { V, __set_V } from "./advanced.mjs";
 import { capCls, goPad, hasData, kpi } from "./overview.mjs";
 import { setCompFromShortcut } from "../next/comp-scope.mjs";
@@ -147,7 +147,7 @@ function buildCaCpChartCfg(res,colors){
   const yMax=res.softYMax||3.5;
   const maxAbsCa=Math.max(40,...valid.map(p=>Math.abs(p.ca)));
   const xLim=Math.min(150,Math.ceil(maxAbsCa/10)*10);
-  // Cpk = 1.33 等值曲線：Cp = 1.33 / (1 - |Ca|/100)
+  // Ppk = 1.33 等值曲線：Pp = 1.33 / (1 - |Ca|/100)；這張圖的 σ 是整體標準差
   const isoPts=[];
   for(let ca=-Math.min(95,xLim);ca<=Math.min(95,xLim);ca+=5){
     const cp=1.33/(1-Math.abs(ca)/100);
@@ -161,20 +161,20 @@ function buildCaCpChartCfg(res,colors){
         pointStyle:valid.map(p=>p.capped?"triangle":"circle"),
         backgroundColor:valid.map(p=>colMap[p.zone]||colors.s2),
         borderColor:valid.map(p=>colMap[p.zone]||colors.s2)},
-      {type:"line",label:"Cpk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
-      {type:"line",label:"Cp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
+      {type:"line",label:"Ppk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
+      {type:"line",label:"Pp = 1.33",data:[{x:-xLim,y:1.33},{x:xLim,y:1.33}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = −25%",data:[{x:-25,y:0},{x:-25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0},
       {type:"line",label:"Ca = +25%",data:[{x:25,y:0},{x:25,y:yMax}],borderColor:colors.grid,borderDash:[3,3],borderWidth:1,pointRadius:0}
     ]},
     options:baseOpts({
       scales:{
         x:{min:-xLim,max:xLim,title:{display:true,text:"準度偏移 Ca (%)",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}},
-        y:{min:0,max:yMax,title:{display:true,text:"精密度 Cp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
+        y:{min:0,max:yMax,title:{display:true,text:"精密度 Pp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
       },
       plugins:{legend:{display:false},tooltip:{filter:i=>i.datasetIndex===0,callbacks:{label:i=>{
         const p=i.raw&&i.raw.meta;if(!p)return"";
         const zLbl={healthy:"健康製程",offCenter:"偏心可調回",highVar:"變異過大",both:"雙重失控"}[p.zone]||"";
-        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Cp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Cpk ${f(p.cpk,2)} · ${zLbl}`;
+        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Pp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Ppk ${f(p.cpk,2)} · ${zLbl}`;
       }}}}
     })
   };
@@ -192,10 +192,10 @@ function renderCaCpQuadrant(){
     return;
   }
   const c=res.counts;
-  const asymNote=res.asymmetricTarget?" · Ca 以規格中點計算，與 Cpk 嚴格對應":"";
+  const asymNote=res.asymmetricTarget?" · Ca 以規格中點計算，與 Ppk 嚴格對應":"";
   const capNote=res.pts.some(p=>p.capped)?` · 縱軸軟上限 ${f(res.softYMax,1)}`:"";
   if(sub)sub.textContent=`${METRICS[A.m].short} · ${res.pts.length} 個${unitLbl}（健康 ${c.healthy} · 偏心 ${c.offCenter} · 變異大 ${c.highVar} · 雙失控 ${c.both}）${asymNote}${capNote}`;
-  if(msg){msg.hidden=!c.zeroVar;if(c.zeroVar)msg.textContent=`另有 ${c.zeroVar} 個${unitLbl}變異為零，未繪製於 Cp 軸。`;}
+  if(msg){msg.hidden=!c.zeroVar;if(c.zeroVar)msg.textContent=`另有 ${c.zeroVar} 個${unitLbl}變異為零，未繪製於 Pp 軸。`;}
   const colors={ok:css("--ok"),warn:css("--warn"),acc:css("--accent"),ng:css("--ng"),s2:css("--series2"),grid:css("--grid"),muted:css("--muted")};
   mk("cCaCp",buildCaCpChartCfg(res,colors));
 }
@@ -204,8 +204,8 @@ function buildRollingCpkChartCfg(res,colors){
   return{
     type:"line",
     data:{labels:labs,datasets:[
-      {label:"Cpk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
-      {label:"Cp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
+      {label:"Ppk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
+      {label:"Pp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
       {label:"1.33 合格",data:labs.map(()=>1.33),borderColor:colors.ok,borderDash:[6,4],borderWidth:1.2,pointRadius:0},
       {label:"1.00 警戒",data:labs.map(()=>1.0),borderColor:colors.ng,borderDash:[6,4],borderWidth:1.2,pointRadius:0}
     ]},
@@ -220,13 +220,11 @@ function renderRollingCpk(){
   const A=S.A,sub=$("#rollCpkSub"),msg=$("#rollCpkMsg");
   const wSel=+$("#selRollWin")?.value||5;
   const res=getExtStats("rollcpk",()=>{
-    const byB=new Map();
-    for(const r of A.rows){let l=byB.get(r.board);if(!l){l=[];byB.set(r.board,l)}l.push(r[A.m])}
-    return calcRollingCpk(A.boards.map(b=>({lab:b,vals:byB.get(b)||[]})),A.sp,wSel);
+    return calcRollingCpkByGroup(A.rows,A.boards,A.m,r=>specOfGroup(S,r.group,A.m),wSel);
   },String(wSel));
   if(!res||res.insufficient){
     if(sub)sub.textContent=`${METRICS[A.m].short} · ${scopeLabel(S)}`;
-    if(msg){msg.hidden=false;msg.textContent=res&&res.reason||"板數不足，無法計算滑動 Cpk";}
+    if(msg){msg.hidden=false;msg.textContent=res&&res.reason||"板數不足，無法計算滑動 Ppk";}
     mk("cRollCpk",{type:"line",data:{labels:[],datasets:[]},options:baseOpts()});
     return;
   }
@@ -246,7 +244,7 @@ function renderPadCpkRank(){
   const pc=V.padCpk.slice(0,15);$("#pcSub").textContent=`${METRICS[A.m].short} · ${V.padCpk.length} 個焊墊位置中 ${V.padCpk.filter(p=>p.cpk<1.33).length} 個 < 1.33`;
   $("#cPadCpk").parentElement.style.height=Math.max(260,pc.length*24+60)+"px";
   mk("cPadCpk",{type:"bar",data:{labels:pc.map(p=>p.pad),datasets:[{data:pc.map(p=>p.cpk),backgroundColor:pc.map(p=>p.cpk<1?ng:p.cpk<1.33?warn:ok)}]},
-    options:baseOpts({indexAxis:"y",scales:{x:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}}},y:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()},autoSkip:false},grid:{display:false}}},plugins:{legend:{display:false},vlines:{lines:[{v:1,c:ng,t:"1.00"},{v:1.33,c:warn,t:"1.33"}]},tooltip:{callbacks:{label:i=>{const p=pc[i.dataIndex];return`Cpk ${f(p.cpk)} · 平均 ${f(p.mean,1)} · σ ${f(p.sd,2)} · ${p.group}`}}},
+    options:baseOpts({indexAxis:"y",scales:{x:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()}}},y:{ticks:{color:ink,font:{family:"IBM Plex Mono",size:chartCaptionFontPx()},autoSkip:false},grid:{display:false}}},plugins:{legend:{display:false},vlines:{lines:[{v:1,c:ng,t:"1.00"},{v:1.33,c:warn,t:"1.33"}]},tooltip:{callbacks:{label:i=>{const p=pc[i.dataIndex];return`Ppk ${f(p.cpk)} · 平均 ${f(p.mean,1)} · σ ${f(p.sd,2)} · ${p.group}`}}},
       onClick:(e,els)=>{if(els[0])goPad(pc[els[0].index].pad)},onHover:(e,els,ch)=>{ch.canvas.style.cursor=els.length?"pointer":"default"}}})});
   /* 最差焊墊所屬元件：一鍵把分析範圍縮到該元件（已在單一元件範圍時不顯示） */
   const box=$("#pcScope");if(box){const inS=inScopeS,worst=pc[0],r0=worst&&!S.comp?S.rows.find(r=>r.pad===worst.pad&&r.comp!=null&&r.comp!==""&&inS(r)):null,k=r0&&compKeyOf(r0);
@@ -255,8 +253,8 @@ function renderPadCpkRank(){
 }
 function renderSidedPpmBlock(){
   if(!$("#sidedPpmKpis")||!hasData())return;
-  const curSp=specOfGroup(S,scopeSpecGroup(S),S.metric),rows=S.rows.filter(r=>inScopeS(r));
-  const sided=computeSidedPpmBlock(rows,curSp,S.metric,{boards:[...new Set(rows.map(r=>r.board))]});
+  const rows=S.rows.filter(r=>inScopeS(r));
+  const sided=computeSidedPpmBlock(rows,null,S.metric,{boards:[...new Set(rows.map(r=>r.board))],specFor:r=>specOfGroup(S,r.group,S.metric)});
   const fmtSide=formatSidedPpmBlock(sided,fmtPpm);
   $("#sidedPpmKpis").innerHTML=kpi("低於下限 PPM",fmtSide.belowLslPpm,"")+kpi("高於上限 PPM",fmtSide.aboveUslPpm,"")+kpi("合併事件 DPMO",fmtSide.eventDpmo,"")+kpi("合併板 DPMO",fmtSide.boardDpmo,"");
   if($("#sidedPpmNote"))$("#sidedPpmNote").textContent=fmtSide.note||"";
