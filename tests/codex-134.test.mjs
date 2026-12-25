@@ -83,3 +83,60 @@ test("第 1 項：取代回合保留原 cfg 開孔／階梯／幾何／規格，
   assert.deepEqual(rethk.cfg.specs.volume, { lsl: 55, usl: 145, tgt: 100 }, "換厚度不丟規格");
 });
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, what, ms = 60000) {
+  const t0 = Date.now();
+  for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("等不到：" + what); await sleep(20); }
+}
+const btn = (d, txt) => [...d.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
+function setVal(w, el, v) {
+  const proto = el.tagName === "SELECT" ? w.HTMLSelectElement.prototype : w.HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+  el.dispatchEvent(new w.Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+}
+async function answerAsk(w, d, values, text) {
+  const ask = await until(() => { const a = d.querySelector("[data-testid=file-ask]"); return a && text.test(a.textContent) && a; }, "補填詢問 " + text);
+  const inputs = [...ask.querySelectorAll("input")];
+  assert.equal(inputs.length, values.length, `詢問欄位數：${ask.textContent}`);
+  inputs.forEach((inp, i) => setVal(w, inp, values[i]));
+  const submit = [...ask.querySelectorAll("button")].find((b) => b.type === "submit");
+  await until(() => !submit.disabled, "可送出");
+  submit.click();
+}
+
+test("第 3、4 項：換座標檔途中缺開孔尺寸，補填後沿用座標檔取代原回合", async () => {
+  const h = await createCloudHarness();
+  await h.upload({ kind: "place", part: "LP", rev: "V1", side: "TOP", unit: "mm", name: "LP_TOP.csv" },
+    "RefDes,X,Y,PartType,Layer\nC1,10,20,C0402,TOP\nC2,14,20,C0402,TOP\nU1,30,25,QFN16,TOP\n");
+  const head = ["Component ID", "PAD ID"];
+  for (let b = 1; b <= 2; b++) head.push(`Height(mm)${b}`, `Volume(mm)${b}`, `Area(mm)${b}`);
+  const csv = [head.join(","), "C1,1,0.12,0.03,0.25,0.12,0.03,0.25", "C2,1,0.12,0.03,0.25,0.12,0.03,0.25", "U1,1,0.12,0.03,0.25,0.12,0.03,0.25"].join("\n") + "\n";
+  const html = await renderNextHtml({ minify: false });
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", pretendToBeVisual: true, beforeParse(w) {
+    installBrowserCloud(w, h);
+    Object.assign(w, { ReadableStream, TextDecoder });
+    Object.defineProperty(w, "crypto", { configurable: true, value: globalThis.crypto });
+  } });
+  const w = dom.window, d = w.document;
+  try {
+    const inp = await until(() => d.querySelector("input[aria-label='選擇 SPI 量測檔']"), "檔案欄");
+    const buf = enc(csv);
+    Object.defineProperty(inp, "files", { configurable: true, value: [{ name: "zsf_TOP.csv", arrayBuffer: async () => buf.buffer.slice(0) }] });
+    inp.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await answerAsk(w, d, ["120"], /鋼板厚度/);
+    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5", "0.5", "0.5"], /開孔尺寸/); // C1、C2、U1
+    await until(() => d.querySelector(".readout") && !d.querySelector("[data-testid=file-ask]"), "載入完成");
+    assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/);
+
+    const panel = await until(() => d.querySelector("[data-testid=local-place]"), "受控座標檔區塊");
+    setVal(w, panel.querySelector("[aria-label=座標檔料號]"), "LP");
+    const use = await until(() => [...panel.querySelectorAll("li")].find((li) => /LP V1 TOP/.test(li.textContent)), "列出座標檔");
+    await until(() => { const b = btn(use, "使用"); return b && !b.disabled && b; }, "使用按鈕").then((b) => b.click());
+    await answerAsk(w, d, ["0.5", "0.5", "0.5", "0.5"], /C0402/); // C0402、QFN16
+    await until(() => { const r = d.querySelector(".readout"); return r && /座標檔：LP V1 TOP/.test(r.textContent) && !d.querySelector("[data-testid=file-ask]"); }, "補填後套用座標檔");
+    assert.match(d.querySelector("[data-testid=runs]").textContent, /已載入 1 個回合/, "取代原回合，不多一個");
+  } finally {
+    dom.window.close();
+    h.close();
+  }
+});
