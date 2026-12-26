@@ -154,23 +154,24 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
                   <td className="num">
                     {pair(l.te[0], l.te[1], 1)}
                     {arrow(l.teTrend)}
-                    {l.teP != null && <span className="mute small"> {fmtPv(l.teP)}</span>}
+                    {l.comparable && (l.teP != null ? <span className="mute small"> {fmtPv(l.teP)}，差 {l.teDiff >= 0 ? "+" : ""}{fmt(l.teDiff, 1)} 個百分點</span> : <span className="mute small"> 無法檢定</span>)}
                   </td>
                   <td className="num">{pair(l.cv[0], l.cv[1], 1)}</td>
                   <td className="num">
                     {pair(l.ppk[0], l.ppk[1])}
                     {arrow(l.ppkTrend)}
+                    {l.comparable && (l.untestable.includes("Ppk") ? <span className="mute small"> 無法檢定</span> : <span className="mute small"> 差 {l.ppkDiff >= 0 ? "+" : ""}{fmt(l.ppkDiff, 2)}</span>)}
                   </td>
                   <td className="num">
                     {fmtInt(l.ppm[0])} → {fmtInt(l.ppm[1])}
                     {arrow(l.ppmTrend)}
-                    {l.ppmP != null && <span className="mute small"> {fmtPv(l.ppmP)}</span>}
+                    {l.comparable && (l.ppmP != null ? <span className="mute small"> {fmtPv(l.ppmP)}，差 {l.ppmDiff >= 0 ? "+" : ""}{fmtInt(l.ppmDiff)} PPM</span> : <span className="mute small"> 無法檢定</span>)}
                   </td>
                   <td>
-                    <span className={"pill " + ({ 改善: "ok", 惡化: "ng", 有好有壞: "warn" } as Record<string, string>)[l.verdict]}>{l.verdict}</span>
-                    {(l.better.length > 0 || l.worse.length > 0) && (
+                    <span className={"pill " + (({ 改善: "ok", 惡化: "ng", 有好有壞: "warn" } as Record<string, string>)[l.verdict] || "na")}>{l.verdict}</span>
+                    {(l.better.length > 0 || l.worse.length > 0 || l.untestable.length > 0) && (
                       <div className="mute small">
-                        {[l.better.length ? "改善：" + l.better.join("、") : "", l.worse.length ? "惡化：" + l.worse.join("、") : ""].filter(Boolean).join("；")}
+                        {[l.better.length ? "改善：" + l.better.join("、") : "", l.worse.length ? "惡化：" + l.worse.join("、") : "", l.untestable.length ? "無法檢定：" + l.untestable.join("、") : ""].filter(Boolean).join("；")}
                       </div>
                     )}
                   </td>
