@@ -264,7 +264,7 @@ export function SettingsModal(props: {
               })}
             </div>
 
-            <h4 className="set-h4">{meta.label} 配額上限</h4>
+            <h4 className="set-h4">全站配額上限（所有服務商共用，NVIDIA 不計日次）</h4>
             <div className="form">
               {(Object.keys(LIMITS) as LimitKey[]).map((k) => {
                 const off = k === "monthlyUsdLimit" && Boolean(meta.free);
@@ -294,13 +294,13 @@ export function SettingsModal(props: {
               <UsageBar bar={bars.daily} label={meta.label} testid="ai-bar-daily" />
               <UsageBar bar={bars.monthly} label={meta.label} testid="ai-bar-monthly" />
             </div>
-            <div className="chips" data-testid="ai-all-usage" aria-label="各服務商今日呼叫次數">
+            <div className="chips" data-testid="ai-all-usage" aria-label="全站今日呼叫次數">
               {provIds.map((p) => {
                 const u = (p === act ? usage : null) || (AI_SERVER_META[p] && (AI_SERVER_META[p].usage as Usage | null)) || null;
                 const dl = Number((cfg.providers[p] || {}).dailyReqLimit) || 20;
                 return (
                   <span key={p} className={"chip" + (p === act ? " on" : "")}>
-                    {AI_PROVIDERS_META[p].label}：<b className="mono">{(u && u.dailyRequests) || 0}/{dl}</b> 次／日
+                    {AI_PROVIDERS_META[p].label}：{p === "nvidia" ? "不計日次" : <><b className="mono">{(u && u.dailyRequests) || 0}/{dl}</b> 次／日（全站）</>}
                   </span>
                 );
               })}

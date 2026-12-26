@@ -319,7 +319,9 @@ function crossValidate(A){
     X.push({k:"短期 vs 長期變異",src:"Ppk ÷ Cpk",st:"na",ev:ppkAvailable&&cpkUnavailable?"無法計算（Cpk 無法估計）":"無法計算（無 Cpk / Ppk）"});
     if(cpkUnavailable)X.push({k:"能力指標可信度",src:"管制狀態 × 能力",st:stabilityUnavailable?"na":"warn",ev:stabilityUnavailable?`製程穩定性無法判定（${A.xs&&A.xs.reason||"X̄ 圖界限不可用"}）`:"Cpk 無法估計；Ppk 僅代表當期長期變異"});
   }else if(A.cap){const ratio=A.cap.ratio!=null?A.cap.ratio:A.cap.ppk/A.cap.cpk,c=A.cap.ppk;
-    X.push({k:"製程能力",src:A.cap.mixed?"Cpk / Ppk（逐元件群組，取最差）":"Cpk / Ppk",st:c>=1.33?"ok":c>=1?"warn":"ng",ev:`${A.cap.mixed?`最差群組 ${A.cap.worst}：`:""}Cpk ${A.cap.cpk.toFixed(2)}（95% 信賴區間 ${A.cap.ci[0].toFixed(2)} – ${A.cap.ci[1].toFixed(2)}，以板數計）、Ppk ${A.cap.ppk.toFixed(2)}；預估 ${fmtPpm(A.cap.ppmExp)} PPM${A.cap.mixed&&isFinite(A.cap.ppmExpAll)?`；全部群組加權預估 ${fmtPpm(A.cap.ppmExpAll)} PPM`:""}`});
+    // N8：CI 無法估計（有效板數不足）不得判 ok，也不得印 NaN
+    const ciOk=isFinite(A.cap.ci[0])&&isFinite(A.cap.ci[1]);
+    X.push({k:"製程能力",src:A.cap.mixed?"Cpk / Ppk（逐元件群組，取最差）":"Cpk / Ppk",st:c>=1.33?(ciOk?"ok":"warn"):c>=1?"warn":"ng",ev:`${A.cap.mixed?`最差群組 ${A.cap.worst}：`:""}Cpk ${A.cap.cpk.toFixed(2)}（${ciOk?`95% 信賴區間 ${A.cap.ci[0].toFixed(2)} – ${A.cap.ci[1].toFixed(2)}，以板數計`:"95% 信賴區間無法估計，板數不足"}）、Ppk ${A.cap.ppk.toFixed(2)}；預估 ${fmtPpm(A.cap.ppmExp)} PPM${A.cap.mixed&&isFinite(A.cap.ppmExpAll)?`；全部群組加權預估 ${fmtPpm(A.cap.ppmExpAll)} PPM`:""}`});
     X.push({k:"短期 vs 長期變異",src:A.cap.mixed?`Ppk ÷ Cpk（最差群組 ${A.cap.worst}）`:"Ppk ÷ Cpk",st:!isFinite(ratio)?"na":ratio>=.9?"ok":ratio>=.75?"warn":"ng",ev:!isFinite(ratio)?"無法計算":`比值 ${ratio.toFixed(2)}，${A.stable===null?"製程穩定性無法判定":ratio<.9?"板與板之間存在額外變異，與管制圖"+(unstable?"判異結果一致":"未判異結果不一致，建議檢查子群組定義"):"板間變異不顯著"+(unstable?"，但管制圖判異：可能為少數板的局部異常":"")}`});
     X.push({k:"能力指標可信度",src:"管制狀態 × 能力",st:stabilityUnavailable?"na":unstable?"warn":"ok",ev:stabilityUnavailable?`製程穩定性無法判定（${A.xs&&A.xs.reason||"X̄ 圖界限不可用"}），能力指標僅代表當期資料` :unstable?"製程未在統計管制下，Cpk 僅代表當期資料，不宜作為長期能力承諾":"製程穩定，能力指標可用於預測"});
   }

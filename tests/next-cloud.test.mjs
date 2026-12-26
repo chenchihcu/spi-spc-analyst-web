@@ -206,7 +206,7 @@ test("雲端紀錄回合的匯出與分享：匯出前確認紀錄狀態（非�
 
     // 有效紀錄：不用確認，檔名照舊；報告寫明套用的座標檔
     (await exportBtn("rep-md")).click();
-    await until(() => /^已下載 spi-spc-report\.md$/.test(msg()), "有效紀錄直接下載");
+    await until(() => /^已開始下載 spi-spc-report\.md，請確認瀏覽器下載清單$/.test(msg()), "有效紀錄直接下載");
     assert.equal(asked.length, 0);
     const rep = await got[got.length - 1].blob.text();
     assert.match(rep, /已套用元件中心座標檔：PW V1/);
@@ -222,7 +222,7 @@ test("雲端紀錄回合的匯出與分享：匯出前確認紀錄狀態（非�
     assert.match(asked[0], /此回合是「歷史修正前版本」紀錄，不在預設匯出範圍。\n\n仍要匯出？檔名會加註「歷史修正前版本」。/);
     answer = true;
     (await exportBtn("board-csv")).click();
-    await until(() => /^已下載 /.test(msg()), "確認後下載");
+    await until(() => /^已開始下載 /.test(msg()), "確認後下載");
     assert.match(got[got.length - 1].name, /-歷史修正前版本\.csv$/);
 
     // 讀不到紀錄狀態：停止匯出

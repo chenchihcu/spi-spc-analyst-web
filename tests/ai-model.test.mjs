@@ -244,7 +244,7 @@ test('回覆達 length 上限時附加截斷提示', async () => {
   assert.match(text, /回覆已達長度上限/);
 });
 
-test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿不阻擋 Antigravity）', async () => {
+test('D1 全站共用使用量追蹤與雙維度限額攔截（B3-08：OpenAI 額滿 Antigravity 也擋）', async () => {
   const DB = createD1Stub();
   const envWithDb = { ...ENV, DB };
 
@@ -274,17 +274,18 @@ test('D1 各平台獨立使用量追蹤與雙維度限額攔截（OpenAI 額滿�
   assert.equal(err3.usage.dailyRequests, 2);
   assert.equal(err3.usage.monthlyTotalTokens, 4000);
 
-  // 4. 此時切換至 Antigravity 平台，獨立配額未滿，應正常 200 通過並獨立計數
+  // 4. 此時切換至 Antigravity 平台：全站日次已滿（2/2），不得換 provider 繞過
   const rAgy = await postWithCapture(envWithDb, {
     headers: { 'X-AI-Provider': 'antigravity' },
     usage: { prompt_tokens: 600, completion_tokens: 400, total_tokens: 1000 },
   });
-  assert.equal(rAgy.res.status, 200);
+  assert.equal(rAgy.res.status, 429);
+  assert.equal(JSON.parse(rAgy.text).code, 'daily_limit_exceeded');
   const agyGet = await handleAnalyze(new Request('https://spi.example/api/analyze?provider=antigravity'), envWithDb, USER);
   const agyData = await agyGet.json();
   assert.equal(agyData.provider, 'antigravity');
-  assert.equal(agyData.usage.dailyRequests, 1);
-  assert.equal(agyData.usage.monthlyTotalTokens, 1000);
+  assert.equal(agyData.usage.dailyRequests, 2, 'Antigravity 顯示全站日次');
+  assert.equal(agyData.usage.monthlyTotalTokens, 4000, '月 token 全站共用');
   assert.equal(agyData.providers.openai.usage.dailyRequests, 2);
 
   // 5. 調高 OpenAI 每日次數上限至 10，但把每月 Token 上限調為 3500（低於目前已用 4000），應觸發每月 Token 上限 429
@@ -838,7 +839,7 @@ test('NVIDIA：站方 NVIDIA_API_KEY；伺服器無金鑰回 400；OpenAI 與 An
   }
 });
 
-test('NVIDIA：免費帳號費用累計為 0，用量與配額鍵和其他服務商分開', async () => {
+test('NVIDIA：免費帳號費用累計為 0，不計日次、用量鍵與全站配額分開（B3-08）', async () => {
   const db = createD1Stub();
   const env = { DB: db, NVIDIA_API_KEY: 'nv-srv' };
   const r = await postWithCapture(env, {
@@ -848,7 +849,7 @@ test('NVIDIA：免費帳號費用累計為 0，用量與配額鍵和其他服務
   assert.equal(r.res.status, 200);
   const data = await (await handleAnalyze(new Request('https://spi.example/api/analyze?provider=nvidia'), env, USER)).json();
   assert.equal(data.provider, 'nvidia');
-  assert.equal(data.providers.nvidia.usage.dailyRequests, 1);
+  assert.equal(data.providers.nvidia.usage.dailyRequests, 0, 'NVIDIA 不計日次');
   assert.equal(data.providers.nvidia.usage.monthlyTotalTokens, 1500000);
   assert.equal(data.providers.nvidia.usage.monthlyUsd, 0);
   assert.deepEqual(data.providers.nvidia.pricing, { inputPerM: 0, outputPerM: 0 });

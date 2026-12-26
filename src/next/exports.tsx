@@ -82,7 +82,8 @@ async function deliver(filename: string, data: string | Uint8Array | Blob): Prom
       // PDF 與圖片：直接下載（文字檔才加 BOM，見 browserDownload）
       downloadBlob(filename, data);
     } else browserDownload(filename, data);
-    return "已下載 " + filename;
+    // C15：瀏覽器下載無法確認完成，只能說已開始，請使用者確認下載清單
+    return "已開始下載 " + filename + "，請確認瀏覽器下載清單";
   }
   await d.save({ filename, data });
   return "已儲存 " + filename;
@@ -311,7 +312,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
           {made && (
             <div className="charts">
               <input readOnly value={made.url} aria-label="分享連結" onFocus={(e) => e.target.select()} data-testid="share-url" />
-              <button type="button" className="btn" onClick={() => navigator.clipboard && navigator.clipboard.writeText(made.url).then(() => setMsg("已複製連結"))}>
+              <button type="button" className="btn" onClick={() => { if (!navigator.clipboard) { setMsg("這個瀏覽器不能自動複製，請點連結欄全選後複製"); return; } navigator.clipboard.writeText(made.url).then(() => setMsg("已複製連結")).catch(() => setMsg("複製失敗，請點連結欄全選後複製")); }}>
                 複製
               </button>
               <button type="button" className="btn" onClick={() => revoke(made.id)} disabled={busy} data-testid="share-revoke">

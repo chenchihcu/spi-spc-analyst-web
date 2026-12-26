@@ -447,7 +447,7 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和共用匯出函式相
       assert.equal(n.blob.type, c.blob.type, k + " 檔案類型");
       if (process.env.DUMP_EXPORTS && (await body(n)) !== (await body(c))) { fs.writeFileSync("/tmp/n-" + c.name, await body(n)); fs.writeFileSync("/tmp/c-" + c.name, await body(c)); continue; }
       assert.equal(await body(n), await body(c), k + " 內容");
-      await until(() => /^已下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
+      await until(() => /^已開始下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
     }
     // 內容不是空的：報告有判定
     assert.match(await body(nGot.find((g) => /report/.test(g.name))), /整體判定：/);
@@ -468,7 +468,7 @@ test("第 5b 批 匯出：11 種檔案的檔名與內容和共用匯出函式相
       const n = await until(() => nGot.length > m0 && nGot[nGot.length - 1].name && nGot[nGot.length - 1], "新版面範圍 " + k);
       assert.equal(await body(n), await body(c), k + " 範圍內容");
       if (k === "iss-csv") assert.notEqual(await body(n), allIss, "範圍改變後問題清單跟著變");
-      await until(() => /^已下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
+      await until(() => /^已開始下載 /.test(d.querySelector("[data-testid=exp-msg]").textContent), k + " 完成訊息");
     }
   } finally {
     dom.window.close();
