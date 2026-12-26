@@ -80,7 +80,7 @@ async function post(env, headers = {}) {
     return { res, text: await res.text(), calls };
   } finally { globalThis.fetch = real; }
 }
-const ENV = () => ({ DB: createD1Stub(), OPENAI_API_KEY: "sk-openai", ANTIGRAVITY_API_KEY: "agy-key", NVIDIA_API_KEY: "nv-key" });
+const ENV = () => ({ DB: createD1Stub(), OPENAI_API_KEY: "sk-oa", ANTIGRAVITY_API_KEY: "agy-key", NVIDIA_API_KEY: "nv-key" });
 
 test("B3-08：日次全站共用（OpenAI 用滿後 Antigravity 也擋），NVIDIA 不計日次", async () => {
   const env = ENV();
@@ -111,7 +111,7 @@ test("B3-08：月費用全站共用（OpenAI 用量計入 Antigravity 的月上�
 });
 
 test("B3-09：OpenAI 缺 key 時不得把 ANTHROPIC_API_KEY 送往 OpenAI", async () => {
-  const env = { DB: createD1Stub(), ANTHROPIC_API_KEY: "sk-ant-secret" };
+  const env = { DB: createD1Stub(), ANTHROPIC_API_KEY: "sk-ant" };
   const r = await post(env);
   assert.equal(r.res.status, 400, "無 OPENAI_API_KEY 應回未設定");
   assert.match(JSON.parse(r.text).error, /OpenAI API Key/);
