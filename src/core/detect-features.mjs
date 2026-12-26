@@ -63,9 +63,9 @@ function detectFeatures(C){
       boards:topList(postB,10),subboard:subOf(R),group:"ALL",refdes:"全部元件",
       pads:`停線後首片板（${topList(postB,10)}），共 ${pauseDecayRes.events.length} 次停線`,
       observed:topList(pauseDecayRes.events.map(e=>`前板 ${e.prevBoard} 停線 ${e.pauseDurationMin} 分鐘 → 首板 ${e.postBoard}`),10),
-      limit:`建議安全靜置上限 ≤ ${pauseDecayRes.safeDwellLimitMin} 分鐘`,z:"不適用",p:"不適用",
+      limit:"安全靜置上限無法判定（未外推）",z:"不適用",p:"不適用",
       facts:[`檢出 ${pauseDecayRes.events.length} 次停線（≥ 15 分鐘），停線後首片焊墊平均體積較正常穩態板下降 ${pauseDecayRes.avgVolumeDropPct}%`],
-      cause:"錫膏長時間暴露於鋼網表面，溶劑揮發使黏度上升，導致脫模轉移效率驟降",conf:"高",action:`停線超過 ${pauseDecayRes.safeDwellLimitMin} 分鐘時，強制執行印刷機自動溶劑濕擦（Wet Wipe）與試刮印`,
+      cause:"錫膏長時間暴露於鋼網表面，溶劑揮發使黏度上升，導致脫模轉移效率驟降",conf:"高",action:"停線後首片先執行印刷機自動溶劑擦拭（Wet Wipe）與試刮印，確認後再量產；停線更久的影響未知",
       ev:evSeries("volume",null,postB,"各板實測平均體積（標示停線後首片）"),go:{tab:"adv"}})
   }
 

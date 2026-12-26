@@ -50,7 +50,10 @@ function compareMdFile(cmp, metric) {
   +R.map(x=>{const gLabel=x.g==="整體"&&x.comparable&&(x.b.ppkGroup||x.a.ppkGroup)?`整體（最差群組 ${x.a.ppkGroup&&x.b.ppkGroup&&x.a.ppkGroup!==x.b.ppkGroup?`A ${x.a.ppkGroup}、B ${x.b.ppkGroup}`:x.b.ppkGroup||x.a.ppkGroup}）`:x.g;
     const detail=(x.better&&x.better.length?"改善："+x.better.join("、"):"")+(x.better&&x.better.length&&x.worse&&x.worse.length?"；":"")+(x.worse&&x.worse.length?"惡化："+x.worse.join("、"):"");
     const verdictCell=detail?`${x.verdict}（${detail}）`:x.verdict;
-    return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${x.tTE?`（p ${f(x.tTE.p,3)}）`:""} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}${x.pD != null ? `（p ${f(x.pD,3)}）` : ""} | ${verdictCell} |`}).join("\n")
+    const teDiff=x.b.te-x.a.te, ppmDiff=(x.b.rate-x.a.rate)*1e6;
+    const teCell=x.comparable?(x.tTE&&isFinite(x.tTE.p)?`（p ${f(x.tTE.p,3)}，差 ${teDiff>=0?"+":""}${f(teDiff,1)} 個百分點）`:"（無法檢定）"):"";
+    const ppmCell=x.comparable?(x.pD!=null?`（p ${f(x.pD,3)}，差 ${ppmDiff>=0?"+":""}${Math.round(ppmDiff).toLocaleString("zh-Hant")} PPM）`:"（無法檢定）"):"";
+    return`| ${gLabel} | ${isFinite(x.a.ar)||isFinite(x.b.ar)?f(x.a.ar,2)+" → "+f(x.b.ar,2):"—"} | ${f(x.a.te,1)} → ${f(x.b.te,1)}${teCell} | ${f(x.a.cv,1)} → ${f(x.b.cv,1)} | ${f(x.a.ppk)} → ${f(x.b.ppk)} | ${fmtPpm(x.a.rate*1e6)} → ${fmtPpm(x.b.rate*1e6)}${ppmCell} | ${verdictCell} |`}).join("\n")
   +`\n\n## 問題偵測\n\n- A：${FA.length} 項（嚴重 ${FA.filter(x=>x.lv==="ng").length}）\n- B：${FB.length} 項（嚴重 ${FB.filter(x=>x.lv==="ng").length}）\n\n### B 仍存在的問題\n\n${FB.map(x=>`- ［${LVL[x.lv]}］${x.title}`).join("\n")||"- 無"}\n` };
 }
 

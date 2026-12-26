@@ -497,9 +497,12 @@ export async function exportFile(run, scope, kind, opts = {}) {
       try { await loadScript("vendor/chart-4.4.1.umd.min.js"); } catch { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"); }
     }
     const src = opts.src || null;
-    const res = await generateReportPdfBlob({ ...(kind === "rep-pdf-lite" ? { lite: true } : {}), ctx: { src, place: opts.place || null, sha: src && src.sha256 } });
+    const res = await generateReportPdfBlob({ ...(kind === "rep-pdf-lite" ? { lite: true } : {}), ctx: { src, place: opts.place || null, sha: src && src.sha256, readNotes: run.readNotes } });
     const base = pdfFileName(src);
-    return { filename: kind === "rep-pdf-lite" ? base.replace(/\.pdf$/i, "_lite.pdf") : base, data: res.blob };
+    const out = { filename: kind === "rep-pdf-lite" ? base.replace(/\.pdf$/i, "_lite.pdf") : base, data: res.blob };
+    // 精簡版實際大小照實回報；超過 5 MB 明說，不保證小於 5MB
+    if (kind === "rep-pdf-lite") out.note = `精簡版 PDF ${(res.blob.size / 1048576).toFixed(1)} MB${res.lite && res.lite.overLimit ? "，超過 5 MB，有些信箱可能收不到" : ""}`;
+    return out;
   }
   if (kind === "snap-3d") {
     const res = await snap3dFile(run.name);
