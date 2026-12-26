@@ -5,14 +5,14 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import worker, { handleRequest } from "../cloudflare/worker.mjs";
 import { handleHealth, markServerError } from "../lib/health.mjs";
-import { checkSite } from "../tools/site-health.mjs";
+import { checkSite, previousCheck } from "../tools/site-health.mjs";
 import { createCloudHarness } from "./_cloud-harness.mjs";
 
 const HOUR = 3600_000;
 const quiet = async (fn) => { const e = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = e; } };
 /** 每次換一個 DB 包裝，避開 30 秒快取 */
 const fresh = (env, over = {}) => ({ ...env, DB: { prepare: (q) => env.DB.prepare(q), batch: (s) => env.DB.batch(s) }, ...over });
-const health = async (env, now) => { const r = await handleHealth(new Request("https://x.test/api/health"), env, "v1", now); return { status: r.status, body: await r.json() }; };
+const health = async (env, now, q = "") => { const r = await handleHealth(new Request("https://x.test/api/health" + q), env, "v1", now); return { status: r.status, body: await r.json() }; };
 
 test("不必登入就能讀；正常回 200，內容只有是否正常與版本", async () => {
   const h = await createCloudHarness();
@@ -56,6 +56,14 @@ test("伺服器錯誤後 2 小時內回報異常，之後恢復；4xx 不算；�
   const now = Date.now();
   assert.equal((await health(fresh(h.env), now)).body.checks.noRecentErrors, false);
   assert.equal((await health(fresh(h.env), now + 2 * HOUR + 1000)).status, 200);
+
+  // 排程隔 7 小時才執行：帶上次檢查的時間，中間的錯誤不會漏掉；之後那次就不再重複
+  const later = now + 7 * HOUR, seen = (since) => health(fresh(h.env), later, `?since=${since}`);
+  assert.equal((await seen(now - HOUR)).body.checks.noRecentErrors, false);
+  assert.equal((await seen(now + HOUR)).status, 200);
+  const at = h.db.prepare("SELECT updated FROM stats WHERE key = 'server_error'").get().updated;
+  assert.equal((await seen(at)).status, 503, "與上次檢查同一毫秒的錯誤也算");
+  for (const bad of ["abc", "-1", "1e13", "", "99999999999999"]) assert.equal((await seen(bad)).status, 200, `不正確的時間「${bad}」用預設的 2 小時`);
   h.close();
 });
 
@@ -100,11 +108,28 @@ test("排程檢查：正常、瞬斷後恢復算正常；連不上、非預期�
   assert.match(down.message, /連不上網站（ECONNREFUSED）/);
   assert.match((await run([() => new Response("<h1>x</h1>", { status: 500 })])).message, /HTTP 500/);
   const bad = await run([reply({ ok: false, checks: { database: false, files: true, noRecentErrors: false } }, 503)]);
-  assert.match(bad.message, /資料庫無法讀取、最近 2 小時內發生過伺服器錯誤/);
+  assert.match(bad.message, /資料庫無法讀取、上次檢查之後發生過伺服器錯誤/);
   const past = await run([reply({ ok: false, checks: { database: true, files: true, noRecentErrors: false } }, 503)]);
   assert.deepEqual([past.ok, past.calls], [false, 1]);
   for (const r of [down, bad, past]) assert.ok(!r.message.includes("private-name"));
   assert.match((await checkSite("not a url")).message, /不是有效的網址/);
+});
+
+test("上次檢查的時間：取最近一次有結果的排程，不算這一次與取消的；查不到時往前看 24 小時", async () => {
+  const now = Date.parse("2026-12-26T00:00:00Z");
+  const list = [["9", null, "2026-12-26T00:00:00Z"], ["8", "cancelled", "2026-12-25T23:00:00Z"], ["7", "failure", "2026-12-25T17:00:00Z"], ["6", "success", "2026-12-25T10:00:00Z"]]
+    .map(([id, conclusion, created_at]) => ({ id: Number(id), conclusion, created_at }));
+  const ask = (fetchFn) => previousCheck({ runId: "9", token: "t", fetchFn, now });
+  let auth = "";
+  assert.equal(await ask(async (_u, o) => { auth = o.headers.Authorization; return Response.json({ workflow_runs: list }); }), Date.parse("2026-12-25T17:00:00Z"));
+  assert.equal(auth, "Bearer t");
+  assert.equal(await ask(async () => Response.json({ workflow_runs: [] })), now - 24 * HOUR);
+  const log = console.log; console.log = () => {};
+  try { assert.equal(await ask(async () => { throw new Error("x"); }), now - 24 * HOUR); } finally { console.log = log; }
+
+  let asked = "";
+  await checkSite(site, { since: 1234567890123, waitMs: 0, fetchFn: async (u) => { asked = String(u); return Response.json({ ok: true, version: "v1", checks: {} }); } });
+  assert.equal(new URL(asked).searchParams.get("since"), "1234567890123");
 });
 
 test("命令列：沒有金鑰（fork 的 PR）只警告；有金鑰卻讀不到網址要失敗；排程只有讀取權限", () => {

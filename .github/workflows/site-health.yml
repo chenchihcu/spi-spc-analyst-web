@@ -1,6 +1,6 @@
 name: Site health
 
-# 每小時檢查正式站；失敗時 GitHub 寄信給建立這個排程的帳號（使用者本人）。說明見 docs/site-health.md
+# 定時檢查正式站（排每小時一次，GitHub 實際常隔好幾小時）；失敗時 GitHub 寄信給建立這個排程的帳號（使用者本人）。說明見 docs/site-health.md
 on:
   schedule:
     - cron: '17 * * * *'
@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # 查上次檢查的時間
 
 concurrency:
   group: site-health
@@ -48,4 +49,6 @@ jobs:
           persist-credentials: false
 
       - name: Check production site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node tools/site-health.mjs .site-config/site-url.txt
