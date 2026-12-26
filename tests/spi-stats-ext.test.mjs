@@ -77,7 +77,8 @@ describe("Task 1: lib/spi-stats-ext.mjs 階段一純統計核心", () => {
     assert.equal(zRes.insufficient, false);
     assert.equal(zRes.uBar, 0);
     assert.equal(zRes.sigmaZ, 1);
-    assert.equal(zRes.pts[0].ucl, 0);
+    assert.equal(zRes.zeroDefects, true);
+    assert.ok(Math.abs(zRes.pts[0].ucl - 3 / 2) < 1e-12, "零不良 UCL 為 3/n 上界，不得全 0（N9）");
     assert.equal(zRes.pts[0].lcl, 0);
     assert.ok(Number.isFinite(zRes.pts[0].z));
 

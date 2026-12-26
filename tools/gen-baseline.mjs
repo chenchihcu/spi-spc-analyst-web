@@ -1,8 +1,10 @@
 // P1-2 改前／改後行為基準：對固定樣本跑統計核心並輸出 JSON（數值以 JSON 往返，雙精度逐位元保留）
-// 產生基準：node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json   （起始基準為 3092870）
-// 驗證新版：node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json （與基準逐項比對，有差異即非零退出）
+// 產生基準：node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json.gz.b64
+// 驗證新版：node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json.gz.b64 （與基準逐項比對，有差異即非零退出）
+// .gz.b64 為 gzip+base64 文字封裝（原 JSON 4.7MB 超過推送上限，壓縮後約 0.8MB）；內容逐位元不變，plain .json 仍可讀寫
 // 核心取得方式由 tests/_load.js 的 loadCore() 決定（拆分後改為模組匯入，此腳本與樣本不變）
 import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,9 +92,11 @@ export function generate() {
 if (process.argv[1] && process.argv[1].endsWith("gen-baseline.mjs")) {
   const a = process.argv.slice(2);
   const cur = JSON.stringify(generate());
-  if (a[0] === "--out") { writeFileSync(a[1], cur); console.log(`baseline written: ${a[1]} (${cur.length} bytes)`); }
+  const packed = (f) => f.endsWith(".gz.b64");
+  if (a[0] === "--out") { const data = packed(a[1]) ? gzipSync(cur, { level: 9 }).toString("base64") : cur; writeFileSync(a[1], data); console.log(`baseline written: ${a[1]} (${data.length} bytes)`); }
   else if (a[0] === "--check") {
-    const base = readFileSync(a[1], "utf8");
+    const raw = readFileSync(a[1], "utf8");
+    const base = packed(a[1]) ? gunzipSync(Buffer.from(raw.trim(), "base64")).toString("utf8") : raw;
     if (base === cur) { console.log("BASELINE IDENTICAL"); }
     else {
       const A = JSON.parse(base), B = JSON.parse(cur), diffs = [];

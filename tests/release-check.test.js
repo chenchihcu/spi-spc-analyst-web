@@ -37,7 +37,7 @@ function run(args, { testFailure = false, secret = false, htmlOverride = null, s
           if (homeFail) throw Object.assign(new Error('build'), { status: 1, stderr: 'vite build failed' });
           return JSON.stringify({ file: HOME_FILE, modules: srcExtra !== null ? [...HOME_MODULES, 'release-extra.mjs'] : HOME_MODULES }) + '\n';
         }
-        if (command === 'node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json') {
+        if (command === 'node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json.gz.b64') {
           if (baselineDiff) throw Object.assign(new Error('baseline'), { status: 1, stdout: 'BASELINE DIFF at:\n/compareRuns/x/specA' });
           return 'BASELINE IDENTICAL';
         }

@@ -93,11 +93,11 @@ try {
 // 4b. 統計輸出必須與基準檔逐位元一致（基準檔隨統計變更一併更新並說明原因）
 {
   try {
-    const r = execSync("node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const r = execSync("node tools/gen-baseline.mjs --check tests/fixtures/baseline-p1-2.json.gz.b64", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     put("baseline", "pass", [`FACT: ${String(r).trim()}`]);
   } catch (e) {
     const detail = String(e.stdout || e.stderr || e.message || "").trim().split("\n").slice(0, 4).join(" ").slice(0, 300);
-    put("baseline", "fail", [`FACT: 統計輸出與 tests/fixtures/baseline-p1-2.json 不一致 ${detail}`, "NEXT: 確認差異是預期的統計變更後，執行 node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json 並在 CHANGELOG 說明原因"]);
+    put("baseline", "fail", [`FACT: 統計輸出與 tests/fixtures/baseline-p1-2.json.gz.b64 不一致 ${detail}`, "NEXT: 確認差異是預期的統計變更後，執行 node tools/gen-baseline.mjs --out tests/fixtures/baseline-p1-2.json.gz.b64 並在 CHANGELOG 說明原因"]);
   }
 }
 // 5. 相依與環境

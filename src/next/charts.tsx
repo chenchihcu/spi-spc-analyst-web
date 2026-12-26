@@ -197,7 +197,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
   const vkeep = vBox.map((b, i) => vshow[i] && !refPos.some((p) => p && hit(p.box, b)));
   return (
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role={props.onBar ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length} data-w={W}>
-      {props.empty?.some(Boolean) && (
+      {(props.empty?.some(Boolean) || props.values.some((v) => !Number.isFinite(v))) && (
         <defs>
           <pattern id={hatchId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width={6} height={6} className="na-bg" />
@@ -215,10 +215,10 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
       {vals.map((v, i) => {
         const cx = cxOf(i), y0 = y(0), y1 = y(v);
         const vt = vtxt[i];
-        const isEmpty = !!props.empty?.[i];
+        const isEmpty = !!props.empty?.[i] || !Number.isFinite(props.values[i]);
         return (
           <g key={i}>
-            <rect x={cx - bw / 2} y={isEmpty ? y0 - 14 : Math.min(y0, y1)} width={bw} height={isEmpty ? 14 : Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} fill={isEmpty ? `url(#${hatchId})` : undefined} className={(isEmpty ? "na-bar" : props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} data-empty={isEmpty || undefined} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={props.tips?.[i] ?? `${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
+            <rect x={cx - bw / 2} y={isEmpty ? y0 - 14 : Math.min(y0, y1)} width={bw} height={isEmpty ? 14 : Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} fill={isEmpty ? `url(#${hatchId})` : undefined} className={(isEmpty ? "na-bar" : props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} data-empty={isEmpty || undefined} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={props.tips?.[i] ?? (isEmpty ? `${props.labels[i]}\n無資料` : `${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`)} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
             {vkeep[i] && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );
@@ -490,6 +490,8 @@ export function Lines(props: { labels: string[]; series: { name: string; values:
 /** 偏移向量圖：每點一支箭頭（偏移 × k），main 為整板平移的粗箭頭；bad 為真畫紅色。維持板面實際長寬比（S4） */
 export function Vectors(props: { pts: { x: number; y: number; dx: number; dy: number; bad: boolean }[]; k: number; main?: { x: number; y: number; dx: number; dy: number } | null; label: string; testid?: string }) {
   const [svgRef, W] = useFitWidth();
+  // A6：空資料不產 NaN 幾何，寫明無資料
+  if (props.pts.length === 0) return <p className="mute small" data-testid={props.testid} role="img" aria-label={props.label}>無資料，無法繪製偏移向量圖</p>;
   const xs = props.pts.map((p) => p.x), ys = props.pts.map((p) => p.y);
   const x0 = Math.min(...xs) - 3, x1 = Math.max(...xs) + 3, y0 = Math.min(...ys) - 3, y1 = Math.max(...ys) + 3;
   const P = 16, bw = Math.max(x1 - x0, 1e-6), bh = Math.max(y1 - y0, 1e-6);
@@ -559,7 +561,7 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
           </g>
         ))}
         {order.map((s, k) => (
-          <path key={k} className={(s.bad ? "pbad" : "pok") + (active.length && !pass(s) ? " out" : "")} fill="none" d={s.data.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("")} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${fmt(s.data[i], 1)}%`).join("\n")}`} />
+          <path key={k} className={(s.bad ? "pbad" : "pok") + (active.length && !pass(s) ? " out" : "")} fill="none" d={s.data.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(s.data[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(Math.max(0, Math.min(100, v))).toFixed(1)}` : "")).join("")} data-tip={`${s.label}\n${props.axes.map((a, i) => `${a} ${Number.isFinite(s.data[i]) ? fmt(s.data[i], 1) + "%" : "無資料"}`).join("\n")}`} />
         ))}
         {active.map((i) => (
           <rect key={"b" + i} className="pbrush" x={x(i) - 7} width={14} y={y(brush[i][1])} height={Math.max(2, y(brush[i][0]) - y(brush[i][1]))} />

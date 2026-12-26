@@ -44,7 +44,9 @@ function buildSpatialPoints(rows,metricKey,preRows){
 }
 const HIGH_DENSITY_3D_THRESHOLD=2500;
 function densityColor(d){
-  const v=Math.max(0,Math.min(1,Number.isFinite(+d)?+d:0));
+  // N18：密度未知（NaN/缺值）畫灰，不得以 0 密度（綠，附近沒有不良）代替
+  if(d==null||!Number.isFinite(+d))return "#94a3b8";
+  const v=Math.max(0,Math.min(1,+d));
   const c0=[16,185,129],c1=[245,158,11],c2=[239,68,68];
   const t=v<=0.25?v/0.25:(v-0.25)/0.75,a=v<=0.25?c0:c1,b=v<=0.25?c1:c2;
   const h=x=>Math.round(x).toString(16).padStart(2,"0");

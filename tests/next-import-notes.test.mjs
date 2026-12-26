@@ -132,7 +132,7 @@ test("日期格式衝突：同時出現兩種順序就先問，不靜默選一�
   assert.equal(core.parseCSV(mk(["2026/04/13", "2026/04/14"])).info.ambiguousDate, false);
   // 使用者選了日/月/年後：年尾列照選的讀，年在前的列仍照年月日讀
   const r = await load(mk(["2026/04/13", "14/04/2026"]), { dateOrder: "DMY" });
-  const ts = Object.fromEntries(r.rows.map((x) => [x.board, new Date(x.ts).toISOString().slice(0, 10)]));
+  const ts = Object.fromEntries(r.rows.map((x) => [x.board, new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(x.ts)]));
   assert.deepEqual(ts, { B1: "2026-04-13", B2: "2026-04-14" });
 });
 

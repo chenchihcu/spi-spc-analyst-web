@@ -16,6 +16,7 @@ function overallVerdict(st,F){
     if(A&&A.stable===null){const reason=`X̄ 管制穩定性無法判定：${A.xs&&A.xs.reason||"X̄ 圖界限不可用"}`,reasons=(v.reasons||[]).slice();if(!reasons.includes(reason))reasons.push(reason);const level=v.level==="ok"?"warn":v.level,label={ok:"正常",warn:"警示",ng:"異常"}[level];return{verdict:label,level,label,worst:v.worstCap,worstCap:v.worstCap,reasons}}
     return{verdict:v.label,level:v.level,label:v.label,worst:v.worstCap,worstCap:v.worstCap,reasons:v.reasons};
   }
+  if(!F.length&&!(st&&st.rows&&st.rows.length)&&!(st&&st.A&&st.A.N))return{verdict:"無法判定",level:"warn",label:"無法判定",worst:null,worstCap:null,reasons:["無量測資料，無法判定"]};
   const ngCards=F.filter(x=>x.lv==="ng"||x.level==="嚴重"),warnCards=F.filter(x=>x.lv==="warn"||x.level==="警示");
   let vLevel="ok",reasons=[];
   if(ngCards.length){vLevel="ng";reasons.push(`有 ${ngCards.length} 張嚴重問題卡`);}

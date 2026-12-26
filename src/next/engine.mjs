@@ -500,8 +500,13 @@ export async function exportFile(run, scope, kind, opts = {}) {
     const res = await generateReportPdfBlob({ ...(kind === "rep-pdf-lite" ? { lite: true } : {}), ctx: { src, place: opts.place || null, sha: src && src.sha256, readNotes: run.readNotes } });
     const base = pdfFileName(src);
     const out = { filename: kind === "rep-pdf-lite" ? base.replace(/\.pdf$/i, "_lite.pdf") : base, data: res.blob };
+    // C6：部分章節產生失敗不得包裝成完整成功——缺漏清單進 note，匯出訊息會顯示
+    const notes = [];
+    if (res.missingParts && res.missingParts.length) notes.push(`報告缺少 ${res.missingParts.length} 個部分（${res.missingParts.join("、")}），未包含在 PDF 內`);
+    if (res.missingGlyphs && res.missingGlyphs.length) notes.push(`有 ${res.missingGlyphs.length} 個字元以圖片補上`);
     // 精簡版實際大小照實回報；超過 5 MB 明說，不保證小於 5MB
-    if (kind === "rep-pdf-lite") out.note = `精簡版 PDF ${(res.blob.size / 1048576).toFixed(1)} MB${res.lite && res.lite.overLimit ? "，超過 5 MB，有些信箱可能收不到" : ""}`;
+    if (kind === "rep-pdf-lite") notes.push(`精簡版 PDF ${(res.blob.size / 1048576).toFixed(1)} MB${res.lite && res.lite.overLimit ? "，超過 5 MB，有些信箱可能收不到" : ""}`);
+    if (notes.length) out.note = notes.join("；");
     return out;
   }
   if (kind === "snap-3d") {

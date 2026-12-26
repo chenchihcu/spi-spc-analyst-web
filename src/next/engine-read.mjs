@@ -108,6 +108,7 @@ function readNotesOf(info, head) {
   if (info.dupPadRows) out.push(`覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.dupPadRows)} 筆沒有使用`);
   if (info.midnight) out.push("推定：只有時間沒有日期，依最長的停頓判斷跨過午夜，之後的板排在後面");
   if (info.noBoardCol) out.push(`推定：沒有板號欄，依焊墊重複的順序推定為 ${n(info.boards)} 片板，板間比較與趨勢只能參考`);
+  if (info.renamedGroups && info.renamedGroups.length) out.push(`改名：${info.renamedGroups.map((x) => `群組「${x.from}」與全部元件哨兵同名，改為「${x.to}」`).join("；")}，不與原有群組合併`);
   if (info.guessedVolume != null) out.push(`推定：找不到體積、高度、面積的欄名，把「${info.guessedVolume}」欄當成體積；共 ${head.length} 欄`);
   return out;
 }

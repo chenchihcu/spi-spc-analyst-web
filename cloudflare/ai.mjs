@@ -61,7 +61,9 @@ function getServerEnvKey(env, providerId) {
   if (!env) return '';
   if (providerId === 'antigravity') return String(env.ANTIGRAVITY_API_KEY || env.GEMINI_API_KEY || '').trim();
   if (providerId === 'nvidia') return String(env.NVIDIA_API_KEY || '').trim();
-  return String(env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY || '').trim();
+  // B3-09：OpenAI 只用 OPENAI_API_KEY；缺 key 時回空字串由呼叫端回未設定，
+  // 不得把 ANTHROPIC_API_KEY 當 OpenAI key 送往 OpenAI 端點（部署 env 是否設 OPENAI_API_KEY 未驗證）。
+  return String(env.OPENAI_API_KEY || '').trim();
 }
 
 // 用量與上限讀寫失敗時 fail-closed 擋下分析（清單外高嚴重度 #3）：成本閘門讀不到用量就放行等於沒有上限。
@@ -91,16 +93,32 @@ function parseHeaderLimits(req) {
   }
 }
 
+// B3-08（Roy 定）：AI 配額全站共用 20 次/日、$5/月，換 provider 不得繞過；
+// NVIDIA 免費且不計日次，用量另記 ai:nvidia:* 只供顯示，不佔全站日次/月配額。
+// 全站鍵沿用原 OpenAI 鍵（ai:*）；Antigravity 舊鍵（ai:antigravity:*）在讀取時併入全站用量，
+// 避免切換當日/當月已用量被低估（預留仍只寫全站鍵，舊鍵為固定偏移）。
 function providerStorageKeys(user, day, month, provider = 'openai') {
   const p = normProvider(provider);
-  const pfx = p === 'openai' ? 'ai' : `ai:${p}`;
+  const pfx = p === 'nvidia' ? 'ai:nvidia' : 'ai';
   const kDayReq = `${pfx}:d:${user}:${day}:req`;
   const kMonReq = `${pfx}:m:${user}:${month}:req`;
   const kMonIn = `${pfx}:m:${user}:${month}:in_tok`;
   const kMonOut = `${pfx}:m:${user}:${month}:out_tok`;
   const kMonCost = `${pfx}:m:${user}:${month}:ucost`;
-  const kLimits = p === 'openai' ? `ai_limits:${user}` : `ai_limits:${p}:${user}`;
+  const kLimits = `ai_limits:${user}`;
   return { kDayReq, kMonReq, kMonIn, kMonOut, kMonCost, kLimits };
+}
+
+// 切換全站配額前的 Antigravity 舊用量鍵（只讀併入，不再寫入）
+function legacyAntigravityKeys(user, day, month) {
+  const pfx = 'ai:antigravity';
+  return {
+    kDayReq: `${pfx}:d:${user}:${day}:req`,
+    kMonReq: `${pfx}:m:${user}:${month}:req`,
+    kMonIn: `${pfx}:m:${user}:${month}:in_tok`,
+    kMonOut: `${pfx}:m:${user}:${month}:out_tok`,
+    kMonCost: `${pfx}:m:${user}:${month}:ucost`,
+  };
 }
 
 async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai') {
@@ -126,20 +144,34 @@ async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai'
     return { limits, usage, keys, dbError: true };
   }
 
+  // 全站用量 = 全站鍵 + Antigravity 舊鍵（NVIDIA 只讀自己的鍵）；legacy 為舊鍵偏移，
+  // 預留上限要先扣掉它，總量才不會超過全站上限。
+  const legacy = p === 'nvidia' ? null : legacyAntigravityKeys(user, day, month);
+  const legacyUsage = { dailyRequests: 0, monthlyInputTokens: 0, monthlyOutputTokens: 0, monthlyUcost: 0 };
   try {
+    const qKeys = [keys.kDayReq, keys.kMonReq, keys.kMonIn, keys.kMonOut, keys.kMonCost,
+      ...(legacy ? [legacy.kDayReq, legacy.kMonReq, legacy.kMonIn, legacy.kMonOut, legacy.kMonCost] : [])];
     const { results = [] } = await db.prepare(
-      `SELECT key, value FROM stats WHERE key IN (?, ?, ?, ?, ?)`
-    ).bind(keys.kDayReq, keys.kMonReq, keys.kMonIn, keys.kMonOut, keys.kMonCost).all();
+      `SELECT key, value FROM stats WHERE key IN (${qKeys.map(() => '?').join(', ')})`
+    ).bind(...qKeys).all();
     const map = new Map(results.map(r => [r.key, Number(r.value) || 0]));
-    usage.dailyRequests = map.get(keys.kDayReq) || 0;
-    usage.monthlyRequests = map.get(keys.kMonReq) || 0;
-    usage.monthlyInputTokens = map.get(keys.kMonIn) || 0;
-    usage.monthlyOutputTokens = map.get(keys.kMonOut) || 0;
+    if (legacy) {
+      legacyUsage.dailyRequests = map.get(legacy.kDayReq) || 0;
+      legacyUsage.monthlyInputTokens = map.get(legacy.kMonIn) || 0;
+      legacyUsage.monthlyOutputTokens = map.get(legacy.kMonOut) || 0;
+      legacyUsage.monthlyUcost = map.get(legacy.kMonCost) || 0;
+    }
+    usage.dailyRequests = (map.get(keys.kDayReq) || 0) + legacyUsage.dailyRequests;
+    usage.monthlyRequests = (map.get(keys.kMonReq) || 0) + (legacy ? (map.get(legacy.kMonReq) || 0) : 0);
+    usage.monthlyInputTokens = (map.get(keys.kMonIn) || 0) + legacyUsage.monthlyInputTokens;
+    usage.monthlyOutputTokens = (map.get(keys.kMonOut) || 0) + legacyUsage.monthlyOutputTokens;
     usage.monthlyTotalTokens = usage.monthlyInputTokens + usage.monthlyOutputTokens;
-    const ucost = map.get(keys.kMonCost) || Math.round(
+    const ucostStored = (map.get(keys.kMonCost) || 0) + legacyUsage.monthlyUcost;
+    const ucost = ucostStored || Math.round(
       usage.monthlyInputTokens * provCfg.inputPricePerM + usage.monthlyOutputTokens * provCfg.outputPricePerM
     );
     usage.monthlyUsd = Math.round((ucost / 1e6) * 10000) / 10000;
+    usage.scope = p === 'nvidia' ? 'nvidia' : 'site';
   } catch (e) { logDbError('讀 AI 用量', e); return { limits, usage, keys, dbError: true }; }
 
   try {
@@ -149,7 +181,7 @@ async function readQuotaAndUsage(db, user, now = new Date(), provider = 'openai'
     }
   } catch (e) { logDbError('讀 AI 上限', e); return { limits, usage, keys, dbError: true }; }
 
-  return { limits, usage, keys, dbError: false };
+  return { limits, usage, keys, legacyUsage, dbError: false };
 }
 
 async function readAllProvidersQuota(db, env, user, now = new Date()) {
@@ -183,11 +215,10 @@ async function isAdminUser(db, user) {
   } catch { return false; }
 }
 
-async function saveUserLimits(db, user, limits, provider = 'openai') {
-  const p = normProvider(provider);
+async function saveUserLimits(db, user, limits, _provider = 'openai') {
   const cleanLim = sanitizeLimits(limits);
   if (db && typeof db.prepare === 'function') {
-    const kLimits = p === 'openai' ? `ai_limits:${user}` : `ai_limits:${p}:${user}`;
+    const kLimits = `ai_limits:${user}`; // 全站上限，不分 provider（B3-08）
     await db.prepare(
       `INSERT INTO system_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
     ).bind(kLimits, JSON.stringify(cleanLim)).run();
@@ -201,8 +232,12 @@ const STATS_UPSERT = `INSERT INTO stats(key, value, updated) VALUES (?, ?, ?) ON
  * 呼叫上游前先預留一次請求（健檢 M3）：以單一 UPSERT 只在今日次數未達上限時 +1（RETURNING 有值才算預留成功），
  * 同時送出的多個請求不會都通過「先查再記」的檢查。資料庫不可用時與讀取用量相同，不擋（fail-open）。
  */
-async function reserveRequest(db, keys, dailyLimit, nowMs = Date.now()) {
+async function reserveRequest(db, keys, dailyLimit, nowMs = Date.now(), countDaily = true) {
   if (!db || typeof db.prepare !== 'function') throw new Error('AI 用量資料庫未設定');
+  if (!countDaily) { // NVIDIA 不計日次：只記月次數供顯示
+    await db.prepare(STATS_UPSERT).bind(keys.kMonReq, 1, nowMs).run();
+    return true;
+  }
   const row = await db.prepare(
     `INSERT INTO stats(key, value, updated) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET value = stats.value + 1, updated = excluded.updated WHERE stats.value < ? RETURNING value`
   ).bind(keys.kDayReq, nowMs, dailyLimit).first();
@@ -252,10 +287,10 @@ async function adjustUsage(db, keys, deltaIn, deltaOut, deltaUcost, nowMs = Date
 }
 
 /** 上游完全沒有回應（連線失敗、全部模型不可用）時退回預留的次數，不佔使用者的額度 */
-async function releaseRequest(db, keys, nowMs = Date.now()) {
+async function releaseRequest(db, keys, nowMs = Date.now(), countDaily = true) {
   if (!db || typeof db.prepare !== 'function') return;
   try {
-    for (const k of [keys.kDayReq, keys.kMonReq]) {
+    for (const k of countDaily ? [keys.kDayReq, keys.kMonReq] : [keys.kMonReq]) {
       await db.prepare(`UPDATE stats SET value = MAX(value - 1, 0), updated = ? WHERE key = ?`).bind(nowMs, k).run();
     }
   } catch (e) { logDbError('退回分析次數', e); }
@@ -1053,7 +1088,8 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   try { payload = validatePayload(rawBody); }
   catch (e) { if (e instanceof InputError) return json({ error: e.message }, 400); throw e; }
 
-  const { limits: dbLimits, usage, keys, dbError } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
+  const { limits: dbLimits, usage, keys, legacyUsage, dbError } = await readQuotaAndUsage(env?.DB, user, new Date(), providerId);
+  const countsQuota = providerId !== 'nvidia'; // NVIDIA 不計日次、費用 0，不佔全站配額（B3-08）
   if (dbError) {
     return json({ error: 'AI 用量資料庫暫時無法讀取，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
   }
@@ -1073,10 +1109,10 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
     };
   }
   const raiseHint = serverKeyCapped
-    ? '站方金鑰上限由管理者控管，請聯絡管理者或切換其他服務商。'
-    : '請切換其他服務商，或在設定介面調高每日上限。';
+    ? '站方金鑰全站上限由管理者控管，請聯絡管理者（NVIDIA 不計日次）。'
+    : '請在設定介面調高全站每日上限（NVIDIA 不計日次）。';
 
-  if (usage.dailyRequests >= activeLimits.dailyReqLimit) {
+  if (countsQuota && usage.dailyRequests >= activeLimits.dailyReqLimit) {
     return json({
       error: `［${provCfg.label}］已達今日 AI 分析次數上限（${usage.dailyRequests} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
@@ -1085,18 +1121,18 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
       limits: activeLimits,
     }, 429);
   }
-  if (usage.monthlyTotalTokens >= activeLimits.monthlyTokenLimit) {
+  if (countsQuota && usage.monthlyTotalTokens >= activeLimits.monthlyTokenLimit) {
     return json({
-      error: `［${provCfg.label}］已達本月累計 Token 使用上限（${usage.monthlyTotalTokens.toLocaleString()} / ${activeLimits.monthlyTokenLimit.toLocaleString()} tokens）。請切換其他服務商或在設定介面調整上限。`,
+      error: `［${provCfg.label}］已達本月累計 Token 使用上限（${usage.monthlyTotalTokens.toLocaleString()} / ${activeLimits.monthlyTokenLimit.toLocaleString()} tokens，全站共用）。請在設定介面調整上限。`,
       code: 'monthly_token_limit_exceeded',
       provider: providerId,
       usage,
       limits: activeLimits,
     }, 429);
   }
-  if (usage.monthlyUsd >= activeLimits.monthlyUsdLimit) {
+  if (countsQuota && usage.monthlyUsd >= activeLimits.monthlyUsdLimit) {
     return json({
-      error: `［${provCfg.label}］已達本月預估費用上限（$${usage.monthlyUsd.toFixed(2)} / $${activeLimits.monthlyUsdLimit.toFixed(2)} USD）。請切換其他服務商或在設定介面調整上限。`,
+      error: `［${provCfg.label}］已達本月預估費用上限（$${usage.monthlyUsd.toFixed(2)} / $${activeLimits.monthlyUsdLimit.toFixed(2)} USD，全站共用）。請在設定介面調整上限。`,
       code: 'monthly_usd_limit_exceeded',
       provider: providerId,
       usage,
@@ -1116,9 +1152,14 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
   }, { inputPricePerM: 0, outputPricePerM: 0 });
   const estTokens = estInputTokens + reqProfile.maxTokens;
   const estUcost = Math.round(estInputTokens * estRates.inputPricePerM + reqProfile.maxTokens * estRates.outputPricePerM);
+  // 預留只寫全站鍵；上限先扣 Antigravity 舊鍵已用量，總量不超全站上限
+  const reserveLimits = {
+    monthlyTokenLimit: Math.max(0, activeLimits.monthlyTokenLimit - ((legacyUsage?.monthlyInputTokens || 0) + (legacyUsage?.monthlyOutputTokens || 0))),
+    monthlyUsdLimit: Math.max(0, activeLimits.monthlyUsdLimit - (legacyUsage?.monthlyUcost || 0) / 1e6),
+  };
   let monthlyReserved;
   try {
-    monthlyReserved = await reserveMonthly(env?.DB, keys, estUcost, estTokens, activeLimits);
+    monthlyReserved = countsQuota ? await reserveMonthly(env?.DB, keys, estUcost, estTokens, reserveLimits) : true;
   } catch (e) {
     logDbError('預留月配額', e);
     return json({ error: 'AI 用量資料庫暫時無法寫入，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
@@ -1135,14 +1176,14 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
 
   let dailyReserved;
   try {
-    dailyReserved = await reserveRequest(env?.DB, keys, activeLimits.dailyReqLimit);
+    dailyReserved = await reserveRequest(env?.DB, keys, Math.max(0, activeLimits.dailyReqLimit - (legacyUsage?.dailyRequests || 0)), Date.now(), countsQuota);
   } catch (e) {
     logDbError('預留分析次數', e);
-    await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
+    if (countsQuota) await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
     return json({ error: 'AI 用量資料庫暫時無法寫入，為避免費用失控已暫停分析，請稍後再試', code: 'quota_unavailable', provider: providerId }, 503);
   }
   if (!dailyReserved) {
-    await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
+    if (countsQuota) await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost).catch(() => {});
     return json({
       error: `［${provCfg.label}］已達今日 AI 分析次數上限（${activeLimits.dailyReqLimit} / ${activeLimits.dailyReqLimit} 次）。${raiseHint}`,
       code: 'daily_limit_exceeded',
@@ -1278,11 +1319,13 @@ export async function handleAnalyze(req, env = {}, userArg = '') {
           const rates = lookupModelPricing(providerId, usedModel, new Date());
           const actualUcost = Math.round(inTok * rates.inputPricePerM + outTok * rates.outputPricePerM);
           try {
-            await adjustUsage(env?.DB, keys, inTok - estTokens, outTok, actualUcost - estUcost);
+            // NVIDIA 未預留月配額：直接記實際用量到自己的鍵供顯示
+            if (countsQuota) await adjustUsage(env?.DB, keys, inTok - estTokens, outTok, actualUcost - estUcost);
+            else await adjustUsage(env?.DB, keys, inTok, outTok, actualUcost);
           } catch (e) { logDbError('沖正 AI 用量預留', e); }
         } else {
-          await releaseRequest(env?.DB, keys); // 上游沒有回應（連線失敗、全部模型不可用）：退回預留的次數
-          try { await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost); } catch (e) { logDbError('退回月配額預留', e); }
+          await releaseRequest(env?.DB, keys, Date.now(), countsQuota); // 上游沒有回應（連線失敗、全部模型不可用）：退回預留的次數
+          if (countsQuota) try { await adjustUsage(env?.DB, keys, -estTokens, 0, -estUcost); } catch (e) { logDbError('退回月配額預留', e); }
         }
         try { controller.close(); } catch (e) {
           if (!upstreamCtrl.signal.aborted) console.error(`AI 回應串流無法正常結束：${e?.message || e}`);

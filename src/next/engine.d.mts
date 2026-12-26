@@ -250,13 +250,13 @@ export interface DfmView {
   pc: { valid: false } | { valid: true; boards: string[]; damping: number; dx: number; dy: number; dt: number; clean: boolean; apply: boolean };
 }
 export function computeDfm(run: Run): DfmView;
-export type AoiRow = { board: string; pad?: string; comp?: string; ng: boolean; code?: string };
+export type AoiRow = { board: string; pad?: string; comp?: string; ng: boolean; unknown?: boolean; code?: string };
 export function aoiFromText(text: string): AoiRow[];
 export function aoiSample(run: Run): AoiRow[];
 export interface AoiView {
   metric: string; metrics: string[]; bw: number; aoiN: number; spec: string; sampleA: string[]; sampleS: string[];
   /** 只有元件位號、整顆元件都算不良的 AOI 筆數；有焊墊但在 SPI 找不到的不良筆數（沒有計入） */
-  compOnlyNG: number; ngUnmatched: number;
+  compOnlyNG: number; ngUnmatched: number; aoiUnknown?: number;
   n: number; boardsAOI: number; boardsMatched: number; padsMatched: number; spiPadsInMatchedBoards: number;
   bins?: { lo: number; hi: number; n: number; k: number; rate: number | null; ci: [number, number] }[];
   /** base、thr：目標值附近 3 箱推算；附近沒有樣本或目標值不在資料範圍內時為 null（無法計算） */
