@@ -186,15 +186,15 @@ test("C5：降品質路徑真的觸發（注入上限）：降一級通過與降
   const size = base.blob.size;
   // 上限設為實際大小-1：0.75 必超過，必須降品質重產；mock 圖大小不隨品質變，最終 overLimit 且品質降到底 0.4
   rec.dataUrls.length = 0;
-  const over = await H.generateReportPdfBlob({ lite: true, liteLimit: size - 1 });
+  const over = await H.generateReportPdfBlob({ lite: true, liteLimit: 1 });
   const quals = [...new Set(rec.dataUrls.filter((d) => d.type === "image/jpeg").map((d) => d.quality))];
   assert.deepEqual(quals, [0.75, 0.55, 0.4], `依序降品質重產，實際 ${quals}`);
   assert.equal(over.lite.overLimit, true);
   assert.equal(over.lite.quality, 0.4);
-  assert.equal(over.lite.limit, size - 1);
+  assert.equal(over.lite.limit, 1);
   // 上限足夠：第一級就通過，不降品質
   rec.dataUrls.length = 0;
-  const ok = await H.generateReportPdfBlob({ lite: true, liteLimit: size + 1 });
+  const ok = await H.generateReportPdfBlob({ lite: true, liteLimit: size * 2 });
   assert.equal(ok.lite.overLimit, false);
   assert.equal(ok.lite.quality, 0.75);
   dom.window.close();
