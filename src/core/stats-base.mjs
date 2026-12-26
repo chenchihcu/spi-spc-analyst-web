@@ -36,7 +36,7 @@ function adSample(vals,max=4000){if(vals.length<=max)return vals;const fin=[];fo
    轉折點之後一律用轉折點的 p（約 1e-190，畫面顯示 < 0.001）；轉折點之前的值不變 */
 const AD_P_TURN=5.709/(2*0.0186);
 function andersonDarling(vals){const n=vals.length;if(n<8)return{A:NaN,p:NaN};const s=Float64Array.from(vals);s.sort();const m=mean(s),d=sd(s);if(!d)return{A:NaN,p:NaN};const F=new Float64Array(n),invD=1/d;for(let i=0;i<n;i++)F[i]=Math.min(Math.max(Phi((s[i]-m)*invD),1e-12),1-1e-12);let S=0;for(let i=0;i<n;i++)S+=(2*i+1)*(Math.log(F[i])+Math.log(1-F[n-1-i]));const A=-n-S/n,As=A*(1+0.75/n+2.25/(n*n));let p;if(As>=0.6){const a=Math.min(As,AD_P_TURN);p=Math.exp(1.2937-5.709*a+0.0186*a*a)}else if(As>=0.34)p=Math.exp(0.9177-4.279*As-1.38*As*As);else if(As>=0.2)p=1-Math.exp(-8.318+42.796*As-59.938*As*As);else p=1-Math.exp(-13.436+101.14*As-223.73*As*As);return{A:As,p:Math.min(Math.max(p,0),1)}}
-function skewKurt(a){const n=a.length;if(n<4)return{skew:NaN,kurt:NaN};const m=mean(a),d=sd(a);if(!d)return{skew:NaN,kurt:NaN};let s3=0,s4=0;for(const v of a){const z=(v-m)/d;s3+=z**3;s4+=z**4}const G1=(n/((n-1)*(n-2)))*s3;const G2=((n*(n+1))/((n-1)*(n-2)*(n-3)))*s4-(3*(n-1)*(n-1))/((n-2)*(n-3));return{skew:G1,kurt:G2}}
+function skewKurt(a){const n=a.length;if(n<4)return{skew:NaN,kurt:NaN};const m=mean(a),d=sd(a);if(!d)return{skew:NaN,kurt:NaN};let s3=0,s4=0;for(const v of a){const z=(v-m)/d,z2=z*z;s3+=z2*z;s4+=z2*z2}/* 乘法而非 z**3/z**4：** 為實作近似，Windows/Linux pow 可差 1ulp 使 baseline 跨平台不一致；IEEE 乘法逐位元確定 */const G1=(n/((n-1)*(n-2)))*s3;const G2=((n*(n+1))/((n-1)*(n-2)*(n-3)))*s4-(3*(n-1)*(n-1))/((n-2)*(n-3));return{skew:G1,kurt:G2}}
 
 function poly(cc, nord, x){let ret=cc[0];if(nord>1){let p=x*cc[nord-1];for(let j=nord-2;j>0;j--)p=(p+cc[j])*x;ret+=p}return ret}
 function shapiroWilk(vals){

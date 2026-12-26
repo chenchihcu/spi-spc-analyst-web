@@ -7,7 +7,7 @@
 - 無資料或板數不足時板別交叉驗證改「無法判定」，不再判正常；X̄ 無法判定時仍列 P′ 越界板並寫真正原因。混合群組能力排除未納入群組時揭露群組名，清單以 `topList(…, 10)` 限長。
 - EWMA／CUSUM σ 不可用時標 rejected 並說明界限無法估計；匯出無資料改「無法判定」。DFM 無體積量測且幾何低風險改「無法判定」（報告、PDF 與畫面標籤／長條同步），面積比／寬厚比已達中／高風險時保留原判定並註明缺體積。
 - 匯入群組名 `ALL` 改名為未被本檔使用的名稱（如 `ALL_USER`，已被使用時加序號），不與全部元件哨兵碰撞、不與原有群組合併，改名寫入讀檔紀錄並在載入說明揭露；匯入無時區時間以 Asia/Taipei 解讀，分鐘／秒未補零（`8:5`）也一樣。
-- 測試：新增 `tests/audit-n1n7.test.mjs` 重現案例（Claude Code 審查複現資料）；統計基準檔改 gzip+base64 封裝（`baseline-p1-2.json.gz.b64`，4.7MB→約 0.8MB）。基準欄位變動：N1 板別交叉 `xv.rows[].st/ev`（ok→na，ev 改列 X̄ 無法判定原因與 P′ 越界板，共 24 處 ev 更新）、N2 `cap.excludedGroups` 新欄位；其餘數值不變（Linux 本機 skew/kurt 6 處 1e-16 級浮點差未套入，以 Windows CI 為準）。
+- 測試：新增 `tests/audit-n1n7.test.mjs` 重現案例（Claude Code 審查複現資料）；統計基準檔改 gzip+base64 封裝（`baseline-p1-2.json.gz.b64`，4.7MB→約 0.8MB）。基準欄位變動：N1 板別交叉 `xv.rows[].st/ev`（ok→na，ev 改列 X̄ 無法判定原因與 P′ 越界板，共 24 處 ev 更新）、N2 `cap.excludedGroups` 新欄位；其餘數值不變。skew/kurt 三、四次方改乘法（`z2=z*z`）取代 `z**3`／`z**4`，Moran's I 的 `v**4` 與 S2 平方同改：`**`（pow）為實作近似，Windows／Linux 可差 1ulp 使統計基準跨平台不一致（CI release-check baseline 因此紅）；IEEE 乘法逐位元確定，基準檔（`baseline-p1-2.json.gz.b64`、`worker-baseline.json`）已重產，差異僅 skew/kurt 18 處、最大 1.8e-15，判定不變。
 
 ## v10.184.0 — 2026-12-26（issue #385 建議：分享揭露、AOI 小樣本、精簡版降品質測試）
 
