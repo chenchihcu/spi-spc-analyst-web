@@ -332,17 +332,37 @@ async function localPage() {
   return { w, errs, run };
 }
 
-test("本機模式：歷史料號規格可讀，正式新增與預設切換被拒絕且不產生稽核", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+// 舊資料由 v10.3.0 前的版本寫入；現在的程式只讀，所以測試直接照當時的格式放進瀏覽器資料庫
+async function putLegacy(w, rec, bytes) {
+  const d = await w.SPI_MODULES.LocalRec.open();
+  await new Promise((ok, no) => {
+    const t = d.transaction(["files", "meta", "log"], "readwrite");
+    t.objectStore("files").put(bytes, rec.id);
+    t.objectStore("meta").put(rec);
+    t.objectStore("log").add({ action: "create", at: rec.created, by: rec.user, id: rec.id, kind: rec.kind });
+    t.oncomplete = ok;
+    t.onerror = () => no(t.error);
+  });
+  return rec;
+}
+const dumpLegacy = async (w) => {
+  const d = await w.SPI_MODULES.LocalRec.open();
+  const all = (name) => new Promise((ok, no) => { const q = d.transaction([name]).objectStore(name).getAll(); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+  return JSON.parse(JSON.stringify({ meta: await all("meta"), log: await all("log"), files: (await all("files")).map((f) => [...f]) }));
+};
+const LEGACY_ONLY = /需要登入雲端資料庫；這台瀏覽器的舊資料僅供查閱/;
+
+test("沒有登入：舊料號規格讀得到，新增、改備註、切換預設、刪除都被拒絕且不改舊資料", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, run } = await localPage();
-  const historical = await run((M) => M.LocalRec.create({kind:"spec",part:"301-000100124",makeDefault:true},w.__spec(w.__s1),"historical@example.test"));
-  assert.equal(historical.ver, 1);
-  assert.deepEqual((await run((M) => M.RecDB.specsFor("301-000100124"))).map(x => [x.ver, x.isDefault]), [[1, true]]);
-  const before = await run((M) => M.RecDB.audit());
-  await assert.rejects(run((M) => M.RecDB.create({kind:"spec",part:"301-000100124",makeDefault:true},w.__spec(w.__s2))), /正式新紀錄必須登入/);
-  await assert.rejects(run((M) => M.RecDB.setDefaultSpec(historical.id)), /本機舊資料僅供查閱/);
-  await assert.rejects(run((M) => M.RecDB.updateMeta(historical.id,{note:"x"})), /本機舊資料僅供查閱/);
-  assert.equal((await run((M) => M.RecDB.specsFor("301-000100124"))).length, 1);
-  assert.deepEqual(await run((M) => M.RecDB.audit()), before, '拒絕操作不新增稽核或修改舊資料');
+  const old = await putLegacy(w, { id: newId(), kind: "spec", part: "301-000100124", ver: 1, isDefault: true, name: "料號規格.json", user: "historical@example.test", created: 1, bytes: w.__spec(w.__s1).length, sha256: "x" }, w.__spec(w.__s1));
+  assert.deepEqual((await run((M) => M.LocalRec.index())).map((x) => [x.part, x.ver, x.isDefault]), [["301-000100124", 1, true]]);
+  const before = await dumpLegacy(w);
+  await assert.rejects(run((M) => M.RecDB.create({ kind: "spec", part: "301-000100124", makeDefault: true }, w.__spec(w.__s2))), LEGACY_ONLY);
+  await assert.rejects(run((M) => M.RecDB.manage(old.id, "set_default_spec")), LEGACY_ONLY);
+  await assert.rejects(run((M) => M.RecDB.updateMeta(old.id, { note: "x" })), LEGACY_ONLY);
+  await assert.rejects(run((M) => M.RecDB.del(old.id)), LEGACY_ONLY);
+  await assert.rejects(run((M) => M.RecDB.batchDelete([old.id])), LEGACY_ONLY);
+  assert.deepEqual(await dumpLegacy(w), before, "拒絕的操作不改舊資料");
   assert.deepEqual(errs, []);
 });
 
@@ -377,14 +397,14 @@ test("D1：座標檔上傳勾選預設與切換預設都在同一交易內清除
   assert.equal((await repo.setDefaultPlacement(newId(), "a@x.tw")).status, 404);
 });
 
-test("本機模式：舊座標檔仍可查閱，正式新增與預設切換被拒絕且不改舊資料", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+test("沒有登入：舊座標檔讀得到，新增與切換預設被拒絕且不改舊資料", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { w, errs, run } = await localPage();
-  const historical = await run((M) => M.LocalRec.create({kind:"place",part:"P-PL",rev:"V1",side:"TOP",name:"座標檔.csv",unit:"mm",isDefault:true},new TextEncoder().encode("RefDes,X,Y,Layer\nU1,1,2,TOP\n"),"historical@example.test"));
-  assert.equal(historical.rev, 'V1');
-  const before = await run((M) => M.RecDB.audit());
-  await assert.rejects(run((M) => M.RecDB.create({kind:"place",part:"P-PL",rev:"V2",side:"TOP",unit:"mm",name:"新版.csv"},new TextEncoder().encode("RefDes,X,Y,Layer\nU1,3,4,TOP\n"))), /正式新紀錄必須登入/);
-  await assert.rejects(run((M) => M.RecDB.setDefaultPlace(historical.id)), /本機舊資料僅供查閱/);
-  assert.deepEqual((await run((M) => M.RecDB.list())).filter(r => r.kind === 'place').map(r => [r.id, r.rev, r.isDefault]), [[historical.id, 'V1', true]]);
-  assert.deepEqual(await run((M) => M.RecDB.audit()), before);
+  const csv = (x) => new TextEncoder().encode(`RefDes,X,Y,Layer\nU1,${x},2,TOP\n`);
+  const old = await putLegacy(w, { id: newId(), kind: "place", part: "P-PL", rev: "V1", side: "TOP", name: "座標檔.csv", unit: "mm", isDefault: true, user: "historical@example.test", created: 1, bytes: csv(1).length, sha256: "x" }, csv(1));
+  assert.deepEqual([...(await run((M) => M.LocalRec.get(old.id).then((u8) => [...u8])))], [...csv(1)], "原始檔內容不變");
+  const before = await dumpLegacy(w);
+  await assert.rejects(run((M) => M.RecDB.create({ kind: "place", part: "P-PL", rev: "V2", side: "TOP", unit: "mm", name: "新版.csv" }, csv(3))), LEGACY_ONLY);
+  await assert.rejects(run((M) => M.RecDB.manage(old.id, "set_default_place")), LEGACY_ONLY);
+  assert.deepEqual(await dumpLegacy(w), before);
   assert.deepEqual(errs, []);
 });

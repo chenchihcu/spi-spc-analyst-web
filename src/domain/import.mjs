@@ -1,4 +1,3 @@
-/* global curRun -- 由頁面提供，核心單獨載入時不存在（呼叫前都有 typeof 檢查） */
 /* domain/import.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { NUMF, autoMap, normH, safeId } from "../../lib/import-schema.mjs";
 import { orderRows, unwrapMidnight } from "./board-order.mjs";
@@ -57,7 +56,7 @@ function groupBasisOfRow(r){
 }
 function groupBasisForRows(rows){const b=new Set((rows||[]).map(groupBasisOfRow));return b.size>1?"mixed":b.values().next().value||"other"}
 function groupBasisLabel(basis){return GROUP_BASIS_LABELS[basis]||"其他"}
-function currentGroupBasis(){const r=typeof curRun==="function"?curRun():null;return r&&r.info&&r.info.groupBasis||groupBasisForRows(S&&S.rows||[])}
+function currentGroupBasis(){return groupBasisForRows(S&&S.rows||[])}
 function buildRows(tab,map,opts={},sub=5){
   const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",decimalSep:"auto",...opts},col=k=>map[k];
   const mets=["height","area","volume","offx","offy"].filter(k=>col(k)!=null);
@@ -246,7 +245,6 @@ function buildRows(tab,map,opts={},sub=5){
     }
     const nPerBoard = curB > 0 ? Math.round(rawRows.length / curB) : rawRows.length;
     rawRows.forEach(r => { r.boardInferredN = nPerBoard; });
-    if(typeof curRun === "function" && curRun()) curRun().boardInferred = nPerBoard;
     S.boardInferred = nPerBoard;
   } else {
     S.boardInferred = null;

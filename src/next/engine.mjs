@@ -97,7 +97,9 @@ export function withPreservedCfg(next, prev, stencilOpt) {
     if (k in pc) cfg[k] = clone(pc[k]); else delete cfg[k];
   }
   const groups = { ...clone((pc.aperture && pc.aperture.groups) || {}), ...clone((next.cfg.aperture && next.cfg.aperture.groups) || {}) };
-  cfg.aperture = { ...clone(pc.aperture || {}), groups };
+  // 板面圖檔（Gerber）的開孔是依舊的量測列與座標對出來的，重讀後要重新套用，不能沿用
+  const { file: _file, ...ap } = pc.aperture || {};
+  cfg.aperture = { ...clone(ap), groups };
   if (pc.geometryPads != null) cfg.geometryPads = clone(pc.geometryPads);
   else if (next.cfg.geometryPads == null) delete cfg.geometryPads;
   const prevThk = Number(pc.stencil), optThk = Number(stencilOpt);
@@ -479,6 +481,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
   const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
+  S.runPart = (opts.src && opts.src.part) || ""; // 規格料號與這筆紀錄的料號不同時，匯出檔要寫明
   S.A = analyze(S);
   S.F = issuesOf(rows);
   // 現行版一定有目前的板（預設最差板）：PDF 的 3D 快照與 3D 快照檔都畫這一片
@@ -512,7 +515,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
     case "dfm-csv": return XP.dfmCsvFile(dfmTable(S));
     case "dfm-md": return XP.dfmMdFile(opts.runName || run.name, dfmTable(S));
     case "correction-json": return XP.correctionJsonFile();
-    case "rep-md": return reportMdFile(opts.place || null, run.name);
+    case "rep-md": return reportMdFile(opts.place || null, run.name, opts.src || null);
     case "ai-md": return aiMdFile(run.name);
     default: throw new Error("未知匯出項目：" + kind);
   }
@@ -588,9 +591,10 @@ export function viewFromShare(d, run) {
   const comp = part ? part.key : null;
   return { metric: run && run.metrics.includes(v.metric) ? v.metric : null, group, comp };
 }
-/** 分享連結內容 → Run 陣列 */
+/** 分享連結內容 → Run 陣列。內容來自別人：文字與欄位名稱先過濾（和匯入檔案同一個 safeId），數值必須有限 */
 export function runsFromShare(d) {
-  return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((r0) => {
+  return (d.runs || []).slice(0, SHARE_MAX_RUNS).map((raw) => {
+    const r0 = deepClean(raw) || {};
     const mets = (Array.isArray(r0.metrics) ? r0.metrics : []).filter((m) => BASE_METRICS.includes(m));
     // 舊連結的量測列可能是修正前的板序
     const rows = orderRows(Array.isArray(r0.rows) ? r0.rows : [], mets);

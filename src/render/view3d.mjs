@@ -1,6 +1,5 @@
 /* render/view3d.mjs：3D 模擬共用的基礎——載入 three.js、焊墊位置與推估尺寸、WebGL 畫不出來時的判斷。場景在 sim3d-scene.mjs。 */
 import { GERBER, aperture, realXY } from "../core/core.mjs";
-import { curRun } from "../ui/data-import.mjs";
 /* 位置的暫存：同一份量測列與板面圖檔只算一次 */
 const T={pos:null};
 /* 同一元件的第 i 個焊墊（共 n 個）相對元件中心的示意偏移 [dx,dy]（mm），pitch 為建議間距 */
@@ -80,9 +79,7 @@ function gerberPadToBoard(gp, tf, inverse){
   return{x:p[0],y:p[1],w:swap?gp.h:gp.w,d:swap?gp.w:gp.h,shape:gp.s==="c"?"round":"rect"};
 }
 /* 3D 示意位置：優先實測 X/Y → Gerber 板面圖檔焊墊 → 受控元件中心展開 → 虛擬格狀；不寫回量測列 r.x/r.y */
-function pos3D(rows){
-  const layoutArg=arguments.length>1?arguments[1]:undefined;
-  const rawL=layoutArg!==undefined?layoutArg:(typeof curRun==="function"&&curRun()?.info?.layout)||null;
+function pos3D(rows,rawL=null){
   const L=rawL&&rawL.level&&rawL.level!=="none"&&!rawL.error&&rawL.geom&&Array.isArray(rawL.geom.pads)?rawL:null;
   if(T.pos&&T.pos.rows===rows&&T.pos.layout===L)return T.pos.map;
   const hasRealBoard=rows.some(realXY);

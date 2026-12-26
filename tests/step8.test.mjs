@@ -140,6 +140,22 @@ test("R-PDF 與 M-01：多頁 PDF、圖表資料正確、離線圖表用完即�
 
   H.S.source = "測試批次含有生僻字𪚥與龘檢驗";
   assert.ok((await H.generateReportPdfBlob()).missingGlyphs.includes("𪚥"), "缺字清單應捕捉到 𪚥");
+
+  // 圖畫不出來時在原位寫明並列入 missingParts，其餘章節照常產生；以前只是默默少一張圖
+  assert.deepEqual(plain(pdf.missingParts), ["3D 快照"], "測試環境沒有 WebGL，只少 3D 快照");
+  const RealChart = w.Chart;
+  w.Chart = class { constructor() { throw new Error("畫布配置失敗"); } };
+  const err = w.console.error;
+  w.console.error = () => {};
+  try {
+    const broken = await H.generateReportPdfBlob();
+    assert.ok(broken.doc.getNumberOfPages() >= 2);
+    for (const n of ["X̄ 管制圖", "直方圖"]) assert.ok(broken.missingParts.includes(n), n);
+    assert.ok(!broken.missingParts.includes("擴充管制診斷"), "表格不靠圖表元件，照常產生");
+  } finally {
+    w.Chart = RealChart;
+    w.console.error = err;
+  }
 });
 
 test("PDF 字型：一般內容只載精簡字型；其他常用字改載完整字型且不缺字；罕用字逐字補圖", { skip: !JSDOM && "未安裝 jsdom" }, async () => {

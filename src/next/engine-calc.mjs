@@ -20,8 +20,9 @@ export function runFacts(run) {
   let f = FACTS.get(run.rows);
   if (f) return f;
   const boards = new Set(), groups = new Set(), comps = new Set();
-  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); }
-  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length });
+  let inferred = null; // 板號是推定的：每板幾個焊墊；以前記在全域，換到別的回合仍沿用上一次匯入的結果
+  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); if (r.boardInferred && !inferred) inferred = r.boardInferredN || 1; }
+  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length, inferred });
   FACTS.set(run.rows, f);
   return f;
 }
@@ -49,7 +50,7 @@ export function setScope(run, scope, extra) {
     rows = cache.get(key) || run.rows.filter((r) => keep.has(r.board));
     cache.set(key, rows);
   }
-  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null }, extra);
+  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null, runPart: "", boardInferred: runFacts(run).inferred }, extra);
   if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
   CUR_SIG = detectSig(run);
   return { rows, from, to, total: allBoards.length };
