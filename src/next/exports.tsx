@@ -45,7 +45,7 @@ const GROUPS: readonly { title: string; note: string; items: readonly Item[] }[]
     note: "隨分析範圍",
     items: [
       { kind: "rep-pdf", title: "完整 SPC 分析報告", ext: ".pdf", desc: "包含圖表、製程能力與判定總結" },
-      { kind: "rep-pdf-lite", title: "精簡版分析報告", ext: ".pdf", desc: "壓縮圖檔小於 5MB，便於 Email 寄送" },
+      { kind: "rep-pdf-lite", title: "精簡版分析報告", ext: ".pdf", desc: "圖檔轉 JPEG 壓縮，便於 Email 寄送；實際大小依內容而定，匯出後會顯示" },
       { kind: "rep-md", title: "完整分析報告", ext: ".md", desc: "結構化純文字完整分析結論" },
       { kind: "ai-md", title: "AI 診斷報告", ext: ".md", desc: "「AI 診斷」分頁的分析結果" },
       { kind: "iss-xlsx", title: "問題偵測缺陷清單", ext: ".xlsx", desc: "完整問題統計與 Excel 試算表" },
@@ -110,7 +110,7 @@ export function ExportPanel(props: {
   const mailKey = `${props.run.id}|${JSON.stringify(props.scope)}|${JSON.stringify(props.run.cfg)}`;
 
   /** 產生檔案並確認來源紀錄狀態；不能匯出或使用者取消時寫出原因並回 null */
-  async function prepare(kind: ExportKind): Promise<{ filename: string; data: string | Uint8Array | Blob } | null> {
+  async function prepare(kind: ExportKind): Promise<{ filename: string; data: string | Uint8Array | Blob; note?: string } | null> {
     const file = await exportFile(props.run, props.scope, kind, { metric: props.metric, src: props.src, place: props.place, runName: props.run.name, cmp: props.cmp, ai: props.ai });
     if (!file) {
       setMsg(kind === "cmp-md" ? "需要至少兩個有規格的回合才能匯出比較報告" : kind === "ai-md" ? "尚未執行 AI 診斷，請到「AI 診斷」分頁產生" : "資料不足，無法匯出印刷機補償參數");
@@ -141,7 +141,7 @@ export function ExportPanel(props: {
         if (!filename.includes(`-${t}`)) filename = filename.replace(/(\.[^.]+)$/, `-${t}$1`);
       }
     }
-    return { filename, data: file.data };
+    return { filename, data: file.data, note: file.note };
   }
 
   async function run(it: Item) {
@@ -150,7 +150,7 @@ export function ExportPanel(props: {
     setBusy(it.kind);
     try {
       const p = await prepare(it.kind);
-      if (p) setMsg(await deliver(p.filename, p.data));
+      if (p) setMsg((await deliver(p.filename, p.data)) + (p.note ? `（${p.note}）` : ""));
     } catch (e) {
       const code = e && typeof e === "object" && "code" in e ? (e as { code: unknown }).code : null;
       setMsg(code === "declined" ? "已取消" : "下載失敗：" + errText(e));
