@@ -287,7 +287,7 @@ export function Sim3dCard(props: { run: Run; scope: Scope; metric: string; board
                   <PartStats t={t} comp={comp} />
                   {t.model.comps[comp].odd && (
                     <p className="warnbox" data-testid="sim3d-odd">
-                      這顆零件的機台體積是面積 × 高度的 {oddText(t, comp)}，每片板都一樣。推論：這裡的體積基準和別處不同，不代表真的少錫或多錫。
+                      這顆零件的機台體積是面積 × 高度的 {oddText(t, comp)}{t.model.comps[comp].steady ? "，每片板都一樣。推論：這裡的體積基準和別處不同，不代表真的少錫或多錫。" : "（各板平均），和其他零件不同，請核對量測機的體積設定。"}
                     </p>
                   )}
                   <PartCharts p={part} metric={metric} name={t.name} comp={t.model.comps[comp].comp} pad={pad} onPad={(name, i) => choose(comp, i, name)} onBoard={(b) => { setBoard(b); setSrc("one"); }} />
