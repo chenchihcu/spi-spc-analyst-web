@@ -183,6 +183,15 @@ export interface CapExt {
   roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
 }
 export function computeCapExt(run: Run, scope: Scope, pick: { metric: string; boxBy: string; win: number }): CapExt;
+export type NonNormalMode = "" | "auto" | "johnson" | "boxcox" | "iso";
+export interface NonNormalView {
+  valid: boolean; reason?: string; mode: string; unit: string; notes: string[];
+  method: string; family: string; lambda: number | null; adP: number; ppk: number | null; normalPpk: number | null; ppmExp: number | null; ppmObs: number | null;
+  x00135: number | null; x50: number | null; x99865: number | null; n: number;
+  /** 規格界限在模型範圍外，ppk 是下限值 */
+  capped: boolean;
+}
+export function computeNonNormal(run: Run, scope: Scope, pick: { metric: string; mode: string }): NonNormalView;
 export interface FmEvidence { ok: boolean; kind: string; d: string; txt: string; ref: number[] }
 export interface FailureMode { name: string; verdict: string; rules: string[]; dims: string[]; cause: string; key: string; need: string; evidence: FmEvidence[]; con: number }
 export interface DiagCell { n: number; bad: number; rate: number | null; missing: number; noSpec: number; partial: number }
