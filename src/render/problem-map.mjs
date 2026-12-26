@@ -176,12 +176,13 @@ async function generateReportPdfBlob(opts={}){
   };
   if(!opts.lite)return produce(opts);
   /* 精簡版大小檢查：圖檔轉 JPEG 後仍超過 5MB 就依序降低品質重產；最低品質仍超過照實回報 overLimit，不宣稱小於 5MB */
+  const limit=Number.isFinite(opts.liteLimit)&&opts.liteLimit>0?opts.liteLimit:LITE_LIMIT;
   let res=null;
   for(const quality of [0.75,0.55,0.4]){
     res=await produce({...opts,jpegQuality:quality});
-    if(res.blob.size<=LITE_LIMIT)return{...res,lite:{bytes:res.blob.size,limit:LITE_LIMIT,overLimit:false,quality}};
+    if(res.blob.size<=limit)return{...res,lite:{bytes:res.blob.size,limit,overLimit:false,quality}};
   }
-  return{...res,lite:{bytes:res.blob.size,limit:LITE_LIMIT,overLimit:true,quality:0.4}};
+  return{...res,lite:{bytes:res.blob.size,limit,overLimit:true,quality:0.4}};
 }
 /* 精簡字型缺字時回傳 null（產生前就看得出來）或 missingGlyphs 含漢字或假名，由上面改用完整字型重做 */
 async function buildReportPdf(jsPDF,opts,ctx,fontSet){
