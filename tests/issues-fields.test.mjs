@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { detectSource } from "./_sources.mjs";
 
 const require = createRequire(import.meta.url);
 const { loadCore, baseState, HTML } = require('./_load.js');
@@ -301,7 +302,7 @@ test('v10.3.10: 焊墊尺寸為 0.7 mm 估算時，轉移效率卡不宣稱面�
 });
 
 test('v10.3.10: 多變量離群卡板號、焊墊位置卡事實與規格料號揭露', () => {
-  const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'core', 'issues.mjs'), 'utf8') + fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'domain', 'export.mjs'), 'utf8');
+  const html = detectSource() + fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'domain', 'export.mjs'), 'utf8');
   assert.ok(!/boards:bList/.test(html), '多變量離群是跨板平均，板號不可取第一列的板');
   assert.match(html, /boards:`全部板（焊墊位置跨 \$\{nb\} 板平均）`/);
   assert.ok(!/同群組中位 \$\{f\(cm,1\)\}，\$\{limStr\}/.test(html), '焊墊位置卡 facts 不可重複內嵌 limStr');

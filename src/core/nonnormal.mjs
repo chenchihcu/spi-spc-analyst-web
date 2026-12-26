@@ -1,5 +1,4 @@
 /* core/nonnormal.mjs：非常態製程能力——Box-Cox、Johnson 與百分位數法 */
-import {} from "./analyze.mjs";
 import { mean, sd, andersonDarling, Phi, quant, adSample } from "./stats-base.mjs";
 import { isNumLim } from "../domain/scope.mjs";
 

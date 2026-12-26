@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { pagesSource } from "./_sources.mjs";
 
 const read = (f) => readFileSync(new URL("../" + f, import.meta.url), "utf8");
 
@@ -32,7 +33,7 @@ test("#12 AI 配額儲存檢查 r.ok，失敗明示不假成功", () => {
 });
 
 test("#13 規格驗證失敗不顯示一鍵改用目前預設", () => {
-  const s = read("src/next/App.tsx");
+  const s = pagesSource();
   assert.match(s, /!onToday && !props\.saved\.pick/);
   assert.match(s, /無法驗證，未套用任何規格/);
 });

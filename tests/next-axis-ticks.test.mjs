@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { textWidth, tickPlan } from "../src/app/ticks.mts";
+import { pagesSource } from "./_sources.mjs";
 
 const W = 560, L = 50, R = 10;
 function noOverlap(labels, slot, maxChars) {
@@ -37,7 +38,7 @@ test("折線與盒鬚圖：板號、時間標籤數量多時也不重疊", () =>
 
 test("所有圖表元件都用 tickPlan（經 xLabels／XTicks）排 X 軸標籤", () => {
   const charts = fs.readFileSync(new URL("../src/next/charts.tsx", import.meta.url), "utf8");
-  const app = fs.readFileSync(new URL("../src/next/App.tsx", import.meta.url), "utf8");
+  const app = pagesSource();
   for (const name of ["Bars", "LineLimit", "Boxes", "Lines"]) {
     const body = charts.slice(charts.indexOf(`export function ${name}(`), charts.indexOf("\nexport function", charts.indexOf(`export function ${name}(`) + 10));
     assert.match(body, /tickPlan\(|<XTicks /, `${name} 用 tickPlan 或 XTicks`);

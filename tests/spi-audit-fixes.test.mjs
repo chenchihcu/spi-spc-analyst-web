@@ -3,6 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import { loadCore, baseState, HTML } from "./_load.js";
 import { createCloudHarness } from "./_cloud-harness.mjs";
+import { detectSource } from "./_sources.mjs";
 
 const c = loadCore();
 
@@ -117,12 +118,12 @@ test("v10.14.3: 刮刀方向卡事實欄無 aB 內部變數名、DFM 轉移效�
 });
 
 test("v10.14.3: 焊墊位置穩健 Cpk 0.995~1.00 邊界精度呈現消除語意矛盾", () => {
-  const html = fs.readFileSync(new URL("../src/core/issues.mjs", import.meta.url), "utf8");
+  const html = detectSource();
   assert.ok(html.includes("mcFmt=mc>=0.995&&mc<1?f(mc,3):f(mc)"), "穩健 Cpk 邊界應自動啟用 3 位小數精度");
 });
 
 test("v10.14.3: 全板級與重複不良卡 group 支援 topList 截斷防膨脹", () => {
-  const html = fs.readFileSync(new URL("../src/core/issues.mjs", import.meta.url), "utf8");
+  const html = detectSource();
   assert.doesNotMatch(html, /group:groups\.join\("; "\)/, "全板級問題卡不得直接 groups.join 造成數百群組傾印");
   assert.ok(html.includes("group:topList(groups,10)"), "全板級問題卡應採用 topList(groups,10)");
   assert.ok(html.includes("group:topList([...new Set(offenders.map(o=>o.group))],10)"), "M-09 重複不良卡應採用 topList 截斷群組");
