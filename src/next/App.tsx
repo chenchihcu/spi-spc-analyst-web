@@ -15,7 +15,7 @@ import { aiSetup, compLabel, compsOf, doeSampleRun, layoutShapes, layoutSummary,
 import type { LayoutInfo, LayoutShape, LegacyRecord, PlaceRes, ReadOpt } from "./engine.mjs";
 import type { Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
-import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, DiagCell, FailureMode, IssueExt, ItemPick, Run, Scope, StatsList, View } from "./engine.mjs";
+import type { AiSel, AoiRow, CapExt, ControlExt, DeepExt, GrrData, NonNormalMode, NonNormalView, DiagCell, FailureMode, IssueExt, ItemPick, Run, Scope, StatsList, View } from "./engine.mjs";
 import { DeepCards, StatsCards } from "./deep.tsx";
 import { DfmPanel, LabPanel } from "./improve.tsx";
 import type { DeepSel } from "./deep.tsx";
@@ -32,6 +32,7 @@ import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
 import { RecordsModal } from "./records.tsx";
+import { NonNormalCard } from "./nonnormal-card.tsx";
 import { ErrorBoundary, ErrorCard } from "./error-boundary.tsx";
 import { CalcCard, CalcNote, useCalc, useCalcs } from "./use-calc.tsx";
 import { fmt, fmtInt, fmtP, fmtPEq, fmtPv, errText } from "../app/format.mts";
@@ -143,6 +144,7 @@ export function App() {
   const [diagSel, setDiagSel] = useState<DiagSel>({ matrixBy: "comp", boxBy: "group", factor: "pressure" });
   const [boxBy, setBoxBy] = useState("board");
   const [win, setWin] = useState(5);
+  const [nnMode, setNnMode] = useState<NonNormalMode>("");
   const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
   // 各頁只算自己要用的；超過 2 萬筆時在背景算（use-calc.tsx）
   const on = !!run && started && !detectPending;
@@ -152,13 +154,14 @@ export function App() {
     computeItem: l2 ? [scope, { metric, chart, pad }] : null,
     computeControlExt: l2 ? [scope, { metric, dims: dims.split(",") }] : null,
     computeCapExt: l2 ? [scope, { metric, boxBy, win }] : null,
+    computeNonNormal: l2 && nnMode ? [scope, { metric, mode: nnMode }] : null,
     computeIssueExt: l2 || l3 || l4 ? [scope, { metric, ...diagSel }] : null,
     computeDetail: l3 ? [scope, { metric, board, pad: spot }] : null,
     computeStatsList: l3 ? [scope, { metric }] : null,
     computeDeepExt: l4 ? [scope, { metric, ...deepSel }] : null,
     computeRelations: l4 ? [scope, { metric }] : null,
   }, calcRetry, `${layer}|${JSON.stringify(scope)}`);
-  const { computeView: view, computeItem: item, computeControlExt: ext, computeCapExt: capx, computeIssueExt: issx, computeDetail: detail, computeStatsList: stats, computeDeepExt: deep, computeRelations: relations } = calc.values;
+  const { computeView: view, computeItem: item, computeControlExt: ext, computeCapExt: capx, computeNonNormal: nonNormal, computeIssueExt: issx, computeDetail: detail, computeStatsList: stats, computeDeepExt: deep, computeRelations: relations } = calc.values;
   const calcErr = calc.err;
   // 直方圖點長條時才算該區間的量測列（同一份分箱）
   const nextBins = useMemo<BinsOf | undefined>(() => (run && l2 ? { run, scope, pick: { metric, chart, pad } } : undefined), [run, l2, scope, metric, chart, pad]);
@@ -596,6 +599,9 @@ export function App() {
                   ext={ext}
                   issx={issx}
                   capx={capx}
+                  nonNormal={nonNormal}
+                  nnMode={nnMode}
+                  setNnMode={setNnMode}
                   boxBy={boxBy}
                   setBoxBy={setBoxBy}
                   win={win}
@@ -2080,6 +2086,9 @@ function ItemPage(props: {
   ext: ControlExt | null;
   issx: IssueExt | null;
   capx: CapExt | null;
+  nonNormal: NonNormalView | null;
+  nnMode: NonNormalMode;
+  setNnMode: (m: NonNormalMode) => void;
   boxBy: string;
   setBoxBy: (b: string) => void;
   win: number;
@@ -2209,7 +2218,7 @@ function ItemPage(props: {
 
       {props.issx && <OverlapCard o={props.issx.overlap} onBoard={props.onBoard} />}
 
-      {props.capx && <CapExtCards x={props.capx} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} onPad={props.onPad} />}
+      {props.capx && <CapExtCards x={props.capx} nonNormal={<NonNormalCard r={props.nonNormal} mode={props.nnMode} setMode={props.setNnMode} mixed={!!item.cap && item.cap.groups.length > 1} adP={props.capx.normal.adP} />} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} onPad={props.onPad} />}
 
       {props.ext && (
         <div className="vstack">
@@ -2236,7 +2245,7 @@ function boardShare(v: string) {
 const specNum = (sp: { lsl?: unknown; usl?: unknown } | null | undefined, k: "lsl" | "usl") => (sp && typeof sp[k] === "number" && Number.isFinite(sp[k]) ? (sp[k] as number) : null);
 
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk（與現行版「製程能力」頁同一組函式） */
-function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
+function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
@@ -2258,6 +2267,7 @@ function CapExtCards(props: { x: CapExt; item: ItemView; boxBy: string; setBoxBy
           </p>
           <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
         </div>
+        {props.nonNormal}
         <div className="card" data-testid="box">
           <div className="card-head">
             <h2>盒鬚圖</h2>
