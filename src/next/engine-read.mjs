@@ -1,6 +1,6 @@
 /* 新版面的讀檔層：量測檔位元組 → 量測列。不碰畫面；主執行緒與背景執行緒（calc-worker.mjs）用同一份。
    .xlsx 由瀏覽器的 DOMParser 解析，背景執行緒沒有它，所以 .xlsx 仍在主執行緒讀。 */
-import { autoMap, buildRows, csvTable, guessOpts, isWide } from "../core/core.mjs";
+import { FIELDS, autoMap, buildRows, csvTable, guessOpts, isWide } from "../core/core.mjs";
 import { decodeBytes, detectSide, unpivotWide, xlsxTable } from "../domain/measure-file.mjs";
 import { placeCheckOf } from "../app/place-match.mts";
 import { STENCIL_MAX_UM, STENCIL_MIN_UM } from "../app/trace.mts";
@@ -18,7 +18,16 @@ export async function tableOf(name, bytes) {
 }
 
 /** 量測檔位元組 → 量測列（opt 見 rowsFromTable） */
-export const readRows = async (bytes, opt) => rowsFromTable(await tableOf(opt.name, bytes), opt);
+export async function readRows(bytes, opt) {
+  const raw = await tableOf(opt.name, bytes);
+  try {
+    return rowsFromTable(raw, opt);
+  } catch (e) {
+    // 欄名認不得而讀不到量測值：請使用者自己指定欄位
+    if (e instanceof Error && !e.code && !isWide(raw.head) && /找不到數值欄位|沒有讀到量測資料/.test(e.message)) e.code = "columns";
+    throw e;
+  }
+}
 
 /* 幾何焊墊清單裡帶尺寸的項目（物件）與使用者補填的開孔，整理成 unpivotWide 的 apertures 對照表（鍵：位號或封裝） */
 export function apertureMapOf(geometryPads, apertures) {
@@ -41,7 +50,7 @@ export function apertureMapOf(geometryPads, apertures) {
  * 橫排缺鋼板厚度時拋出 code="stencil"，高度欄沒標單位時拋出 code="height_unit"，日期分不清日與月時拋出 code="date_order"，
  * 由畫面請使用者補填後重試，不自行決定。
  */
-export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder, aperture, geometryPads, apertures }) {
+export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, heightUnit, decimalSep, dateOrder, columns, aperture, geometryPads, apertures }) {
   const side = sel === "TOP" || sel === "BOT" ? { side: sel, sideSrc: "select" } : (detectSide(name) ? { side: detectSide(name), sideSrc: "file" } : { side: "" });
   const wide = isWide(raw.head), hasMm = wide && raw.head.some((h) => /\(mm\)/i.test(h));
   const zsf = vendor === "zsf" || (wide && hasMm), lirong = !zsf && (vendor === "lirong" || wide);
@@ -52,8 +61,11 @@ export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, height
     tab = res.tab;
     conv = res.info;
   }
-  const map = autoMap(tab.head);
-  const opts = { ...guessOpts(tab.head, map), dateFormat: dateOrder === "DMY" || dateOrder === "MDY" ? dateOrder : "auto", dupMode: "last", groupFallback: "comp", side: (conv && conv.side) || side.side || "", place, ...decOpt(decimalSep) };
+  // 手動欄位對應只用在直排檔；加工廠橫排由上面的轉換決定欄位
+  const auto = autoMap(tab.head), manual = columns && !conv ? columns : null;
+  const map = manual ? Object.fromEntries(Object.entries(manual.map).filter(([k, i]) => FIELDS.some((f) => f[0] === k) && Number.isInteger(i) && i >= 0 && i < tab.head.length)) : auto;
+  const mo = (manual && manual.opts) || {};
+  const opts = { ...guessOpts(tab.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp", ...mo, ...(dateOrder === "DMY" || dateOrder === "MDY" ? { dateFormat: dateOrder } : {}), side: (conv && conv.side) || side.side || "", place, ...decOpt(decimalSep) };
   if (map.height != null && opts.heightUnit === "unknown") {
     if (heightUnit === "um" || heightUnit === "mm") opts.heightUnit = heightUnit;
     else throw Object.assign(new Error("高度欄沒有標單位，請選 µm 或 mm"), { code: "height_unit" });
@@ -65,7 +77,22 @@ export function rowsFromTable(raw, { name, side: sel, vendor, thk, place, height
   const metrics = (res.metrics && res.metrics.length ? res.metrics : BASE_METRICS).filter((k) => hu === "um" || (k !== "height" && k !== "hpct"));
   // 有套用座標檔時，記下位號對應結果（載入頁的燈號用）
   const placeCheck = place ? placeCheckOf(res.info && res.info.place, opts.side) : null;
-  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct), placeCheck, readNotes: readNotesOf({ ...res.info, ...res.read }, tab.head) };
+  const readNotes = readNotesOf({ ...res.info, ...res.read }, tab.head);
+  if (manual) readNotes.unshift(columnNote(tab.head, auto, map));
+  return { rows: res.rows, metrics, heightUnit: hu, hPct: !!(conv && conv.hPct), placeCheck, readNotes };
+}
+
+/** 手動對應和系統自動辨識差在哪裡；載入頁與報告都列出，之後看得出數值取自哪一欄 */
+function columnNote(head, auto, map) {
+  const diff = FIELDS.filter(([k]) => auto[k] !== map[k]).map(([k, l]) => (map[k] == null ? `${l}不使用` : `${l}用「${head[map[k]] || `第 ${map[k] + 1} 欄`}」`));
+  return diff.length ? `對應：手動指定欄位——${diff.join("、")}` : "對應：手動確認過欄位，與系統自動辨識相同";
+}
+
+/** 量測檔有哪些欄位：標題、前 3 個有值的內容、系統自動辨識的對應與單位（手動欄位對應的畫面用） */
+export async function columnsOf(name, bytes) {
+  const t = await tableOf(name, bytes), map = autoMap(t.head), head = t.head.map((h) => String(h ?? ""));
+  const samples = head.map((_, i) => { const out = []; for (let r = 0; r < t.data.length && r < 200 && out.length < 3; r++) { const v = String(t.data[r][i] ?? "").trim(); if (v) out.push(v.slice(0, 24)); } return out; });
+  return { head, samples, rows: t.data.length, wide: isWide(t.head), map, opts: { ...guessOpts(t.head, map), dateFormat: "auto", dupMode: "last", groupFallback: "comp" }, fields: FIELDS.map(([key, label]) => ({ key, label })) };
 }
 
 /** 讀檔時略過、覆蓋或推定了什麼（載入頁與報告都列出）；資料完整時是空陣列 */

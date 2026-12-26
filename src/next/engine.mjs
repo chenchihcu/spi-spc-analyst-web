@@ -27,7 +27,7 @@ import { FULL, isolated, issuesOf, setScope } from "./engine-calc.mjs";
 import { BASE_METRICS, apertureMapOf, tableOf, thkOk } from "./engine-read.mjs";
 import { readMeasure } from "./calc-client.mjs";
 export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, computeNonNormal, computeRelations, computeStatsList, computeView, runFacts } from "./engine-calc.mjs";
-export { tableOf } from "./engine-read.mjs";
+export { columnsOf, tableOf } from "./engine-read.mjs";
 export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, prepareIssues } from "./calc-client.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
 loadSpiKbRules();
@@ -150,7 +150,7 @@ export async function runFromFile(name, bytes, opt = {}) {
   const base = String(name || "").replace(/\.[^.]+$/, "") || "量測檔";
   const place = opt.place || null;
   const thk = Number(opt.stencil);
-  const t = await readMeasure(bytes, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder, aperture: opt.aperture, geometryPads: opt.geometryPads, apertures: opt.apertures });
+  const t = await readMeasure(bytes, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder, columns: opt.columns, aperture: opt.aperture, geometryPads: opt.geometryPads, apertures: opt.apertures });
   const run = makeRun(base, t.rows, t.metrics, { ...apertureCfgOf(opt), ...(thkOk(thk) ? { stencil: thk } : {}) }, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;

@@ -49,10 +49,15 @@ export interface RunFacts { boards: string[]; groups: string[]; comps: number; p
 export interface View { result: AnalysisResult; overview: Overview; boardRange: [number, number]; boardsTotal: number }
 
 export function sampleRuns(): Run[];
+export interface ColumnOpts { offUnit?: string; heightUnit?: string; volBasis?: string; dateFormat?: string; dupMode?: string; groupFallback?: string }
+/** 手動欄位對應：系統欄位 → 檔案第幾欄（0 起算） */
+export interface ColumnChoice { map: Record<string, number>; opts: ColumnOpts }
+export interface ColumnInfo { head: string[]; samples: string[][]; rows: number; wide: boolean; map: Record<string, number>; opts: ColumnOpts; fields: { key: string; label: string }[] }
+export function columnsOf(name: string, bytes: Uint8Array): Promise<ColumnInfo>;
 export type DecimalSep = "comma" | "dot";
 /** 讀檔分不清時使用者選的答案 */
 export interface ApertureSize { L: number; W: number }
-export interface ReadOpt { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; dateOrder?: "DMY" | "MDY"; aperture?: { groups?: Record<string, { shape?: string; red?: number; L?: number; W?: number }> }; geometryPads?: unknown[]; apertures?: Record<string, ApertureSize> }
+export interface ReadOpt { stencil?: number; heightUnit?: "um" | "mm"; decimalSep?: DecimalSep; dateOrder?: "DMY" | "MDY"; aperture?: { groups?: Record<string, { shape?: string; red?: number; L?: number; W?: number }> }; geometryPads?: unknown[]; apertures?: Record<string, ApertureSize>; columns?: ColumnChoice | null }
 export function runFacts(run: Run): RunFacts;
 export function renameRun(run: Run, name: string): Run;
 export interface LegacyRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; stencil: number | null; created: number; bytes: number; sha256: string }

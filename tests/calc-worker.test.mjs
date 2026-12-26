@@ -187,7 +187,7 @@ test("讀大檔：背景讀出的量測列與說明和同步讀檔相同，讀�
 
     await assert.rejects(E.runFromFile("W_TOP.csv", wide), (e) => e.code === "stencil" && /鋼板厚度/.test(e.message));
     same(body(await E.runFromFile("W_TOP.csv", wide, { stencil: 100 })), body(wantWide), "橫排檔讀出的量測列");
-    await assert.rejects(E.runFromFile("bad.csv", new TextEncoder().encode("a,b\n" + "x,y\n".repeat(100000))), (e) => !e.code && /找不到數值欄位/.test(e.message));
+    await assert.rejects(E.runFromFile("bad.csv", new TextEncoder().encode("a,b\n" + "x,y\n".repeat(100000))), (e) => e.code === "columns" && /找不到數值欄位/.test(e.message));
   });
 });
 

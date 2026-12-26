@@ -32,6 +32,7 @@ import { SpecModal, UploadModal } from "./records-manage.tsx";
 import { SettingsModal } from "./settings.tsx";
 import { StencilModal } from "./stencil.tsx";
 import { RecordsModal } from "./records.tsx";
+import { ColumnMapModal } from "./column-map.tsx";
 import { NonNormalCard } from "./nonnormal-card.tsx";
 import { ErrorBoundary, ErrorCard } from "./error-boundary.tsx";
 import { CalcCard, CalcNote, useCalc, useCalcs } from "./use-calc.tsx";
@@ -66,10 +67,10 @@ const withThk = (r: Run): RunMeta => ({ ...NO_META, trace: { ...EMPTY_TRACE, ste
 interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
 type FileOpt = ReadOpt;
 /** 讀檔時要使用者回答的問題（engine 丟出的 code） */
-type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order" | "aperture";
+type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order" | "aperture" | "columns";
 const fileNeed = (e: unknown): FileNeed | null => {
   const c = e && typeof e === "object" ? (e as { code?: string }).code : "";
-  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" || c === "aperture" ? c : null;
+  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" || c === "aperture" || c === "columns" ? c : null;
 };
 /** 振順豐格式缺開孔尺寸的項目（鍵為封裝或位號） */
 interface MissingAperture { ref: string; pkg?: string; key: string }
@@ -102,6 +103,8 @@ export function App() {
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
   const [loadError, setLoadError] = useState("");
   const [fileAsk, setFileAsk] = useState<FileAsk | null>(null);
+  /** 手動欄位對應：replaceId 是要重新讀取的本機回合；null 表示檔案還沒讀進來 */
+  const [colMap, setColMap] = useState<{ name: string; bytes: Uint8Array; opt: FileOpt; place: LocalPlace | null; replaceId: number | null; why: string } | null>(null);
   const [metric, setMetric] = useState("volume");
   const [chart, setChart] = useState<ChartKind>("xbars");
   const [pad, setPad] = useState<string | null>(null);
@@ -356,7 +359,8 @@ export function App() {
     }
   }
 
-  async function openFile(name: string, bytes: Uint8Array, opt: FileOpt, place: LocalPlace | null = localPlace, replaceId: number | null = null) {
+  /** 讀進來時回空字串；要使用者回答或讀取失敗時回原因 */
+  async function openFile(name: string, bytes: Uint8Array, opt: FileOpt, place: LocalPlace | null = localPlace, replaceId: number | null = null): Promise<string> {
     setLoadError("");
     setFileAsk(null);
     setReading(name);
@@ -381,10 +385,19 @@ export function App() {
         setRunId(r.id);
         resetView();
       } else loadRuns([r], false, { ...base, ...extra });
+      return "";
     } catch (err) {
       const need = fileNeed(err);
-      if (need) setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "", place, replaceId, missing: missingOf(err) });
-      else setLoadError(errText(err));
+      if (need === "columns") {
+        const why = `系統認不得這份檔案的欄名（${errText(err)}），請指定每個欄位對應哪一欄。`;
+        if (!opt.columns) setColMap({ name, bytes, opt, place, replaceId, why });
+        return why;
+      }
+      if (need) {
+        setColMap(null);
+        setFileAsk({ name, bytes, need, opt, msg: err instanceof Error ? err.message : "", place, replaceId, missing: missingOf(err) });
+      } else setLoadError(errText(err));
+      return errText(err);
     } finally {
       setReading("");
     }
@@ -539,6 +552,10 @@ export function App() {
               fileAsk={fileAsk}
               onFileAnswer={(more) => fileAsk && openFile(fileAsk.name, fileAsk.bytes, { ...fileAsk.opt, ...more }, fileAsk.place ?? null, fileAsk.replaceId ?? null)}
               onFileCancel={() => setFileAsk(null)}
+              onColumns={run && localSrc.current.has(run.id) ? () => {
+                const src = localSrc.current.get(run.id);
+                if (src) setColMap({ ...src, opt: stencilOf(cur.trace) == null ? src.opt : { ...src.opt, stencil: Number(run.cfg.stencil) }, place: localPlace, replaceId: run.id, why: "" });
+              } : undefined}
               locked={locked}
               notes={notes}
               saved={run ? (meta[run.id] || NO_META).saved || null : null}
@@ -674,6 +691,22 @@ export function App() {
             board={{ part: trace.part, rev: trace.rev, side: trace.side }}
             onChange={onStencilRun}
             onClose={() => setShowStencil(false)}
+          />
+        </ErrorBoundary>
+      )}
+      {colMap && (
+        <ErrorBoundary what="欄位對應" onClose={() => setColMap(null)}>
+          <ColumnMapModal
+            name={colMap.name}
+            bytes={colMap.bytes}
+            current={colMap.opt.columns}
+            why={colMap.why}
+            onApply={async (columns) => {
+              const e = await openFile(colMap.name, colMap.bytes, { ...colMap.opt, columns }, colMap.place, colMap.replaceId);
+              if (!e) setColMap(null);
+              return e;
+            }}
+            onClose={() => setColMap(null)}
           />
         </ErrorBoundary>
       )}
@@ -948,6 +981,8 @@ function LoadPage(props: {
   fileAsk: FileAsk | null;
   onFileAnswer: (more: FileOpt) => void;
   onFileCancel: () => void;
+  /** 本機檔案開的回合才有：指定檔案裡哪一欄是什麼 */
+  onColumns?: () => void;
   locked: (keyof TraceInfo)[];
   notes: string[];
   saved: SavedSpec | null;
@@ -1029,6 +1064,11 @@ function LoadPage(props: {
           {run && props.saved && <SpecSwitch key={run.id} run={run} saved={props.saved} onSwitch={props.onSwitchSpec} />}
           {run && props.onOpenStencil && (
             <div className="charts">
+              {props.onColumns && (
+                <button type="button" className="btn" onClick={props.onColumns} data-testid="open-columns">
+                  欄位對應
+                </button>
+              )}
               <button type="button" className="btn" onClick={props.onOpenStencil} data-testid="open-stencil">
                 鋼板設定（{String(run.cfg.stencil)} µm）
               </button>

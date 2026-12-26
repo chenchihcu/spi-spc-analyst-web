@@ -51,7 +51,9 @@ export function NonNormalCard(props: { r: NonNormalView | null; mode: NonNormalM
           </label>
         </span>
       </div>
-      {!r ? (
+      {mode && !r ? (
+        <p className="mute" role="status">計算中…</p>
+      ) : !r ? (
         <p className="small" data-testid="nonnormal-off">
           {props.mixed
             ? "目前範圍混合了多個元件群組，非常態能力不適用；請先選單一元件群組。"
