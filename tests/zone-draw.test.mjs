@@ -1,4 +1,4 @@
-// 板圖拖曳框選階梯區：框到的焊墊數、厚度與另外直接比座標的結果相同；只有元件座標的資料以元件中心判定；以前建立的區域結果不變。
+// 板圖拖曳框選階梯區（含 by:"comp" 標記清除）：框到的焊墊數、厚度與另外直接比座標的結果相同；只有元件座標的資料以元件中心判定；以前建立的區域結果不變。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
@@ -36,6 +36,27 @@ test("改既有區域的範圍不會多一個；誤觸不改；沒有座標時�
 test("相容性：以前建立的座標區域（沒有標記）在只有元件座標的資料上維持不涵蓋", async () => {
   const r = await run(false), old = { ...r, cfg: { ...r.cfg, step: { on: true, zones: [{ id: 1, name: "舊", mode: "rect", group: "", x0: 0, y0: 0, x1: 90, y1: 90, t: 80 }] } } };
   assert.ok(old.rows.every((q) => padThk(q, old.cfg) === 120));
+});
+
+test("標記清除：元件座標建立的區域，換焊墊座標資料重新定義座標後不再以元件中心判定", async () => {
+  const comp = await run(false), pad = await run(true);
+  // 只有元件座標時框選：標記 by:"comp"，元件中心在框內整顆算進去
+  const drawn = E.withZoneDrawn(E.withStepOn(comp, true), null, RECT), i = drawn.cfg.step.zones.length - 1;
+  assert.equal(drawn.cfg.step.zones[i].by, "comp");
+  const zone = { ...drawn.cfg.step.zones[i], t: 80 };
+  // 同一區域搬到有焊墊座標的回合重新框選：標記要清掉
+  const onPad = { ...pad, cfg: { ...pad.cfg, step: { on: true, zones: [zone] } } };
+  const redrawn = E.withZoneDrawn(onPad, 0, RECT);
+  assert.equal(redrawn.cfg.step.zones[0].by, undefined, "pad 資料重框後舊標記清除");
+  // 清除後再回到只有元件座標的資料：維持舊區域相容行為，不以元件中心涵蓋
+  const backComp = { ...comp, cfg: { ...comp.cfg, step: { on: true, zones: [{ ...redrawn.cfg.step.zones[0], x0: 0, y0: 0, x1: 90, y1: 90 }] } } };
+  assert.ok(backComp.rows.every((q) => padThk(q, backComp.cfg) === 120), "無標記區域在 comp 資料不涵蓋");
+  // 切換模式與手動改座標同樣同步標記
+  const grouped = E.withZoneEdit(onPad, 0, "mode", "group");
+  assert.equal(E.withZoneEdit(grouped, 0, "mode", "rect").cfg.step.zones[0].by, undefined, "pad 資料切成座標區域清標記");
+  assert.equal(E.withZoneEdit(onPad, 0, "x0", "1").cfg.step.zones[0].by, undefined, "pad 資料手動改座標清標記");
+  const compZone = { ...comp, cfg: { ...comp.cfg, step: { on: true, zones: [{ ...zone, by: undefined }] } } };
+  assert.equal(E.withZoneEdit(compZone, 0, "x0", "1").cfg.step.zones[0].by, "comp", "comp 資料手動改座標補標記");
 });
 
 test("畫面：按了才進入框選；拖曳後新增區域，焊墊數寫進表格", async () => {
