@@ -330,7 +330,7 @@ function computeDeepExtRaw(run, scope, pick) {
   // 停線時效
   const pr = A.pauseDecay || analyzePauseDecay(S.rows, S.pauseThreshold || 15);
   const na = !pr || pr.applicable === false || (!pr.hasPause && Boolean(pr.reason));
-  const pause = na ? { applicable: false, reason: pr && pr.reason ? pr.reason : "無足夠時間戳記資料", has: false, events: [] } : { applicable: true, has: !!pr.hasPause, drop: pr.avgVolumeDropPct, safe: pr.safeDwellLimitMin, action: pr.recommendedAction || "", events: (pr.events || []).map((e) => ({ prev: e.prevBoard, post: e.postBoard, min: e.pauseDurationMin })) };
+  const pause = na ? { applicable: false, reason: pr && pr.reason ? pr.reason : "無足夠時間戳記資料", has: false, events: [] } : { applicable: true, has: !!pr.hasPause, drop: pr.avgVolumeDropPct, action: pr.recommendedAction || "", events: (pr.events || []).map((e) => ({ prev: e.prevBoard, post: e.postBoard, min: e.pauseDurationMin })) };
   // 關係圖
   const D = relChartData(S, normalizeRel(pick.rel));
   const rel = D.empty ? { kind: normalizeRel(pick.rel), empty: D.empty } : D.kind === "specScatter"

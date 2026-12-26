@@ -7,7 +7,7 @@ export interface RunSide { n: number; nb: number; mu: number; ppk: number; te: n
 /** compareRuns() 的一列 */
 export interface CompareRow { g: string; a: RunSide; b: RunSide; tTE: { p: number } | null; pD: number | null; dC: number; sigC: boolean; sigTE: boolean; better: string[]; worse: string[]; verdict: string; comparable: boolean; specA: string[]; specB: string[] }
 
-export type Verdict4 = "改善" | "惡化" | "有好有壞" | "無顯著差異";
+export type Verdict4 = "改善" | "惡化" | "有好有壞" | "無顯著差異" | "無法檢定";
 export type Trend = "up" | "down" | null;
 
 export interface CompareLine {
@@ -26,6 +26,13 @@ export interface CompareLine {
   verdict: string;
   better: string[];
   worse: string[];
+  comparable: boolean;
+  /** 檢定不可用的項目（轉移效率／不良率／Ppk）；與「檢定後不顯著」分開 */
+  untestable: string[];
+  /** 效果量 B−A：轉移效率（百分點）、不良率（PPM）、Ppk（無單位） */
+  teDiff: number;
+  ppmDiff: number;
+  ppkDiff: number;
 }
 
 export interface IssueCat { cat: string; a: [number, number]; b: [number, number]; change: "減少" | "增加" | "相同" }
@@ -54,7 +61,7 @@ export interface CompareView {
   inB: { title: string; isNew: boolean }[];
 }
 
-const LEVEL: Record<string, "ok" | "ng" | "warn"> = { 改善: "ok", 惡化: "ng", 有好有壞: "warn", 無顯著差異: "warn" };
+const LEVEL: Record<string, "ok" | "ng" | "warn"> = { 改善: "ok", 惡化: "ng", 有好有壞: "warn", 無顯著差異: "warn", 無法檢定: "warn" };
 
 /** 問題同類比對鍵：去掉板號、序號與數字（與現行版相同） */
 export const issueKey = (x: Finding) => (x.cat || "") + "｜" + x.title.replace(/B\d+|PN\d+-\d+/g, "#").replace(/[\d.]+/g, "n");
@@ -86,6 +93,15 @@ export function buildCompare(rows: readonly CompareRow[], FA: readonly Finding[]
     verdict: x.verdict,
     better: x.better,
     worse: x.worse,
+    comparable: x.comparable,
+    untestable: !x.comparable ? [] : [
+      ...(!(x.tTE && Number.isFinite(x.tTE.p)) ? ["轉移效率"] : []),
+      ...(x.pD == null ? ["不良率"] : []),
+      ...(!Number.isFinite(x.dC) || x.a.nb <= 1 || x.b.nb <= 1 ? ["Ppk"] : []),
+    ],
+    teDiff: x.b.te - x.a.te,
+    ppmDiff: (x.b.rate - x.a.rate) * 1e6,
+    ppkDiff: x.dC,
   }));
   const cats = [...new Set([...FA, ...FB].map((x) => x.cat || ""))];
   const cnt = (F: readonly Finding[], c: string, l?: string) => F.filter((x) => (x.cat || "") === c && (!l || x.lv === l)).length;

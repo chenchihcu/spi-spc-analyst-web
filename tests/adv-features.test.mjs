@@ -82,7 +82,8 @@ test("TV-ADV-04: 停線時間差分首片標記與體積衰退分析", () => {
   assert.equal(pd.events[0].postBoard, "B04");
   assert.equal(pd.events[0].pauseDurationMin, 35);
   assert.ok(pd.avgVolumeDropPct > 10, `體積衰退百分比應 > 10%，實際 ${pd.avgVolumeDropPct}%`);
-  assert.ok(pd.safeDwellLimitMin <= 15, "安全靜置時間應縮減");
+  assert.equal(pd.safeDwellLimitMin, null, "安全靜置上限不外推，無法判定（B6）");
+  assert.doesNotMatch(pd.recommendedAction, /在容許規格內/, "未比對規格不宣稱規格內（B6）");
 });
 
 test("TV-ADV-05: 空間自相關 Moran's I 與局部 LISA 聚類檢驗", () => {

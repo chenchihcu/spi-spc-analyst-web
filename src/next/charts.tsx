@@ -1,7 +1,7 @@
 /* 展示層：新版面共用的小型 SVG 圖（長條、折線、散佈、盒鬚）。只畫傳進來的數字，不做統計。
    顏色用 CSS 變數（.svgc 下的 class）。尺寸、字級、線寬、參考線與色盤依 docs/chart-standard.md。 */
 import type { KeyboardEvent as RKeyboardEvent, ReactNode, RefObject } from "react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 import { fmt } from "../app/format.mts";
 export { tickPlan, tickShown, xLabels };
@@ -173,9 +173,11 @@ function clampLo(lo: number, data: number[]) {
 /** 折線節點半徑（M2）：≤ 60 點畫 3.5（直徑 7px），更多點縮為 2.5 */
 const nodeR = (n: number) => (n <= 60 ? 3.5 : 2.5);
 
-/** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅 */
-export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; onBar?: (lab: string) => void; onBarHint?: string; picked?: string | null }) {
+/** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅。
+    empty[i] 為真的箱沒有樣本：畫灰色斜紋佔位（不畫成 0），與「值為 0」分開；tips[i] 覆寫該箱的滑鼠提示。 */
+export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; empty?: boolean[]; tips?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; onBar?: (lab: string) => void; onBarHint?: string; picked?: string | null }) {
   const [svgRef, W] = useFitWidth();
+  const hatchId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
   const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
   // 參考線一律畫進範圍（例如 Cpk 1.00、1.33），否則全部長條都低於參考線時看不出差多少
@@ -195,6 +197,14 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
   const vkeep = vBox.map((b, i) => vshow[i] && !refPos.some((p) => p && hit(p.box, b)));
   return (
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role={props.onBar ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-bars={n} data-red={red.filter(Boolean).length} data-w={W}>
+      {props.empty?.some(Boolean) && (
+        <defs>
+          <pattern id={hatchId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width={6} height={6} className="na-bg" />
+            <line x1={0} y1={0} x2={0} y2={6} className="na-line" />
+          </pattern>
+        </defs>
+      )}
       <YAxis lo={lo} hi={hi} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
       {props.band != null && (
         <>
@@ -205,9 +215,10 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
       {vals.map((v, i) => {
         const cx = cxOf(i), y0 = y(0), y1 = y(v);
         const vt = vtxt[i];
+        const isEmpty = !!props.empty?.[i];
         return (
           <g key={i}>
-            <rect x={cx - bw / 2} y={Math.min(y0, y1)} width={bw} height={Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} className={(props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={`${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
+            <rect x={cx - bw / 2} y={isEmpty ? y0 - 14 : Math.min(y0, y1)} width={bw} height={isEmpty ? 14 : Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} fill={isEmpty ? `url(#${hatchId})` : undefined} className={(isEmpty ? "na-bar" : props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} data-empty={isEmpty || undefined} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={props.tips?.[i] ?? `${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
             {vkeep[i] && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );

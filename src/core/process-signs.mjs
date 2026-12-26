@@ -45,19 +45,21 @@ function analyzePauseDecay(rows, pauseThresholdMin = 15) {
     if (steadyMu > 0) dropPct = +(((steadyMu - postMu) / steadyMu) * 100).toFixed(1);
   }
 
-  let safeDwellLimitMin = pauseThresholdMin;
-  if (dropPct > 0) {
-    safeDwellLimitMin = Math.max(5, Math.round(pauseThresholdMin * (8 / Math.max(dropPct, 1))));
-  }
-
+  // 不外推安全靜置上限：只觀測到實際停線間隔與首片平均體積變化，
+  // 沒有不同停線時間的對照資料，推不出「停多久還安全」；也未與體積規格比對，
+  // 不能宣稱首片在規格內。safeDwellLimitMin 固定 null（無法判定）。
+  const maxPauseMin = Math.max(...pauseEvents.map(e => e.pauseDurationMin));
+  const change = dropPct > 0 ? `下降 ${dropPct}%` : dropPct < 0 ? `上升 ${-dropPct}%` : "無變化";
   return {
     hasPause: true,
     applicable: true,
     events: pauseEvents,
     postBoardCount: postBoards.size,
     avgVolumeDropPct: dropPct,
-    safeDwellLimitMin,
-    recommendedAction: dropPct > 8 ? "停線逾限請強制執行溶劑濕擦與試印" : "停線後首片印刷在容許規格內"
+    safeDwellLimitMin: null,
+    recommendedAction: dropPct > 8
+      ? `停線後首片平均體積${change}（最長停線 ${maxPauseMin} 分），請執行溶劑擦拭與試印後再量產`
+      : `本次停線（最長 ${maxPauseMin} 分）後首片平均體積${change}，未與規格比對，無法判定是否符合規格；停線更久的影響未知，首片請先確認再量產`
   };
 }
 

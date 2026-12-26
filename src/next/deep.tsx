@@ -166,7 +166,7 @@ function OrientCard(props: { x: DeepExt }) {
         刮刀 {o.sqDir} 軸 · 0°−90° = {(o.diff ?? 0) >= 0 ? "+" : ""}
         {fmt(o.diff, 2)} {u} · p = {fmtP(o.p)} · d = {fmt(o.cohenD, 2)}
       </p>
-      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" />
+      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} tip={(i) => `${items[i].lab}：平均 ${fmt(items[i].st.mean, 2)} ${u}，95% 信賴區間 ${fmt(items[i].st.mean - items[i].st.ciHalf, 2)}–${fmt(items[i].st.mean + items[i].st.ciHalf, 2)} ${u}`} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" />
       <Legend>框為平均 ± 95% 信賴區間，中線為平均（{u}）</Legend>
     </div>
   );
@@ -543,7 +543,7 @@ function PauseCard(props: { x: DeepExt }) {
     <div className="card" data-testid="pause">
       <div className="card-head">
         <h2>停線時效與鋼板壽命</h2>
-        {p.applicable && p.has && <span className="mute small">共 {p.events.length} 次停線（≥ 15 分）· 建議靜置上限 ≤ {p.safe} 分鐘</span>}
+        {p.applicable && p.has && <span className="mute small">共 {p.events.length} 次停線（≥ 15 分）· 最長 {Math.max(...p.events.map((e) => e.min))} 分</span>}
       </div>
       {!p.applicable ? (
         <Na testid="pause-na">{p.reason || "無足夠時間戳記資料"}</Na>
@@ -554,7 +554,7 @@ function PauseCard(props: { x: DeepExt }) {
       ) : (
         <>
           <p className="small" data-testid="pause-summary">
-            <span className={"pill " + ((p.drop ?? 0) > 8 ? "ng" : "ok")}>{(p.drop ?? 0) > 8 ? `首片平均體積下降 ${p.drop}%` : "停線影響輕微"}</span> 建議鋼板靜置上限 ≤ {p.safe} 分鐘 · 處置：{p.action}
+            <span className={"pill " + ((p.drop ?? 0) > 8 ? "ng" : "warn")}>{(p.drop ?? 0) > 8 ? `首片平均體積下降 ${p.drop}%` : "未與規格比對，無法判定"}</span> 處置：{p.action}
           </p>
           <div className="scroll">
             <table aria-label="停線事件" data-testid="pause-tbl">
@@ -574,7 +574,7 @@ function PauseCard(props: { x: DeepExt }) {
                     <td>{e.prev}</td>
                     <td className="num">{e.min}</td>
                     <td>{e.post}</td>
-                    <td>{e.min > (p.safe ?? Infinity) ? <span className="pill warn">需溶劑擦拭</span> : <span className="pill ok">常態印刷</span>}</td>
+                    <td>{(p.drop ?? 0) > 8 ? <span className="pill warn">需溶劑擦拭與試印</span> : <span className="pill na">首片先確認</span>}</td>
                   </tr>
                 ))}
               </tbody>
