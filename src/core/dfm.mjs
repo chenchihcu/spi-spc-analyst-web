@@ -30,8 +30,9 @@ function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st
       acts.push({act:"評估奈米塗層或電鑄鋼板、Type 4/5 錫膏",why:"非幾何因素：孔壁脫模",exp:"轉移效率上升、變異下降"})}
     if(isFinite(te)&&(te>vt*1.05||brg>0)){const k=Math.sqrt(vt/Math.max(te,vt*1.02));acts.push({act:`開孔縮減約 ${pct(1-k)}%${/^(C|R|L)\b/.test(g)?"，或改 Home-plate／倒 U 形":""}`,why:brg?`連錫風險 ${brg} 處`:`錫量 ${f(te,1)}% 偏多`,exp:`預估錫量 → ${vt}%，降低連錫`})}
     if(isFinite(cv)&&cv>12)acts.push({act:"檢查開孔孔壁品質、擦拭頻率與 PCB 支撐",why:`錫量變異 CV ${f(cv,1)}%`,exp:"降低變異"});
-    if(!acts.length)acts.push({act:"維持現有設計",why:"各項指標正常",exp:"—"});
-    const padDim=noGeo?"未提供":gx[0].shape==="round"?"Ø"+f(gx[0].w,3):f(gx[0].w,3)+"×"+f(gx[0].d,3),apDim=noGeo?"未提供":ap.shape==="round"?"Ø"+f(ap.L,3):f(ap.L,3)+"×"+f(ap.W,3),stLvl=score>=4?"ng":score>=2?"warn":"ok";
-    return{g,group:g,padDim,apDim,st:stLvl,geomAssumed:noGeo,ap,thk,ar,asp,tmax,te,cv,cpk,ppm,brg,ins,score,sc,lvl:score>=4?"高":score>=2?"中":"低",acts,n:one.length}}).filter(Boolean).sort((a,b)=>b.score-a.score)}
+    if(!tv.length)acts.unshift({act:"補量測資料",why:"無體積量測，DFM 無法判定",exp:"可判讀轉移效率與能力"});
+    else if(!acts.length)acts.push({act:"維持現有設計",why:"各項指標正常",exp:"—"});
+    const padDim=noGeo?"未提供":gx[0].shape==="round"?"Ø"+f(gx[0].w,3):f(gx[0].w,3)+"×"+f(gx[0].d,3),apDim=noGeo?"未提供":ap.shape==="round"?"Ø"+f(ap.L,3):f(ap.L,3)+"×"+f(ap.W,3),stLvl=!tv.length?"na":score>=4?"ng":score>=2?"warn":"ok";
+    return{g,group:g,padDim,apDim,st:stLvl,geomAssumed:noGeo,ap,thk,ar,asp,tmax,te,cv,cpk,ppm,brg,ins,score,sc,lvl:!tv.length?"無法判定":score>=4?"高":score>=2?"中":"低",acts,n:one.length}}).filter(Boolean).sort((a,b)=>b.score-a.score)}
 
 export { dfmTable, dfmTable0, scopedDfmTable };

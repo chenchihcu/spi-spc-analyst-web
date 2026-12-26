@@ -162,7 +162,8 @@ function buildRows(tab,map,opts={},sub=5){
       tTokens[0]=String(h).padStart(2,"0");
       cleanT=tTokens.join(":");
     }
-    const ts=Date.parse(`${isoD}T${cleanT}`);
+    const hasTz=/(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleanT);
+    const ts=Date.parse(`${isoD}T${cleanT}${hasTz?"":"+08:00"}`);
     return isFinite(ts)?ts:Date.parse(full);
   };
 
@@ -307,7 +308,7 @@ function buildRows(tab,map,opts={},sub=5){
         r.groupInferred=true;
       }
     }else{r.group="全部";r.groupBasis="other";}
-    if(r.group===ALL_GRP)r.group="ALL_USER";
+    if(r.group===ALL_GRP||r.group==="ALL")r.group="ALL_USER";
 
     const pi=padIdx.get(r.pad);
     if((r.x==null||r.y==null)&&!o.place?.controlled){
