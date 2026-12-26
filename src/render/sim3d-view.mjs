@@ -69,7 +69,7 @@ export function simView(st, A, pick, color = "judge", layout) {
     const it = model.items[i];
     if (color === "judge" && multi) return !v.badBoards ? C.paste : v.badBoards * 2 >= v.nBoards ? C.bad : C.warn;
     if (color === "judge") return v.codes.some((c) => HARD.has(c)) ? C.bad : v.codes.length ? C.warn : C.paste;
-    if (color === "density") { const d = Math.max(0, ...v.rows.map((r) => dens.get(r) || 0)); return mix(P.mid, P.hi, Math.min(1, d)); }
+    if (color === "density") { const ds = v.rows.map((r) => dens.get(r)); if (!ds.length || ds.some((d) => d == null || !Number.isFinite(d))) return C.none; const d = Math.max(0, ...ds); return mix(P.mid, P.hi, Math.min(1, d)); }
     const sp = specOfGroup(st, it.group, color), t = devOf(v[f], sp, specTgtFallback(sp, color === "height" ? it.thk : 100));
     return t < 0 ? mix(P.mid, P.lo, -t) : mix(P.mid, P.hi, t);
   });
@@ -96,7 +96,7 @@ export function simView(st, A, pick, color = "judge", layout) {
   // 嚴重的排前面：少錫、多錫、連錫先列，同級再依體積偏離 100% 的程度
   defects.sort((p, q) => (multi ? q.n - p.n : 0) || q.hard - p.hard || Math.abs((q.v ?? 100) - 100) - Math.abs((p.v ?? 100) - 100));
   const legend = color === "judge" && multi ? [[C.paste, "每片都在規格內"], [C.warn, "不到一半的板超出規格"], [C.bad, "一半以上的板超出規格"]] : color === "judge" ? [[C.paste, "規格內"], [C.warn, "高度或偏移超出規格"], [C.bad, "少錫、多錫或連錫風險"]]
-    : color === "density" ? [[C.mid, "附近沒有不良"], [mix(P.mid, P.hi, 1), "附近全是不良"]]
+    : color === "density" ? [[C.mid, "附近沒有不良"], [mix(P.mid, P.hi, 1), "附近全是不良"], [C.none, "無座標，密度無法計算"]]
       : [[mix(P.mid, P.lo, 1), "低於目標"], [C.mid, "接近目標"], [mix(P.mid, P.hi, 1), "高於目標"]];
   return { ...base, model, vals, missing, colors, bad, bridge, defects, legend, notes: simNotes(model, missing), palette: C, scope: scopeLabel(st), thk: [...new Set(model.items.map((i) => i.thk))].sort((p, q) => p - q), stencil: padThk ? st.stencil : 0 };
 }
