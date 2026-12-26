@@ -42,16 +42,6 @@ const LAYERS: readonly { key: Layer; label: string }[] = [
   { key: "report", label: "比較與報告" },
 ];
 
-/** 部署在正式站（有登入後端）時才顯示舊版入口與登出；claude.ai 預覽頁與本機檔案不顯示 */
-// 離線版（window.SPI_OFFLINE）即使放在網站上開啟也不連雲端
-declare global {
-  interface Window {
-    /** 離線版單檔：不連雲端 */
-    SPI_OFFLINE?: boolean;
-  }
-}
-
-
 export function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState<number | null>(null);

@@ -1,4 +1,4 @@
-/* core/issues.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
+/* core/issues.mjs：問題偵測入口。各階段在 detect-*.mjs，統計工具與問題卡歸併各自成檔；對外名稱都從這裡匯出 */
 import { setupDetect } from "./detect-setup.mjs";
 import { detectSubBoards, detectBoardOutliers, detectSystemic } from "./detect-boards.mjs";
 import { detectDrift, detectPairOutliers, detectControlRules } from "./detect-trend.mjs";

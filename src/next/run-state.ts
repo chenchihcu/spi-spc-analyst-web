@@ -37,6 +37,14 @@ export const placeNote = (p: LocalPlace) => `座標檔：${p.rec.part} ${p.rec.r
 export const MAX_RUNS = 6;
 
 export const SAMPLE_TRACE: TraceInfo = { part: "範例料號", rev: "A1", side: "TOP", stencil: "120", workOrder: "W-0001", lot: "L-0001", date: "2026-12-18", time: "14:30", qty: "25" };
+
+declare global {
+  interface Window {
+    /** 離線版單檔：不連雲端 */
+    SPI_OFFLINE?: boolean;
+  }
+}
+/** 部署在正式站（有登入後端）時才連雲端並顯示登出；claude.ai 預覽頁與本機檔案不顯示。離線版即使放在網站上開啟也不連雲端 */
 export const ON_SITE = typeof location !== "undefined" && /^https?:$/.test(location.protocol) && !/(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname) && !(typeof window !== "undefined" && window.SPI_OFFLINE);
 
 export interface FileAsk {

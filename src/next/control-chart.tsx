@@ -12,7 +12,6 @@ const T2_DIMS: readonly [string, string][] = [
   ["volume,area,height", "體積 + 面積 + 高度"],
 ];
 
-/** 板序自相關（ACF）與偏自相關（PACF）：各板平均的序列，超出 95% 信賴帶的落後期標紅 */
 /** 滑動 Ppk 的水準結論：先說幾個視窗低於 1.00／1.33，再說趨勢，避免全部不合格卻只寫「趨勢平穩」 */
 export function rollLevel(cpks: (number | null)[]) {
   const v = cpks.filter((c): c is number => c != null && Number.isFinite(c));
@@ -32,6 +31,7 @@ function acfVerdict(lbP: number | null | undefined, sigLags: number[]) {
   return sigLags.length ? `整體沒有顯著自相關；${lags}，可能是偶然。` : "板序沒有顯著自相關，各落後期都在 95% 信賴帶內。";
 }
 
+/** 板序自相關（ACF）與偏自相關（PACF）：各板平均的序列，超出 95% 信賴帶的落後期標紅 */
 export function AcfCard(props: { ext: ControlExt; label: string }) {
   const a = props.ext.acf;
   const labs = a.acf.map((_, i) => `Lag ${i + 1}`);
