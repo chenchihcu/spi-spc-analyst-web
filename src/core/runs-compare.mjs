@@ -132,7 +132,9 @@ function compareRuns(sa,sb,m){const A=runGroupStats(sa,m),B=runGroupStats(sb,m),
     // 實驗單位是「板」不是焊墊：不良率以每板不良率做 Welch 檢定；Ppk 標準誤以板數計（同板焊墊不獨立）
     // 檢定不可用（板數不足、p 非有限）與「檢定後不顯著」分開：pD 回 null，不冒充 p=1；
     // 三項都沒顯著但有項目無法檢定時，判定是「無法檢定」不是「無顯著差異」。
-    const tD=a.br.length>1&&b.br.length>1?welch(b.br,a.br):null,pD=tD&&isFinite(tD.p)?tD.p:null;
+    const tD=a.br.length>1&&b.br.length>1?welch(b.br,a.br):null;
+    // 例外：兩邊不良數皆 0 且板數足夠時，不良率差異確定為 0，精確檢定 p=1（不是冒充 Welch 結果）
+    const pD=tD&&isFinite(tD.p)?tD.p:(a.br.length>1&&b.br.length>1&&a.d===0&&b.d===0?1:null);
     const seC=x=>x.nb>1?Math.sqrt(1/(9*x.nb)+x.ppk*x.ppk/(2*(x.nb-1))):NaN,dC=b.ppk-a.ppk,sigC=isFinite(dC)&&Math.abs(dC)>2*Math.sqrt(seC(a)**2+seC(b)**2);
     const sigTE=!!(t&&isFinite(t.p)&&t.p<.05),teBetter=Math.abs(b.te-tgt)<Math.abs(a.te-tgt);let better=[],worse=[];
     if(sigTE)(teBetter?better:worse).push("轉移效率");

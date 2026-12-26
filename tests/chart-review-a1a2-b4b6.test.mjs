@@ -72,6 +72,15 @@ test("B4：板數足夠且無差異仍回「無顯著差異」，p 為有限值"
   }
 });
 
+test("B4：兩邊不良皆 0 且板數足夠，p=1 為精確結果，判定無顯著差異", () => {
+  const clean = (boards, vol) => ({ ...run(boards, vol), rows: run(boards, vol).rows.map((r) => ({ ...r, volume: vol + (r.pad % 5) + (r.board % 3) })) });
+  for (const x of compareRuns(clean(12, 100), clean(12, 100), "volume")) {
+    assert.equal(x.a.d + x.b.d, 0);
+    assert.equal(x.pD, 1, x.g);
+    assert.equal(x.verdict, "無顯著差異", x.g);
+  }
+});
+
 test("B4：buildCompare 標出無法檢定項目與帶單位效果量（百分點/PPM/Ppk 差）", () => {
   const rows = compareRuns(run(1, 100), run(1, 80), "volume");
   const v = buildCompare(rows, [], [], { nameA: "A", nameB: "B", metric: "volume", tgt: 100 });
