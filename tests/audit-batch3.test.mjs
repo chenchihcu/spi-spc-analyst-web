@@ -26,7 +26,7 @@ test("A5 形狀冗餘、超色盤線型/直接標名、圖例不寫死顏色名"
   const charts = src("src/next/charts.tsx"), improve = src("src/next/improve.tsx");
   assert.match(charts, /data-shape/, "Scatter 狀態形狀冗餘");
   assert.match(charts, /strokeDasharray/, "Lines/Radar 線型區分");
-  assert.match(charts, /className="plab"[^>]*>\{s\.label\}/, "Radar 直接標名");
+  assert.match(charts, /placeLabels\(props\.series\.map/, "Radar 直接標名");
   assert.doesNotMatch(improve, /\["藍", "橘", "青"\]/, "DOE 圖例不得寫死顏色名");
   assert.doesNotMatch(improve, /\["s1", "s2", "s3"\]\[k % 3\]/, "DOE 超 3 組不得重色");
 });
