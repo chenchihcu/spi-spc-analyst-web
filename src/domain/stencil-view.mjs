@@ -45,6 +45,9 @@ export function addZone(st) {
   return id;
 }
 
+/** 區域座標的判定基準跟著目前資料走：只有元件座標時標 by:"comp"，有焊墊座標（或無座標）時清掉舊標記，避免換資料後拿元件中心誤判舊區域 */
+const syncZoneBy = (z, rows) => { if (zoneLevel(rows) === "comp") z.by = "comp"; else delete z.by; };
+
 /** 在板圖上框出的範圍（mm）：寫進第 i 個區域，i 為 null 時新增一個；小於 0.5 mm 視為誤觸，回傳 false */
 export function drawZone(st, i, q) {
   const r1 = (v) => +v.toFixed(1), R = { x0: r1(Math.min(q.x0, q.x1)), y0: r1(Math.min(q.y0, q.y1)), x1: r1(Math.max(q.x0, q.x1)), y1: r1(Math.max(q.y0, q.y1)) };
@@ -52,7 +55,7 @@ export function drawZone(st, i, q) {
   if (i == null) addZone(st);
   const z = st.step.zones[i == null ? st.step.zones.length - 1 : i];
   if (!z) return false;
-  Object.assign(z, { mode: "rect", ...R }, zoneLevel(st.rows) === "comp" ? { by: "comp" } : {});
+  Object.assign(z, { mode: "rect", ...R }); syncZoneBy(z, st.rows);
   return true;
 }
 
@@ -73,7 +76,7 @@ export function zoneMapOf(st) {
 export function editZone(st, i, k, value) {
   const z = st.step.zones[i]; if (!z) return;
   if (k === "name") z.name = safeId(value) || "區域";
-  else if (k === "mode") { z.mode = value; if (z.mode === "rect") { if (zoneLevel(st.rows) === "comp") z.by = "comp"; const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); } }
+  else if (k === "mode") { z.mode = value; if (z.mode === "rect") { syncZoneBy(z, st.rows); const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); } }
   else if (k === "group") z.group = value;
-  else { const v = parseNumInput(value); if (v !== null) z[k] = v; }
+  else { const v = parseNumInput(value); if (v !== null) { z[k] = v; if (k === "x0" || k === "y0" || k === "x1" || k === "y1") syncZoneBy(z, st.rows); } }
 }
