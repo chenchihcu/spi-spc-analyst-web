@@ -6,7 +6,7 @@ import { DEF_SPECS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, S, scopeParts, analyze,
 import { parsePlacement } from "../domain/measure-file.mjs";
 import { GERBER, LAYOUT_LAYER_NAME, buildPartSpecsG, computePadCoverage, hpctToH, isNumLim, parseGeometryPadListCsv, rescaleHpct, safeId } from "../core/core.mjs";
 import { layoutForRun, layoutShapes, layoutSummary, withLayout as putLayout } from "../domain/layout-apply.mjs";
-import { DEF_ZONES, addZone, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
+import { DEF_ZONES, addZone, drawZone, zoneMapOf, apertureRows, editZone, zonePadCounts } from "../domain/stencil-view.mjs";
 import * as XP from "../render/export-data.mjs";
 import { LIFECYCLE_TEXT, browserDownload, reportMdFile } from "../next/report-export.mjs";
 import { aiAnalyzeStream, aiModelOptions, checkAiModels, saveAiLimitsToServer, apiPayload, aiMdFile, aiSamplePrompt, aiServerInfo, AI_EFFORT_OPTION_TEXT, aiEffortApplies, effectiveModelOf, loadAiCfg, mdLite, saveAiCfg, AI_SERVER_META, AI_CHECK_MODELS_BTN, aiModelSig, aiPricingLabel, fmtAiListTime, loadAiLiveModels, loadAiVerified } from "../ui/ai.mjs";
@@ -191,6 +191,10 @@ function withStepEdit(run, fn) {
 export function withStepOn(run, on) { return withStepEdit(run, (st) => { st.step.on = !!on; }); }
 export function withZoneAdded(run) { return withStepEdit(run, (st) => { addZone(st); }); }
 export function withZoneEdit(run, i, k, value) { return withStepEdit(run, (st) => editZone(st, i, k, value)); }
+/** 在板圖上框出的範圍（mm）；i 為 null 時新增一個區域。太小（誤觸）時回原回合 */
+export function withZoneDrawn(run, i, rect) { let ok = false; const next = withStepEdit(run, (st) => { ok = drawZone(st, i, rect); }); return ok ? next : run; }
+/** 框選用的板圖（位置、範圍、各區域矩形） */
+export function zoneMap(run) { return zoneMapOf({ ...run.cfg, rows: run.rows, step: run.cfg.step || { on: false, zones: [] } }); }
 export function withZoneRemoved(run, i) { return withStepEdit(run, (st) => { st.step.zones.splice(i, 1); }); }
 
 /** 改本回合鋼板厚度，換算與現行版 applyStencil 相同：高度 % 匯入的量測列依新厚度換算 µm 高度（階梯區域內不換算）；
