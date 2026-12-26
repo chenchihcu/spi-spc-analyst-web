@@ -3,9 +3,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { pagesSource } from "./_sources.mjs";
 
 const css = fs.readFileSync(new URL("../src/next/index.html", import.meta.url), "utf8");
-const app = fs.readFileSync(new URL("../src/next/App.tsx", import.meta.url), "utf8");
+const app = pagesSource();
 
 test("窄螢幕：頁籤列獨立一列，規則放在基礎樣式之後", () => {
   const at = css.indexOf(".order{order:1;flex:1 0 100%}");

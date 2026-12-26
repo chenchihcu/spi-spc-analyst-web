@@ -10,6 +10,7 @@ import { renderNextHtml } from "./_next-html.mjs";
 import * as core from "../src/core/core.mjs";
 import { loadEngine } from "./_engine-bundle.mjs";
 import { createCloudHarness, installBrowserCloud } from "./_cloud-harness.mjs";
+import { pagesSource } from "./_sources.mjs";
 
 const ALL = { group: "ALL", comp: null, from: 1, to: 0 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -192,7 +193,7 @@ test("AI 上限：1.25 美元、1,500 token 可通過表單檢查並存檔", asy
 });
 
 test("本機檔原始位元組快取：回合逐出時釋放；板面位置圖不加「怎麼看：」前綴", () => {
-  const app = fs.readFileSync(new URL("../src/next/App.tsx", import.meta.url), "utf8");
+  const app = pagesSource();
   assert.match(app, /function pruneLocalSrc\(next: Run\[\]\)/, "有釋放函式");
   assert.equal((app.match(/pruneLocalSrc\(/g) || []).length, 3, "定義加上 loadRuns 與 DOE 範例兩處逐出都呼叫");
   assert.doesNotMatch(app, /怎麼看：/);

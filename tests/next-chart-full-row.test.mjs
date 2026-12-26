@@ -3,8 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { pagesSource } from "./_sources.mjs";
 
-const app = fs.readFileSync(new URL("../src/next/App.tsx", import.meta.url), "utf8");
+const app = pagesSource();
 const deep = fs.readFileSync(new URL("../src/next/deep.tsx", import.meta.url), "utf8");
 const css = fs.readFileSync(new URL("../src/next/index.html", import.meta.url), "utf8");
 

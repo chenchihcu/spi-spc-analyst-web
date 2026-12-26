@@ -1,7 +1,7 @@
 # 圖表精修標準（新版面 `src/next`）
 
 - 版本：v1（2026-12-22）
-- 適用：新版面所有 SVG 圖（`src/next/charts.tsx` 共用圖、`App.tsx` 的管制圖／直方圖／回合比較長條／多變異圖／板面位置圖／趨勢小圖、`deep.tsx`、`improve.tsx`）。3D 模擬（WebGL）只適用第 6、7 節。
+- 適用：新版面所有 SVG 圖（`src/next/charts.tsx` 共用圖、`control-chart.tsx` 的管制圖、`item-page.tsx` 的直方圖、`report-page.tsx` 的回合比較長條、`relations-page.tsx` 的多變異圖、`detail-page.tsx` 的板面位置圖、`overview-page.tsx` 的趨勢小圖、`deep.tsx`、`improve.tsx`）。3D 模擬（WebGL）只適用第 6、7 節。
 - 前提：介面只有明亮主題（v10.71.0 起）；對比以圖卡底色 `--bg` `#faf9f5` 為準。
 - 範圍：只改呈現（尺寸、字、線、點、色、圖例、標字），**不改公式、門檻與資料語意**（Institution 06 §1 圖表條款）。
 - 檢查：`tests/next-chart-standard.test.mjs`（可自動驗的條目）；其餘條目逐張目視，結果見 PR 說明的審查表。
