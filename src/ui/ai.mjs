@@ -4,7 +4,6 @@ import { DEFECTS, FACT, METRICS, RESP, S, advAnalyze, calcAcfPacf, calcApertureO
 import { caCpScopeSpec } from "../render/capability.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
-import { curRun } from "./data-import.mjs";
 import { getExtStats } from "../next/shell.mjs";
 function mdLite(t){const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));let html="",inList=false;
   for(let l of t.split("\n")){l=esc(l).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");if(/^#{1,4}\s/.test(l)){if(inList){html+="</ul>";inList=false}html+="<h4>"+l.replace(/^#+\s/,"")+"</h4>"}else if(/^\s*([-*]|\d+\.)\s/.test(l)){if(!inList){html+="<ul>";inList=true}html+="<li>"+l.replace(/^\s*([-*]|\d+\.)\s/,"")+"</li>"}else if(l.trim()){if(inList){html+="</ul>";inList=false}html+="<p>"+l+"</p>"}}
@@ -21,7 +20,7 @@ function fmInfo(){const Me=S.F&&S.F.meta;if(!Me||!Me.modes)return[];return Me.mo
 function mcInfo(){const Me=S.F&&S.F.meta;return Me&&Me.tests?{單板異常檢定次數:Me.tests,每次誤報率:+Me.alpha.toExponential(2),預期誤報數:+f(Me.expFA,2),門檻:"依板數校準（i.i.d. 穩定製程模擬）",涵蓋範圍:"僅單板異常；其他偵測各有誤報率"}:null}
 /* 與伺服器端 lib/analyze-core.mjs 的 SYSTEM_PROMPT 相同的證據規則（測試會核對兩邊一致） */
 const AI_EVIDENCE_RULE="錫膏印刷的失效通常是多因素的：「失效模式交叉比對」是系統依形狀、時間、空間、設計、對位、量測六個獨立面向整理的支持與矛盾證據。判斷根因時，至少兩個獨立面向一致且沒有矛盾證據才可列為「可能原因」；只有單一現象者只能列為「待確認」並說明還缺哪個面向的證據。「管制狀態」顯示製程未穩定時，能力指標只能作參考。「多重比較」為大量檢定下的預期誤報數，單一發現請據此評估是否為假訊號。SPI 量測的是印刷後、貼片前的錫膏；吸嘴、供料器、貼片與回焊不在此資料可解釋範圍，不得列為原因。「開孔」指鋼板開孔，不是 PCB。「焊墊位置」指同一焊墊編號跨板統計，不是 X/Y 偏移；每項問題的量測項目以「量測項目」欄為準。同一份資料衍生的發現（例如重複犯焊墊與同群組焊墊位置 Cpk）不算兩個獨立面向；沒有新證據時不得調高系統標示的信心。空陣列或「無異常」代表已檢查且未觸發，不是缺資料；缺資料會以「無…資料」或「估算」明示。";
-function aiPayload(runName=curRun()?curRun().name:""){const A=S.A;return{試產回合:runName,量測項目:METRICS[A.m].label,單位:METRICS[A.m].unit,元件群組:isAllGrp(S.group)?"全部":S.group,分析範圍:scopeLabel(S),管制圖:chartName(),規格:A.sp,鋼板厚度µm:S.stencil,階梯鋼板:S.step.on?S.step.zones.map(z=>({區域:z.name,厚度µm:z.t,範圍:z.mode==="group"?"元件群組 "+z.group:`X ${z.x0}~${z.x1} mm, Y ${z.y0}~${z.y1} mm`})):"未啟用",高度規格佔厚度:`${S.htol.lo??"—"}%–${S.htol.hi??"—"}%`,樣本數:A.N,板數:A.boards.length,
+function aiPayload(runName=""){const A=S.A;return{試產回合:runName,量測項目:METRICS[A.m].label,單位:METRICS[A.m].unit,元件群組:isAllGrp(S.group)?"全部":S.group,分析範圍:scopeLabel(S),管制圖:chartName(),規格:A.sp,鋼板厚度µm:S.stencil,階梯鋼板:S.step.on?S.step.zones.map(z=>({區域:z.name,厚度µm:z.t,範圍:z.mode==="group"?"元件群組 "+z.group:`X ${z.x0}~${z.x1} mm, Y ${z.y0}~${z.y1} mm`})):"未啟用",高度規格佔厚度:`${S.htol.lo??"—"}%–${S.htol.hi??"—"}%`,樣本數:A.N,板數:A.boards.length,
   平均:+f(A.gMean,3),σ組內:+f(A.sigmaW,3),σ整體:+f(A.overallSd,3),能力:capInfo(A),規格來源:specSrcText(),管制狀態:ctrlInfo(A),失效模式交叉比對:fmInfo(),多重比較:mcInfo(),
   常態性:{AD:+f(A.ad.A,3),p:+f(A.ad.p,4),SW:A.sw&&A.sw.valid?{W:+f(A.sw.w,4),p:+f(A.sw.p,4)}:null,偏態:+f(A.sk.skew,2),峰度:+f(A.sk.kurt,2)},Nelson:A.nel.rules.filter(r=>r.idx.length&&!r.na).map(r=>({管制圖:chartName(),規則:r.name,點:r.idx.map(i=>A.series[i].lab)})),
   各板:A.byBoard.map(b=>({板:b.board,平均:+f(b.mean,2),σ:+f(b.sd,2),不良:b.defects})),元件群組統計:A.groups.map(g=>({群組:g.g,平均:+f(g.mean,2),σ:+f(g.sd,2)})),
@@ -117,7 +116,7 @@ function saveAiLiveModels(provId,models){
     const good=all[provId]&&Array.isArray(all[provId].good)?all[provId].good:[];
     all[provId]={at:Date.now(),models,good,verified:null};
     localStorage.setItem(AI_LIVE_MODELS_KEY,JSON.stringify(all));
-  }catch(e){}
+  }catch(e){/* 瀏覽器不給存或內容損毀：只是下次要重新取得模型清單，不影響分析 */}
 }
 /* 模型選單項目：liveModels 服務商有即時清單時，推薦模型（仍在清單內者）在前，其餘依字母序；否則用內建型錄 */
 function aiModelOptions(provId){
@@ -143,7 +142,7 @@ function saveAiGoodModel(provId,model){
     const row=all[provId];if(!row||!Array.isArray(row.models))return;
     row.good=[model,...(Array.isArray(row.good)?row.good:[]).filter(m=>m!==model)].slice(0,5);
     localStorage.setItem(AI_LIVE_MODELS_KEY,JSON.stringify(all));
-  }catch(e){}
+  }catch(e){/* 瀏覽器不給存或內容損毀：只是下次要重新取得模型清單，不影響分析 */}
 }
 /* 可用性驗證結果：{at, models}（依開始回應快慢排序）；檢查可用模型（重新取得清單）時重設 */
 function loadAiVerified(provId){
@@ -155,7 +154,7 @@ function saveAiVerified(provId,models){
     const row=all[provId];if(!row||!Array.isArray(row.models))return;
     row.verified={at:Date.now(),models};
     localStorage.setItem(AI_LIVE_MODELS_KEY,JSON.stringify(all));
-  }catch(e){}
+  }catch(e){/* 瀏覽器不給存或內容損毀：只是下次要重新取得模型清單，不影響分析 */}
 }
 /* 要驗證的模型：所選模型、曾成功者、推薦模型、其餘；只取對話模型，最多 40 個 */
 function aiProbeCandidates(provId,selected){
@@ -517,7 +516,7 @@ async function checkAiModels(onStep=()=>{}){
 }
 
 /* AI 診斷報告 Markdown；runName 為試產回合名稱（沒有時用資料來源） */
-function aiMdFile(runName=curRun()?curRun().name:S.source){
+function aiMdFile(runName=S.source){
   if(!S.ai)return null;
   const cfg=loadAiCfg(),act=cfg.activeProvider,effM=effectiveModelOf(cfg.providers[act],act);
   return{filename:"spi-ai-analysis.md",data:`# SPI·SPC AI 品質工程診斷報告（${effM}）\n\n- 產生時間：${fmtNowUtc8()}\n- 試產回合：${runName}\n\n${S.ai}\n`};
@@ -575,7 +574,7 @@ async function aiAnalyzeStream(o){
   /* 等待上游時顯示經過秒數；收到正文後停止 */
   const tick=setInterval(()=>{if(!text)say(`分析中… ${Math.round((Date.now()-t0)/1000)} 秒`+stBase)},1000);
   try{const res=await fetch("/api/analyze",{method:"POST",headers,body,signal:o.signal});
-    if(!res.ok){let msg=res.status===404?"此網站沒有啟用 AI 分析服務":`伺服器回應 ${res.status}`;try{const j=await res.json();if(j.error)msg=j.error;if(j.usage){if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=j.usage;useU(j.usage,pCfg,usedProv)}}catch(e){}say("AI 分析無法使用："+msg);return{text:S.ai||""}}
+    if(!res.ok){let msg=res.status===404?"此網站沒有啟用 AI 分析服務":`伺服器回應 ${res.status}`;try{const j=await res.json();if(j.error)msg=j.error;if(j.usage){if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=j.usage;useU(j.usage,pCfg,usedProv)}}catch(e){/* 不是 JSON：用上面的狀態碼說明 */}say("AI 分析無法使用："+msg);return{text:S.ai||""}}
     const rd=res.body.getReader(),dec=new TextDecoder();
     for(;;){const{done,value}=await rd.read();if(done)break;text+=dec.decode(value,{stream:true});show(deAnonymizeText(text))}
     const failMarker="［AI 分析失敗：";
@@ -597,7 +596,7 @@ async function aiAnalyzeStream(o){
     const usedEffortHdr=effFallback?effFallback[1]:(res.headers.get("X-AI-Reasoning-Effort")||effEffort);
     const usedEffortText=usedEffortHdr==="none"?"模型預設":usedEffortHdr;
     say(`完成 · ${meta.label} · 模型 ${usedModelHdr}（推理強度 ${usedEffortText}）${fallbackNotice} · 可至「分析報告」或「匯出」匯出含 AI 段落的報告`);
-    try{const uHdr=res.headers.get("X-AI-Usage");if(uHdr){const uObj=JSON.parse(uHdr);uObj.dailyRequests=(uObj.dailyRequests||0)+1;if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=uObj;useU(uObj,pCfg,usedProv)}}catch(e){}
+    try{const uHdr=res.headers.get("X-AI-Usage");if(uHdr){const uObj=JSON.parse(uHdr);uObj.dailyRequests=(uObj.dailyRequests||0)+1;if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=uObj;useU(uObj,pCfg,usedProv)}}catch(e){/* 用量標頭格式不對：只是不更新用量顯示，分析結果照常 */}
     return{text:S.ai}}
   catch(e){say(e&&e.name==="AbortError"?"已停止":"AI 分析失敗："+(e&&e.message||e));if(text){S.ai=deAnonymizeText(text);show(S.ai)}return{text:S.ai||""}}
   finally{clearInterval(tick)}}

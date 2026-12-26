@@ -305,7 +305,7 @@ test('v10.3.10: 多變量離群卡板號、焊墊位置卡事實與規格料號�
   assert.ok(!/boards:bList/.test(html), '多變量離群是跨板平均，板號不可取第一列的板');
   assert.match(html, /boards:`全部板（焊墊位置跨 \$\{nb\} 板平均）`/);
   assert.ok(!/同群組中位 \$\{f\(cm,1\)\}，\$\{limStr\}/.test(html), '焊墊位置卡 facts 不可重複內嵌 limStr');
-  assert.match(html, /規格料號 \$\{p\.part\} 與本回合料號 \$\{rp\} 不同/);
+  assert.match(html, /規格料號 \$\{p\.part\} 與本回合料號 \$\{S\.runPart\} 不同/);
 });
 
 test('N7-5: TEST-第三輪-PHME_small.csv 焊墊與界限清楚呈現在卡片事實', () => {
