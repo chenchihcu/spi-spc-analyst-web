@@ -7,7 +7,7 @@ import * as E from "./engine.mjs";
 import type { Run } from "./engine.mjs";
 
 /** 可以送背景的計算：第一個參數是回合（回合比較是兩個），其餘原樣傳入 */
-type Fns = Pick<typeof E, "computeView" | "computeItem" | "computeControlExt" | "computeIssueExt" | "computeCapExt" | "computeNonNormal" | "computeDetail" | "computeDeepExt" | "computeStatsList" | "computeRelations" | "computeBinRows" | "computeCompare" | "computeDfm" | "computeAoi" | "computeDoe" | "boardVsAll">;
+type Fns = Pick<typeof E, "computeView" | "mailFacts" | "computeItem" | "computeControlExt" | "computeIssueExt" | "computeCapExt" | "computeNonNormal" | "computeDetail" | "computeDeepExt" | "computeStatsList" | "computeRelations" | "computeBinRows" | "computeCompare" | "computeDfm" | "computeAoi" | "computeDoe" | "boardVsAll">;
 export type CalcName = keyof Fns;
 type Tail<P> = P extends [Run, Run, ...infer R] ? R : P extends [Run, ...infer R] ? R : never;
 type Jobs<K extends CalcName> = { [N in K]: Tail<Parameters<Fns[N]>> | null };

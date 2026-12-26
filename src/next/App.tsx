@@ -1729,7 +1729,7 @@ function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; notes: str
       ) : tab === "ai" ? (
         <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
-        <ExportPanel run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric, srcs: [props.out.srcOf(pc.a.id), props.out.srcOf(pc.b.id)] } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
+        <ExportPanel trace={props.trace} run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric, srcs: [props.out.srcOf(pc.a.id), props.out.srcOf(pc.b.id)] } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (
         <ReportDoc {...props} />
       )}

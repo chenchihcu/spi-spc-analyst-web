@@ -274,6 +274,7 @@ export interface GrrView { metric: string; metrics: string[]; tol: number | null
 export function computeGrr(run: Run, grr: GrrData, metric: string): GrrView;
 export type ExportKind = "iss-md" | "iss-csv" | "iss-xlsx" | "stats-csv" | "board-csv" | "def-csv" | "dfm-csv" | "dfm-md" | "correction-json" | "rep-md" | "cmp-md" | "ai-md" | "rep-pdf" | "rep-pdf-lite" | "snap-3d";
 export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string; lot?: string; part?: string; side?: string; sha256?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null; ai?: string; board?: string | null }): Promise<{ filename: string; data: string | Uint8Array | Blob } | null>;
+export function mailFacts(run: Run, scope: Scope, src?: { part?: string; lot?: string } | null): import("../app/mail.mts").MailFacts;
 export const LIFECYCLE_TEXT: Record<string, string>;
 export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
 export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null }): unknown;

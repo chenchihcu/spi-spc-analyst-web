@@ -26,7 +26,7 @@ import { loadSpiKbRules } from "../infra/kb-rules.mjs";
 import { FULL, isolated, issuesOf, setScope } from "./engine-calc.mjs";
 import { BASE_METRICS, apertureMapOf, tableOf, thkOk } from "./engine-read.mjs";
 import { readMeasure } from "./calc-client.mjs";
-export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, computeNonNormal, computeRelations, computeStatsList, computeView, runFacts } from "./engine-calc.mjs";
+export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, mailFacts, computeNonNormal, computeRelations, computeStatsList, computeView, runFacts } from "./engine-calc.mjs";
 export { columnsOf, tableOf } from "./engine-read.mjs";
 export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, prepareIssues } from "./calc-client.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）

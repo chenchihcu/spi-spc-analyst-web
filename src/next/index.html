@@ -75,7 +75,7 @@ details.drop{display:block}details.drop>summary{cursor:pointer}details.drop[open
 .err{color:var(--bad);font-weight:var(--fw-bold)}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
 .field{display:grid;gap:3px;font-size:var(--fs-ui);color:var(--mute)}
-.field input{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:var(--fs-body);color:var(--ink)}
+.field input,.field textarea{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:var(--fs-body);color:var(--ink)}
 .field.need input{border-color:var(--acc)}
 .complete{font-weight:var(--fw-bold);margin:4px 0 0}
 .note{margin:0;color:var(--warn)}
@@ -196,6 +196,7 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .svgc .whisk{stroke:var(--mute)}.svgc .box{fill:var(--acct);stroke:var(--acc)}.svgc .med{stroke:var(--ink);stroke-width:1.6}
 /* 板面位置圖與單一焊墊：寬螢幕時位置圖占三分之二（點焊墊、右邊看數值），較窄時改上下排，不把位置圖縮到一半 */
 .wide-first{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}@media(max-width:1180px){.wide-first{grid-template-columns:minmax(0,1fr)}}
+.field textarea{width:100%;box-sizing:border-box;line-height:var(--lh-body);resize:vertical}
 .btn.sm{padding:3px 10px;line-height:var(--lh-tight)}.bmap{width:100%;height:auto;display:block;touch-action:pan-y}.bmap.zoomed{touch-action:none;cursor:grab}.bmap .board{vector-effect:non-scaling-stroke}
 .bmap .board{fill:var(--panel);stroke:var(--line)}
 .bmap .gerber{pointer-events:none}.bmap .gerber path{vector-effect:non-scaling-stroke}.bmap .gerber .pads{fill:var(--mute);fill-opacity:.35}.bmap rect.geo,.bmap circle.geo{fill-opacity:.75}.bmap .gerber .edge{fill:none;stroke:var(--mute);stroke-width:1}.bmap .grab{fill:transparent;stroke:none}
