@@ -23,31 +23,77 @@ async function snap3dFile(runName=S.source||"回合"){
   return{...res,filename:`SPI-SPC_3D_${safeFn(runName)}_${safeFn(board)}_${ts}.png`};
 }
 
-function renderOffscreenChart(type,data,options,width=1100,height=620){
+/* 精簡版把圖以白底合成轉 JPEG 真的變小，完整版維持 PNG；回傳的 mime 與 addImage 宣告一致（以前 PNG 以 JPEG 宣告、沒有壓縮） */
+function chartDataUrl(cv,extra={}){
+  if(!extra.lite)return cv.toDataURL("image/png");
+  const out=document.createElement("canvas");
+  out.width=cv.width;out.height=cv.height;
+  const ctx=out.getContext("2d");
+  if(ctx){ctx.fillStyle="#fff";ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(cv,0,0)}
+  return out.toDataURL("image/jpeg",extra.quality??0.75);
+}
+/* 3D 快照（PNG dataUrl）轉 JPEG，供精簡版使用；失敗時由呼叫端照實以 PNG 嵌入 */
+function imageToJpeg(dataUrl,quality=0.75){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onload=()=>{
+      try{
+        const cv=document.createElement("canvas");
+        cv.width=img.naturalWidth||img.width;cv.height=img.naturalHeight||img.height;
+        const ctx=cv.getContext("2d");
+        if(ctx){ctx.fillStyle="#fff";ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0)}
+        resolve(cv.toDataURL("image/jpeg",quality));
+      }catch(e){reject(e)}
+    };
+    img.onerror=()=>reject(new Error("快照轉 JPEG 失敗"));
+    img.src=dataUrl;
+  });
+}
+/* 畫布比例必須與貼進 PDF 的 mm 比例一致，否則圖被拉伸；預設 1092×348 對應 182×58mm（6px/mm），其他貼入尺寸由呼叫端給同比例畫布 */
+function renderOffscreenChart(type,data,options,width=1092,height=348,extra={}){
   const cv=document.createElement("canvas");
   cv.width=width;cv.height=height;
   if(!window.Chart){
     const ctx=cv.getContext("2d");
     if(ctx){ctx.fillStyle="#f5f5f5";ctx.fillRect(0,0,width,height);ctx.fillStyle="#666";ctx.font="20px sans-serif";ctx.fillText("圖表（Chart.js 未載入）",20,40)}
-    return cv.toDataURL("image/png");
+    return chartDataUrl(cv,extra);
   }
   const opts={...options,animation:false,responsive:false};
-  const ch=new Chart(cv,{type,data,options:opts});
-  const url=cv.toDataURL("image/png");
+  const ch=new Chart(cv,{type,data,options:opts,plugins:extra.plugins||[]});
+  const url=chartDataUrl(cv,extra);
   ch.destroy();
   return url;
 }
-/* 報告管制圖：X̄ 圖（板平均）與 ±3σ̂板平均界限（三向法），即管制狀態判定（nelX）所用的同一張圖 */
-function repCtrlUrl(A){const P=A.xs.pts;
+/* 直方圖規格線 plugin：以前只有 options.plugins.vlines、沒有註冊 plugin，LSL／USL／T 線根本沒畫 */
+const vlinesPlugin={id:"vlines",afterDatasetsDraw(chart,args,opts){
+  const lines=(opts&&opts.lines)||[];
+  if(!lines.length||!chart.ctx||!chart.chartArea||!chart.scales||!chart.scales.x)return;
+  const{ctx,chartArea}=chart;
+  ctx.save();
+  for(const l of lines){
+    const x=chart.scales.x.getPixelForValue(l.v);
+    if(!isFinite(x)||x<chartArea.left||x>chartArea.right)continue;
+    ctx.strokeStyle=l.c;ctx.lineWidth=1.6;ctx.setLineDash(l.dash||[]);
+    ctx.beginPath();ctx.moveTo(x,chartArea.top);ctx.lineTo(x,chartArea.bottom);ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle=l.c;ctx.font="bold 13px sans-serif";ctx.textAlign="center";
+    ctx.fillText(`${l.t} ${f(l.v,0)}`,x,chartArea.top+14);
+  }
+  ctx.restore();
+}};
+const metricLbl=A=>`${METRICS[A.m].label}（${metricUnit(A.m,S)}）`;
+/* 報告管制圖：固定 X̄ 圖（板平均）與 ±3σ̂板平均界限（三向法），即管制狀態判定（nelX）所用的同一張圖，不隨畫面所選圖種變動（PDF 內文揭露） */
+function repCtrlUrl(A,extra={}){const P=A.xs.pts;
   return renderOffscreenChart("line",{labels:P.map(p=>p.lab),datasets:[
     {label:"每板平均",data:P.map(p=>p.v),borderColor:"#2B5A7A",borderWidth:1.8,pointRadius:3},
     {label:"UCL",data:P.map(p=>p.ucl),borderColor:"#c0392b",borderDash:[6,4],borderWidth:1.2,pointRadius:0},
     {label:"LCL",data:P.map(p=>p.lcl),borderColor:"#c0392b",borderDash:[6,4],borderWidth:1.2,pointRadius:0},
-    {label:"CL",data:P.map(()=>A.xs.cl),borderColor:"#27ae60",borderWidth:1.2,pointRadius:0}]},{plugins:{legend:{display:true}}})}
-/* 報告直方圖：與能力頁同一組分箱，規格界限以垂直線標出 */
-function repHistUrl(A){const h=histBins(A),pad=(h.hi-h.lo)*.05;
+    {label:"CL",data:P.map(()=>A.xs.cl),borderColor:"#27ae60",borderWidth:1.2,pointRadius:0}]},
+    {scales:{x:{title:{display:true,text:"板號（依板序）"}},y:{title:{display:true,text:`每板平均 ${metricLbl(A)}`}}},plugins:{legend:{display:true}}},1092,360,extra)}
+/* 報告直方圖：與能力頁同一組分箱，規格界限以垂直線標出（vlinesPlugin 隨圖註冊） */
+function repHistUrl(A,extra={}){const h=histBins(A),pad=(h.hi-h.lo)*.05;
   return renderOffscreenChart("bar",{datasets:[{label:"實測頻數",data:h.bins.map(b=>({x:b.x,y:b.y})),backgroundColor:"rgba(52,152,219,0.6)",barPercentage:1,categoryPercentage:1,grouped:false}]},
-    {scales:{x:{type:"linear",min:h.lo-pad,max:h.hi+pad}},plugins:{legend:{display:false},vlines:{lines:A.hasSpec?[{v:A.sp.lsl,c:"#c0392b",t:"LSL"},{v:A.sp.usl,c:"#c0392b",t:"USL"},{v:A.sp.tgt,c:"#666",t:"T",dash:[2,3]}].filter(l=>isNumLim(l.v)):[]}}})}
+    {scales:{x:{type:"linear",min:h.lo-pad,max:h.hi+pad,title:{display:true,text:metricLbl(A)}},y:{beginAtZero:true,title:{display:true,text:"頻數（筆）"}}},plugins:{legend:{display:false},vlines:{lines:A.hasSpec?[{v:A.sp.lsl,c:"#c0392b",t:"LSL"},{v:A.sp.usl,c:"#c0392b",t:"USL"},{v:A.sp.tgt,c:"#666",t:"目標 T",dash:[2,3]}].filter(l=>isNumLim(l.v)):[]}}},
+    1092,348,{...extra,plugins:[vlinesPlugin]})}
 /* 報告能力表：混合群組列出 Cpk 最差的前 REP_CAP_MAX 個群組，單一群組列整體；欄位來自 capOf，與能力頁相同 */
 const REP_CAP_MAX=30;
 const capSummaryMetric=A=>A&&A.cap&&isFinite(A.cap.cpk)?(A.cap.mixed?"最差群組 Cpk":"Cpk"):A&&A.cap&&isFinite(A.cap.ppk)?(A.cap.mixed?"Ppk 最差可估群組":"Ppk"):"Cpk 無法估計";
@@ -116,15 +162,26 @@ function fontLacks(codeMap,text,cjkOnly){
   for(const ch of text){const cp=ch.codePointAt(0);if(cp>126&&!(String(cp) in codeMap)&&(!cjkOnly||CJK.test(ch)))return true}
   return false;
 }
+const LITE_LIMIT=5*1024*1024;
 async function generateReportPdfBlob(opts={}){
   const jsPDF=await ensureJsPdf();
-  /* opts.ctx：來源紀錄、已套用的座標檔與原始檔指紋；沒有來源紀錄時留空 */
+  /* opts.ctx：來源紀錄、已套用的座標檔、原始檔指紋與讀檔紀錄（readNotes）；沒有來源紀錄時留空 */
   const ctx=opts.ctx||{src:null,place:null,sha:""};
-  if(!embeddedPdfFonts()&&!pdfFontB64.full){
-    const res=await buildReportPdf(jsPDF,opts,ctx,"core");
-    if(res&&!res.missingGlyphs.some(ch=>CJK.test(ch)))return res;
+  const produce=async(o)=>{
+    if(!embeddedPdfFonts()&&!pdfFontB64.full){
+      const res=await buildReportPdf(jsPDF,o,ctx,"core");
+      if(res&&!res.missingGlyphs.some(ch=>CJK.test(ch)))return res;
+    }
+    return buildReportPdf(jsPDF,o,ctx,"full");
+  };
+  if(!opts.lite)return produce(opts);
+  /* 精簡版大小檢查：圖檔轉 JPEG 後仍超過 5MB 就依序降低品質重產；最低品質仍超過照實回報 overLimit，不宣稱小於 5MB */
+  let res=null;
+  for(const quality of [0.75,0.55,0.4]){
+    res=await produce({...opts,jpegQuality:quality});
+    if(res.blob.size<=LITE_LIMIT)return{...res,lite:{bytes:res.blob.size,limit:LITE_LIMIT,overLimit:false,quality}};
   }
-  return buildReportPdf(jsPDF,opts,ctx,"full");
+  return{...res,lite:{bytes:res.blob.size,limit:LITE_LIMIT,overLimit:true,quality:0.4}};
 }
 /* 精簡字型缺字時回傳 null（產生前就看得出來）或 missingGlyphs 含漢字或假名，由上面改用完整字型重做 */
 async function buildReportPdf(jsPDF,opts,ctx,fontSet){
@@ -145,6 +202,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
 
   const chs=opts.chapters||ALL_CHAPTERS;
+  const imgExtra={lite:!!opts.lite,quality:opts.jpegQuality??0.75},imgFmt=opts.lite?"JPEG":"PNG";
   /* 圖或表畫不出來時在原位寫明，讀報告的人才知道少了什麼；其餘章節照常產生 */
   const missingParts=[];
   function missing(name,why){
@@ -240,7 +298,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       ["產品料號",part,"面別",side],
       ["廠商工單",swo,"外包工單",owo],
       ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,"資料指紋",String(sha).slice(0,24)+"…"],
-      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（匯入共 ${S.rowsTotal ?? S.rows.length} 筆）`,"判定規格",specSrcText()]
+      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（全板 ${S.rows.length} 筆）`,"判定規格",specSrcText()]
     ],[30,60,30,62]);
   }
 
@@ -280,12 +338,14 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   // 4. 管制圖
   if(chs[4]){
     drawSectionHeader("三","統計製程管制圖");
-    printText(`製程穩定性：${stabilityText(A)}；X̄ 圖界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3)}）。`,14,curY,{size:8});
+    printText(`製程穩定性：${stabilityText(A)}；本圖固定為 X̄ 圖（每板平均，項目：${metricLbl(A)}），不隨畫面所選管制圖種類變動。`,14,curY,{size:8});
+    curY+=4.5;
+    printText(`與管制狀態判定同一張圖；界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3)}）。`,14,curY,{size:8});
     curY+=5;
     try{
-      const ctrlUrl=repCtrlUrl(A);
+      const ctrlUrl=repCtrlUrl(A,imgExtra);
       checkBreak(68);
-      doc.addImage(ctrlUrl,opts.lite?"JPEG":"PNG",14,curY,182,60);
+      doc.addImage(ctrlUrl,imgFmt,14,curY,182,60);
       curY+=64;
     }catch(e){missing("X̄ 管制圖",e)}
     const nRows=(A.nelX||A.nel).rules.map(r=>[`Rule ${r.id}`,r.name,String(r.idx?r.idx.length:0),r.idx&&r.idx.length?r.idx.map(i=>A.boards[i]||i).join("、"):"無"]);
@@ -310,9 +370,11 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     drawTable(["群組","n","平均","σ_w","σ_o","Cp","Cpk","Ppk","超規 PPM"],capRows,[30,16,20,20,20,19,19,19,19]);
     if(capT.total>capT.rows.length){printText(`依 ${capT.metric.toUpperCase()} 由低到高列出前 ${capT.rows.length} 個群組（共 ${capT.total} 個）`,14,curY,{size:8,color:[100,100,100]});curY+=5}
     try{
-      const histUrl=repHistUrl(A);
-      checkBreak(65);
-      doc.addImage(histUrl,opts.lite?"JPEG":"PNG",14,curY,182,58);
+      const histUrl=repHistUrl(A,imgExtra);
+      checkBreak(69);
+      printText(`直方圖（項目：${metricLbl(A)}，n=${A.rows.length}；${A.hasSpec?"紅線 LSL／USL、灰虛線為目標 T":"無規格界限"}）`,14,curY,{size:8});
+      curY+=4;
+      doc.addImage(histUrl,imgFmt,14,curY,182,58);
       curY+=62;
     }catch(e){missing("直方圖",e)}
     const printPal={ok:"#1F7A4C",warn:"#B5652B",acc:"#2B5A7A",ng:"#B8332A",s2:"#2B5A7A",grid:"#D8DCE2",muted:"#4A5568"};
@@ -321,11 +383,11 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn,r=>specOfGroup(S,r.group,A.m)),unitLbl);
       if(cacp&&!cacp.insufficient){
         const cfg=buildCaCpChartCfg(cacp,printPal);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         printText(`製程能力四象限圖（${unitLbl}：健康 ${cacp.counts.healthy}、偏心 ${cacp.counts.offCenter}、變異大 ${cacp.counts.highVar}、雙失控 ${cacp.counts.both}）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
+        doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
     }catch(e){missing("製程能力四象限圖",e)}
@@ -336,11 +398,11 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       },String(wSel));
       if(roll&&!roll.insufficient){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
+        doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
     }catch(e){missing("滑動視窗 Ppk 趨勢圖",e)}
@@ -364,12 +426,13 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
           ]
         },{
           scales:{
+            x:{title:{display:true,text:"不良類型"}},
             y:{beginAtZero:true,title:{display:true,text:"不良處數（焊墊×不良類型）"},ticks:{precision:0}},
             y2:{position:"right",min:0,max:100,title:{display:true,text:"累積 %"}}
           }
-        });
+        },1092,348,imgExtra);
         checkBreak(65);
-        doc.addImage(pUrl,opts.lite?"JPEG":"PNG",14,curY,182,58);
+        doc.addImage(pUrl,imgFmt,14,curY,182,58);
         curY+=62;
       }catch(e){missing("柏拉圖",e)}
     }else{printText("沒有判定不良的焊墊",14,curY,{size:9});curY+=6}
@@ -389,8 +452,10 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const snap=await capture3DImage({w:1400,h:560});
       if(snap.ok&&snap.dataUrl){
         const ih=182*snap.h/snap.w; /* 依原圖比例，不壓扁 */
+        let snapUrl=snap.dataUrl,snapFmt="PNG";
+        if(opts.lite){try{snapUrl=await imageToJpeg(snap.dataUrl,imgExtra.quality);snapFmt="JPEG"}catch{/* 轉碼失敗照實以 PNG 嵌入，不以 JPEG 宣告 */}}
         checkBreak(ih+8);
-        doc.addImage(snap.dataUrl,opts.lite?"JPEG":"PNG",14,curY,182,ih);
+        doc.addImage(snapUrl,snapFmt,14,curY,182,ih);
         curY+=ih+4;
       }else missing("3D 快照",snap.reason);
     }catch(e){missing("3D 快照",e)}
@@ -402,11 +467,11 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const vc=getExtStats("variance",()=>calcVarianceComponents(A.rows,A.m));
       if(vc&&!vc.insufficient){
         const cfg=buildVarianceChartCfg(vc,printPal2);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,204,imgExtra);
         checkBreak(44);
         printText(`變異數分解（${METRICS[A.m].label} · 主導：${vc.dominant.label} ${f(vc.dominant.pct,1)}%）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,34);
+        doc.addImage(url,imgFmt,14,curY,182,34);
         curY+=38;
       }
     }catch(e){missing("變異數分解圖",e)}
@@ -414,12 +479,12 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
       if(offE&&!offE.insufficient){
         const cfg=buildOffsetBullseyeCfg(offE,printPal2);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         const bkInfo=offE.strokeSplit&&offE.strokeSplit.valid?` · 前／後背隙 ${f(offE.strokeSplit.backlashUm,1)} µm`:"";
         printText(`二維偏移靶心圖與 95% 信賴橢圓（n=${offE.n}${bkInfo}）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
+        doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
     }catch(e){missing("二維偏移靶心圖",e)}
@@ -428,13 +493,13 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       if(prof&&!prof.insufficient){
         const cfgX=buildBoardProfileCfg(prof.xAxis,"X 座標 (mm)",uRep,false,printPal2);
         const cfgY=buildBoardProfileCfg(prof.yAxis,"Y 座標 (mm)",uRep,false,printPal2);
-        const uX=renderOffscreenChart(cfgX.type,cfgX.data,cfgX.options);
-        const uY=renderOffscreenChart(cfgY.type,cfgY.data,cfgY.options);
+        const uX=renderOffscreenChart(cfgX.type,cfgX.data,cfgX.options,528,276,imgExtra);
+        const uY=renderOffscreenChart(cfgY.type,cfgY.data,cfgY.options,528,276,imgExtra);
         checkBreak(56);
         printText(`板面 X／Y 邊際剖面梯度（來源：${prof.coordLevel==="pad"?"實體焊墊":"元件中心"}）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(uX,opts.lite?"JPEG":"PNG",14,curY,88,46);
-        doc.addImage(uY,opts.lite?"JPEG":"PNG",108,curY,88,46);
+        doc.addImage(uX,imgFmt,14,curY,88,46);
+        doc.addImage(uY,imgFmt,108,curY,88,46);
         curY+=50;
       }
     }catch(e){missing("板面剖面梯度圖",e)}
@@ -454,12 +519,12 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const pick=doeD.interaction.pairs.find(p=>p.significant)||doeD.interaction.pairs[0];
         const respK=S.doeResp||"vol";
         const cfg=buildDoeInteractionChartCfg(pick,(RESP[respK]&&RESP[respK].label)||respK,printPal2);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options);
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         const pInfo=pick.noTestReason?pick.noTestReason:`F=${f(pick.F,2)}, p=${pick.p<0.001?"<0.001":f(pick.p,3)}`;
         printText(`DOE 雙因子交互作用圖（${FACT[pick.a].label} × ${FACT[pick.b].label} · ${pInfo}）`,14,curY,{size:8});
         curY+=4;
-        doc.addImage(url,opts.lite?"JPEG":"PNG",14,curY,182,58);
+        doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
     }catch(e){missing("DOE 交互作用圖",e)}
@@ -473,15 +538,36 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     drawTable(["群組","焊墊 mm","開孔 mm","厚度","AR","寬厚比","判定","最大厚度"],dRows,[30,26,26,18,18,18,18,28]);
   }
 
-  // 9. 資料範圍揭露
+  // 9. 資料範圍揭露：排除筆數照實際範圍與缺值計算（以前硬寫 0 筆／無格式錯誤欄位，與實際不符）
   if(chs[9]){
     drawSectionHeader("八","資料範圍揭露與未納入證據");
+    const outScope=S.rows.length-scRows.length,noMetric=scRows.length-A.rows.length;
+    const reasons=[];
+    if(outScope)reasons.push(`範圍外 ${outScope} 筆`);
+    if(noMetric)reasons.push(`範圍內 ${noMetric} 筆無「${METRICS[A.m].label}」量測值`);
     drawTable(["項目","內容","項目","內容"],[
-      ["匯入總筆數",`${S.rowsTotal ?? S.rows.length} 筆`,"納入分析筆數",`${scRows.length} 筆（${scopeLabel(S)}）`],
-      ["排除筆數",`${(S.rowsTotal ?? S.rows.length) - scRows.length} 筆`,"排除原因",(S.rowsTotal ?? S.rows.length) > scRows.length ? "不在分析範圍（板序／群組／元件）" : "無，全部納入"],
+      ["讀入筆數",`${S.rows.length} 筆`,"納入分析筆數",`${A.rows.length} 筆（${scopeLabel(S)}，${METRICS[A.m].label}有值）`],
+      ["排除筆數",`${outScope+noMetric} 筆`,"排除原因",reasons.length?reasons.join("；"):"無，讀入筆數皆納入分析"],
       ["板號推定",(S.boardInferred||S.rows.some(r=>r.boardInferred))?"部分板號為推定":"板號完整提供","刮刀方向",S.sqDir?`${S.sqDir} 向`:"依板序奇偶推定"],
       ["座標檔狀態",ctx.place?`${ctx.place.part} ${ctx.place.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
     ],[30,60,30,62]);
+    /* 讀檔時略過／覆蓋的筆數不在讀入筆數裡，照讀檔紀錄（readNotes）列出；沒有紀錄就明示無法計算，不以 0 筆呈現 */
+    const readNotes=Array.isArray(ctx.readNotes)?ctx.readNotes:null;
+    if(readNotes===null){
+      checkBreak(8);
+      printText("匯入時略過筆數無法計算：此回合沒有讀檔紀錄（範例資料或分享連結還原），讀檔時略過／覆蓋多少無從得知，不以 0 筆呈現。",14,curY,{size:8.5,color:[184,51,42]});
+      curY+=6;
+    }else if(readNotes.length){
+      checkBreak(8);
+      printText("讀檔時略過／覆蓋／推定（照讀檔紀錄，未計入讀入筆數）：",14,curY,{bold:true,size:8.5});
+      curY+=5;
+      for(const n of readNotes){checkBreak(6);printText(`• ${n}`,16,curY,{size:8.5});curY+=5}
+      curY+=1;
+    }else{
+      checkBreak(8);
+      printText("讀檔紀錄：沒有略過、覆蓋或推定。",14,curY,{size:8.5});
+      curY+=6;
+    }
   }
 
   // 10. 方法附錄與缺字檢核
