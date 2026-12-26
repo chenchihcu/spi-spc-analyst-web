@@ -2,13 +2,13 @@
    現行版各匯出按鈕與新版面「匯出與分享」共用同一份，兩邊產生的檔案內容因此一定相同。
    每個函式回傳 { filename, data }；呼叫前由呼叫端設好共用狀態 S（回合、範圍、S.A、S.F）。 */
 import { DEFECTS, METRICS, S, calcPrinterCorrection, f, fmtNowUtc8, fmtPpm, issuesCsv, issuesMd, issuesXlsx, specSrcText, statsDataCsv, toCSV, withScopeCsv } from "../core/core.mjs";
-import { LVL, issueScope, scopedFindings } from "./issues.mjs";
+import { LVL, scopedFindings } from "./issues.mjs";
 import { APP } from "../next/shell.mjs";
 
 /** 版本與建置時間由畫面層讀取後傳給 domain（健檢 M12） */
 const pageMeta = () => ({ ver: (document.querySelector("#appVer") || {}).textContent || "", built: (document.querySelector("#appBuilt") || {}).textContent || "" });
 function issuesMdFile() { return { filename: "spi-issues.md", data: issuesMd(scopedFindings(), undefined, pageMeta()) }; }
-function issuesCsvFile() { const sc = issueScope(), csv = issuesCsv(scopedFindings()); return { filename: "spi-issues.csv", data: sc ? toCSV([["分析範圍", sc.label]]) + "\n" + csv : csv }; }
+function issuesCsvFile() { return { filename: "spi-issues.csv", data: withScopeCsv(S, issuesCsv(scopedFindings())) }; }
 async function issuesXlsxFile() { return { filename: "spi-issues.xlsx", data: await issuesXlsx(scopedFindings()) }; }
 function statsCsvFile() { return { filename: "spi-stats-anomalies.csv", data: statsDataCsv(S) }; }
 /** 逐板統計；src 為來源紀錄（供應商工單、委外工單），沒有時留白 */

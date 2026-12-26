@@ -240,7 +240,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       ["產品料號",part,"面別",side],
       ["廠商工單",swo,"外包工單",owo],
       ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,"資料指紋",String(sha).slice(0,24)+"…"],
-      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（全板 ${S.rows.length} 筆）`,"判定規格",specSrcText()]
+      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（匯入共 ${S.rowsTotal ?? S.rows.length} 筆）`,"判定規格",specSrcText()]
     ],[30,60,30,62]);
   }
 
@@ -477,8 +477,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   if(chs[9]){
     drawSectionHeader("八","資料範圍揭露與未納入證據");
     drawTable(["項目","內容","項目","內容"],[
-      ["匯入總筆數",`${S.rows.length} 筆`,"納入分析筆數",`${scRows.length} 筆（${scopeLabel(S)}）`],
-      ["排除筆數","0 筆","排除原因","無格式錯誤欄位"],
+      ["匯入總筆數",`${S.rowsTotal ?? S.rows.length} 筆`,"納入分析筆數",`${scRows.length} 筆（${scopeLabel(S)}）`],
+      ["排除筆數",`${(S.rowsTotal ?? S.rows.length) - scRows.length} 筆`,"排除原因",(S.rowsTotal ?? S.rows.length) > scRows.length ? "不在分析範圍（板序／群組／元件）" : "無，全部納入"],
       ["板號推定",(S.boardInferred||S.rows.some(r=>r.boardInferred))?"部分板號為推定":"板號完整提供","刮刀方向",S.sqDir?`${S.sqDir} 向`:"依板序奇偶推定"],
       ["座標檔狀態",ctx.place?`${ctx.place.part} ${ctx.place.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
     ],[30,60,30,62]);

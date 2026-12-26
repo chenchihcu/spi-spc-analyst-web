@@ -28,10 +28,18 @@ function scopePart(st){return st.comp?scopeParts(st.rows).byKey.get(st.comp)||nu
 /* 規格查詢用的群組：選了元件且群組為全部時，取該元件所屬群組；元件跨多個群組時用全板規格 */
 function scopeSpecGroup(st){if(!isAllGrp(st.group))return st.group;const p=scopePart(st);return p&&p.groups.length===1?p.groups[0]:null}
 function scopeIsNarrow(st){return!isAllGrp(st.group)||!!st.comp}
+/* 板序切片（setScope 依板序切列後記在 st.boardFrom／boardTo／boardsTotal）：只揭露，不改變
+   scopeIsNarrow 的判定語意（問題歸屬與範圍判定仍只看群組／元件）。全部板或舊狀態沒有欄位時回 ""。 */
+function scopeBoardLabel(st){const from=st&&st.boardFrom,to=st&&st.boardTo,total=st&&st.boardsTotal;
+  if(!Number.isInteger(from)||!Number.isInteger(to)||!Number.isInteger(total)||total<1)return"";
+  if(from<=1&&to>=total)return"";
+  return`第 ${Math.max(1,from)}–${Math.min(total,to)} 片板（共 ${total} 片）`}
 /* 純文字（供 textContent、報告、匯出與 AI 使用），不含 HTML */
 function scopeLabel(st){const p=scopePart(st);
-  if(p)return`元件 ${p.label}（${p.groups.length===1?"群組 "+p.groups[0]:"群組混合"}）`;
-  return isAllGrp(st.group)?"全部元件":`元件群組 ${st.group}`}
+  const base=p?`元件 ${p.label}（${p.groups.length===1?"群組 "+p.groups[0]:"群組混合"}）`
+    :isAllGrp(st.group)?"全部元件":`元件群組 ${st.group}`;
+  const board=scopeBoardLabel(st);
+  return board?`${base}，${board}`:base}
 /* 範圍失效（換回合、重新匯入、改群組）時退回較寬的範圍，不報錯 */
 function normalizeScope(st){if(!st.comp)return false;const p=scopePart(st);
   if(!p||(!isAllGrp(st.group)&&!p.groups.includes(st.group))){st.comp=null;return true}return false}
@@ -121,4 +129,4 @@ function diagnosticMatch(r,selection={}){
   return(!s.boards.length||s.boards.includes(r.board))&&(!s.parts.length?s.groups.length===0||s.groups.includes(r.group):s.parts.includes(compKeyOf(r)));
 }
 
-export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeFilter, scopeIsNarrow, scopeLabel, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };
+export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeBoardLabel, scopeFilter, scopeIsNarrow, scopeLabel, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };

@@ -281,7 +281,9 @@ export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { me
 export function mailFacts(run: Run, scope: Scope, src?: { part?: string; lot?: string } | null): import("../app/mail.mts").MailFacts;
 export const LIFECYCLE_TEXT: Record<string, string>;
 export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
-export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null }): unknown;
+export function sharePackOf(run: Run, aoi: AoiRow[] | null, view: { metric: string; group: string; comp: string | null; from?: number; to?: number }): unknown;
+/** 分享連結實際含的內容（揭露文案，與 sharePackOf 同一份判斷） */
+export function shareDisclosureOf(run: Run, aoi: AoiRow[] | null, scope?: Scope): string[];
 export type SimColor = "judge" | "volume" | "height" | "area" | "density";
 export interface SimDefect { item: number | null; pad: string; comp: string; v?: number | null; h?: number | null; a?: number | null; dx?: number | null; dy?: number | null; hard: boolean; /** 幾片板超出規格 */ n: number; text: string }
 /** use：實際用到的板；name：畫面上的稱呼；board：只用一片時的板名 */
@@ -348,8 +350,8 @@ export function aiPromptOf(run: Run, scope: Scope, metric: string): string;
 export function aiServerInfo(provider?: string): Promise<{ ok?: boolean; error?: string; logPayload?: boolean; hasServerKey?: boolean; usage?: unknown; model?: string; [k: string]: unknown }>;
 export function mdLite(t: string): string;
 export function aiPreview(run: Run, scope: Scope, metric: string, anon: boolean): string;
-/** 分享內容記錄的檢視（項目、群組、元件），只含該回合資料裡確實有的值 */
-export function viewFromShare(d: { view?: Record<string, unknown> }, run: Run | undefined): { metric: string | null; group: string; comp: string | null };
+/** 分享內容記錄的檢視（項目、群組、元件、板序），只含該回合資料裡確實有的值；舊連結板序為全部板 */
+export function viewFromShare(d: { view?: Record<string, unknown> }, run: Run | undefined): { metric: string | null; group: string; comp: string | null; from: number; to: number };
 export function runsFromShare(d: { runs: Record<string, unknown>[] }): Run[];
 export function checkMeta(m: Record<string, unknown>, opts?: { controlled?: boolean }): { meta?: Record<string, unknown>; error?: string };
 export function partSpecCheck(o: unknown): { spec?: Record<string, unknown>; error?: string };
