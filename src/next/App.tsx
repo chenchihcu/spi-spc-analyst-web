@@ -3318,6 +3318,8 @@ function DetailPage(props: {
   scope: Scope;
 }) {
   const { detail: d } = props;
+  // −1 是「全部板」：上一片走到底會回到全部板
+  const bi = d.boards.findIndex((b) => b.board === d.board);
   return (
     <section className="page l3" aria-labelledby="h-l3">
       <h1 id="h-l3" className="sr">
@@ -3342,6 +3344,10 @@ function DetailPage(props: {
             ))}
           </select>
         </label>
+        <span className="row" role="group" aria-label="逐片切換">
+          <button type="button" className="btn sm" disabled={bi < 0} onClick={() => props.setBoard(bi > 0 ? d.boards[bi - 1].board : null)} data-testid="board-prev">‹ 上一片</button>
+          <button type="button" className="btn sm" disabled={bi >= d.boards.length - 1} onClick={() => props.setBoard(d.boards[bi + 1].board)} data-testid="board-next">下一片 ›</button>
+        </span>
         {d.pad && (
           <button type="button" className="btn ghost" onClick={() => props.setSpot(null)}>
             取消選取 {d.pad.key}
