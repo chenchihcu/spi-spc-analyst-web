@@ -24,7 +24,7 @@ export function simPalette() {
     odd: tok("--sim-odd", "#6a4ce2"), edge: tok("--ink", "#141413"), aperture: tok("--sim-aperture", "#2f6690"), select: tok("--acc", "#ad4b29"), peak: tok("--mute", "#5e5d59"), none: tok("--sim-none", "#a9b0a7"), grid: tok("--sim-grid", "#c3cfc4"),
   };
 }
-const HARD = new Set(["INS", "BRG", "EXC"]);
+const HARD = new Set(["INS", "BRG", "EXC", "LOWA"]);
 
 /** 模型只跟資料、範圍與開孔設定有關，換板與換色不重算 */
 let CACHE = null;
@@ -65,7 +65,7 @@ export function simView(st, A, pick, color = "judge", layout) {
   }
   const f = { volume: "v", height: "h", area: "a" }[color];
   const colors = vals.map((v, i) => {
-    if (!v) return C.paste;
+    if (!v) return C.none; // D4：缺值專屬色，不得與規格內同色
     const it = model.items[i];
     if (color === "judge" && multi) return !v.badBoards ? C.paste : v.badBoards * 2 >= v.nBoards ? C.bad : C.warn;
     if (color === "judge") return v.codes.some((c) => HARD.has(c)) ? C.bad : v.codes.length ? C.warn : C.paste;
@@ -95,9 +95,11 @@ export function simView(st, A, pick, color = "judge", layout) {
   for (const d of defects) { d.text = [...d.codes].map((k) => DEFECTS[k] || k).join("、"); delete d.codes; }
   // 嚴重的排前面：少錫、多錫、連錫先列，同級再依體積偏離 100% 的程度
   defects.sort((p, q) => (multi ? q.n - p.n : 0) || q.hard - p.hard || Math.abs((q.v ?? 100) - 100) - Math.abs((p.v ?? 100) - 100));
+  const nMissing = vals.filter((v) => !v).length;
   const legend = color === "judge" && multi ? [[C.paste, "每片都在規格內"], [C.warn, "不到一半的板超出規格"], [C.bad, "一半以上的板超出規格"]] : color === "judge" ? [[C.paste, "規格內"], [C.warn, "高度或偏移超出規格"], [C.bad, "少錫、多錫或連錫風險"]]
-    : color === "density" ? [[C.mid, "附近沒有不良"], [mix(P.mid, P.hi, 1), "附近全是不良"], [C.none, "無座標，密度無法計算"]]
-      : [[mix(P.mid, P.lo, 1), "低於目標"], [C.mid, "接近目標"], [mix(P.mid, P.hi, 1), "高於目標"]];
+    : color === "density" ? [[C.mid, "密度 0（附近沒有不良）"], [mix(P.mid, P.hi, 1), "密度 1（附近全是不良；0–1 為半徑 3–12 mm 內不良比例，半徑依焊墊間距自動取）"], [C.none, "無座標，密度無法計算"]]
+      : [[mix(P.mid, P.lo, 1), "低於目標（偏離達規格半寬 60% 飽和）"], [C.mid, "接近目標（偏離 0）"], [mix(P.mid, P.hi, 1), "高於目標（偏離達規格半寬 60% 飽和）"]];
+  if (nMissing) legend.push([C.none, `無量測值（${nMissing}）`]);
   return { ...base, model, vals, missing, colors, bad, bridge, defects, legend, notes: simNotes(model, missing), palette: C, scope: scopeLabel(st), thk: [...new Set(model.items.map((i) => i.thk))].sort((p, q) => p - q), stencil: padThk ? st.stencil : 0 };
 }
 

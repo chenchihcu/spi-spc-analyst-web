@@ -4,7 +4,7 @@ import type { ChangeEvent } from "react";
 import { aoiFromText, aoiSample, computeGrr, grrFromText, grrSample } from "./engine.mjs";
 import type { AoiRow, AoiView, DfmView, GrrData, GrrView, Run } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
-import { Bars, Legend, LineLimit, Lines } from "./charts.tsx";
+import { Bars, Legend, LineLimit, Lines, seriesStyle } from "./charts.tsx";
 import { fmt, fmtP, errText } from "../app/format.mts";
 import { CalcCard, useCalc } from "./use-calc.tsx";
 
@@ -316,6 +316,10 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
   if (!D) return <CalcCard rows={props.run.rows.length} />;
   // 縱軸名：目前選的反應變數（docs/chart-standard.md A2）
   const respLabel = (D.resps || []).find((o) => o[0] === D.resp)?.[1];
+  // A8：主效應與交互圖共用 y 範圍（含誤差棒），跨圖可直接比較
+  const doeVals = [...(D.eff || []).flatMap((e) => e.means.map((v, i) => [v - (e.se?.[i] ?? 0), v + (e.se?.[i] ?? 0)])).flat(), ...((D.inter && !D.inter.insufficient ? D.inter.pairs : []) as { series: { means: (number | null)[]; se?: (number | null)[] }[] }[]).flatMap((p) => p.series.flatMap((s) => s.means.flatMap((v, i) => (v == null ? [] : [v - (s.se?.[i] ?? 0), v + (s.se?.[i] ?? 0)]))))].filter(Number.isFinite);
+  const doeYRange: [number, number] | undefined = doeVals.length ? [Math.min(...doeVals), Math.max(...doeVals)] : undefined;
+  if (doeYRange) { const pad = (doeYRange[1] - doeYRange[0]) * 0.08 || 1; doeYRange[0] -= pad; doeYRange[1] += pad; }
   const hasDoe = props.runs.some((r) => r.name.startsWith("DOE"));
   return (
     <div className="card" data-testid="doe">
@@ -376,10 +380,11 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
             {D.eff.map((e) => (
               <div key={e.k} className="subpanel">
                 <h3>{e.label} 主效應</h3>
-                <LineLimit labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
+                <LineLimit yRange={doeYRange} err={e.se} labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
               </div>
             ))}
           </div>
+          <Legend>主效應與下方交互作用圖共用同一縱軸範圍，可直接比較高低；{D.eff.some((e) => (e.se || []).some((v) => v != null && Number.isFinite(v))) ? "誤差棒＝±1 SE" : "各水準樣本不足，無誤差資訊，未畫誤差棒"}</Legend>
           <div className="scroll">
             <table aria-label="參數組合排序" data-testid="doe-combos">
               <thead>
@@ -417,8 +422,8 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
                     {p.a} × {p.b}{" "}
                     <span className={p.significant ? "note" : "mute"}>（{p.noTestReason ? p.noTestReason : `F = ${fmt(p.F, 2)}, p = ${fmtP(p.p)}${p.significant ? " · 顯著交互" : ""}`}）</span>
                   </h3>
-                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, cls: ["s1", "s2", "s3"][k % 3] }))} yTitle={respLabel} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
-                  <Legend>{p.series.map((s, k) => `${["藍", "橘", "青"][k % 3]}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}</Legend>
+                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} yRange={doeYRange} directLabels series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, err: s.se, ...seriesStyle(k) }))} yTitle={respLabel} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
+                  <Legend>{p.series.map((s, k) => `線型${k + 1}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}{p.series.some((s) => (s.se || []).some((v) => v != null && Number.isFinite(v))) ? "（誤差棒＝±1 SE）" : "（各組樣本不足，無誤差資訊，未畫誤差棒）"}</Legend>
                 </div>
               ))}
             </div>

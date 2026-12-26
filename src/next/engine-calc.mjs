@@ -218,7 +218,7 @@ function computeNonNormalRaw(run, scope, pick) {
   if (!A.hasSpec) return { ...base, valid: false, reason: "這個項目沒有規格界限" };
   const vals = A.rows.map((r) => r[m]), nn = calcNonNormalCapability(vals, A.sp.lsl, A.sp.usl, pick.mode);
   if (!nn.valid) return { ...base, valid: false, reason: nn.reason || "樣本不足" };
-  const num = (v) => (Number.isFinite(v) ? v : null), iso = nn.method === "ISO-Percentile", notes = [];
+  const num = (v) => (Number.isFinite(v) ? v : null), iso = nn.method === "ISO-Percentile", notes = nn.note ? [nn.note] : [];
   if (iso && pick.mode === "boxcox") notes.push(vals.some((v) => v <= 0) ? "資料含 0 或負值，Box-Cox 不適用，已改用百分位數法。" : "Box-Cox 無法套用在這批資料，已改用百分位數法。");
   if (iso && pick.mode === "johnson") notes.push("Johnson 轉換找不到合適的分布，已改用百分位數法。");
   if (iso && vals.length < 1000) notes.push(`百分位數法要看最外側 0.135% 的資料，建議 1000 筆以上；目前 ${vals.length} 筆，結果會受少數極端值影響。`);
@@ -393,10 +393,10 @@ function computeDoeRaw(run, resp) {
   const fl = (k) => (FACT[k] ? FACT[k].label : k), fu = (k) => (FACT[k] ? FACT[k].unit : "");
   return {
     resp: r, resps, none: false, n: D.n, respLabel: RESP[r].label, facs: D.facs.map((k) => ({ k, label: fl(k), unit: fu(k) })),
-    eff: D.eff.map((e) => ({ k: e.k, label: fl(e.k), unit: fu(e.k), lv: [...e.lv], means: [...e.means], effect: e.effect, p: e.p })),
+    eff: D.eff.map((e) => ({ k: e.k, label: fl(e.k), unit: fu(e.k), lv: [...e.lv], means: [...e.means], se: [...(e.se||[])], effect: e.effect, p: e.p })),
     combos: D.combos.map((c) => ({ fv: D.facs.map((k) => `${fl(k)} ${c.fv[k]} ${fu(k)}`).join("、"), n: c.n, vol: c.vol, cv: c.cv, def: c.def })),
     inter: !D.interaction || D.interaction.insufficient ? { insufficient: true, reason: (D.interaction && D.interaction.reason) || "有效因子不足 2 個，無法繪製雙因子交互作用圖" }
-      : { insufficient: false, pairs: D.interaction.pairs.map((p) => ({ a: fl(p.a), ua: fu(p.a), b: fl(p.b), ub: fu(p.b), levelsA: [...p.levelsA], series: p.series.map((s) => ({ levelB: s.levelB, means: [...s.means] })), F: p.F, p: p.p, significant: !!p.significant, noTestReason: p.noTestReason || "" })) },
+      : { insufficient: false, pairs: D.interaction.pairs.map((p) => ({ a: fl(p.a), ua: fu(p.a), b: fl(p.b), ub: fu(p.b), levelsA: [...p.levelsA], series: p.series.map((s) => ({ levelB: s.levelB, means: [...s.means], se: [...(s.se||[])] })), F: p.F, p: p.p, significant: !!p.significant, noTestReason: p.noTestReason || "" })) },
   };
 }
 function computeGrrRaw(run, grr, metric) {
