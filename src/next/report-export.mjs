@@ -97,7 +97,7 @@ ${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f
 
 ## 八、資料範圍揭露與未納入證據
 
-- 匯入總筆數：${S.rows.length} 筆；納入分析筆數：${S.rows.filter(inScopeS).length} 筆（分析範圍：${scopeLabel(S)}）
+- 匯入總筆數：${S.rowsTotal ?? S.rows.length} 筆；納入分析筆數：${S.rows.filter(inScopeS).length} 筆（分析範圍：${scopeLabel(S)}）
 - 板號推定狀態：${(S.boardInferred || S.rows.some(r=>r.boardInferred)) ? `板號為推定（每 ${S.boardInferred || Math.round(S.rows.length / (A.boards.length||1))} 筆）` : "板號完整，無推定缺失"}
 - 刮刀方向狀態：${S.sqDir ? `刮刀方向設定為 ${S.sqDir} 向` : "依板序奇偶推定"}
 - 焊墊座標狀態：${place ? `已套用座標檔：${place.part} ${place.rev}` : "未套用獨立座標檔（採用資料內建座標或相對位置）"}

@@ -530,11 +530,45 @@ export async function exportFile(run, scope, kind, opts = {}) {
 export { LIFECYCLE_TEXT, browserDownload };
 
 /** 分享資料：格式與現行版 sharePack 相同（kind spi-share v1），現行版開啟分享連結時直接讀取。
- *  鋼板檔開孔（cfg.aperture.file）不隨分享外流；新版面的回合沒有板面圖檔與來源紀錄，info 為 null。 */
+ *  只有鋼板檔本身（cfg.aperture.file）不隨分享外流，其餘 cfg（幾何焊墊、開孔群組、料號規格
+ *  資訊含備註、逐群組規格、階梯區域等）與全部量測列、AOI 都在連結裡，揭露文案見 shareDisclosureOf。
+ *  板序範圍以 view.from／to 新增欄位帶入：舊連結沒有這兩個欄位（開啟為全部板），
+ *  舊版開啟新連結會忽略它們（全部列本來就在連結裡），不改變既有連結相容。
+ *  新版面的回合沒有板面圖檔與來源紀錄，info 為 null。 */
 export function sharePackOf(run, aoi, view) {
   const cfg = run.cfg && run.cfg.aperture && run.cfg.aperture.file ? { ...run.cfg, aperture: (({ file, ...rest }) => rest)(run.cfg.aperture) } : run.cfg;
   const el = typeof document !== "undefined" ? document.querySelector("#appVer") : null;
-  return { kind: "spi-share", v: 1, created: Date.now(), app: el ? el.textContent : "", runs: [{ name: run.name, rows: run.rows, metrics: run.metrics, cfg, info: null, aoi: aoi || null }], view: { metric: view.metric, group: view.group, comp: view.comp || null, board: null, cur: 0, cmp: false } };
+  const from = Number.isInteger(view && view.from) && view.from > 1 ? view.from : 1;
+  const to = Number.isInteger(view && view.to) && view.to > 0 ? view.to : 0;
+  return { kind: "spi-share", v: 1, created: Date.now(), app: el ? el.textContent : "", runs: [{ name: run.name, rows: run.rows, metrics: run.metrics, cfg, info: null, aoi: aoi || null }], view: { metric: view.metric, group: view.group, comp: view.comp || null, from, to, board: null, cur: 0, cmp: false } };
+}
+
+/** 分享連結實際含的內容（與 sharePackOf 同一份判斷，畫面揭露用）：只列真的會隨連結出去的欄位，
+ *  沒有的不宣稱有；未列名的 cfg 欄位以欄位名一併揭露，新增設定不會默默外流。scope 有板序切片時加註。 */
+export function shareDisclosureOf(run, aoi, scope) {
+  const cfg = (run && run.cfg) || {};
+  const out = [`全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆量測列`];
+  if (cfg.specs || cfg.stencil != null || cfg.htol) out.push("規格與鋼板設定");
+  if (Array.isArray(cfg.geometryPads) && cfg.geometryPads.length) out.push(`幾何焊墊清單 ${cfg.geometryPads.length.toLocaleString("zh-Hant")} 筆`);
+  const apGroups = cfg.aperture && cfg.aperture.groups ? Object.keys(cfg.aperture.groups).length : 0;
+  if (apGroups) out.push(`開孔群組設定 ${apGroups} 組`);
+  const apOther = cfg.aperture ? Object.keys(cfg.aperture).filter((k) => k !== "file" && k !== "groups") : [];
+  if (apOther.length) out.push(`其他開孔設定（${apOther.join("、")}）`);
+  if (cfg.partSpec) out.push(cfg.partSpec.note ? "料號規格資訊（含規格備註與建立者）" : "料號規格資訊");
+  const specsG = cfg.specsG ? Object.keys(cfg.specsG).length : 0;
+  if (specsG) out.push(`逐群組規格 ${specsG} 組`);
+  const zones = cfg.step && Array.isArray(cfg.step.zones) ? cfg.step.zones.length : 0;
+  if (zones) out.push(`階梯鋼板區域 ${zones} 個`);
+  const covered = new Set(["specs", "stencil", "htol", "wipe", "sqDir", "specSrc", "geometryPads", "aperture", "partSpec", "specsG", "step"]);
+  const other = Object.keys(cfg).filter((k) => !covered.has(k));
+  if (other.length) out.push(`其他回合設定（${other.join("、")}）`);
+  if (Array.isArray(aoi) && aoi.length) out.push(`AOI 結果 ${aoi.length.toLocaleString("zh-Hant")} 筆`);
+  const boards = run && run.rows ? new Set(run.rows.map((r) => r.board)).size : 0;
+  const from = scope && Number.isInteger(scope.from) ? Math.max(1, scope.from) : 1;
+  const to = scope && Number.isInteger(scope.to) && scope.to > 0 ? Math.min(boards, scope.to) : boards;
+  if (boards && (from > 1 || to < boards)) out.push(`開啟時還原目前範圍（第 ${from}–${to} 片板，共 ${boards} 片），連結仍含全部列`);
+  out.push("鋼板檔本身不隨連結分享");
+  return out;
 }
 
 /* ---------- 3D 錫膏模擬：資料由 render/sim3d-view.mjs 產生（互動檢視、快照與 PDF 同一份），畫面在 sim3d.tsx ---------- */
@@ -588,7 +622,8 @@ function aiPreviewRaw(run, scope, metric, anon) {
   prepAi(run, scope, metric);
   return JSON.stringify(apiPayload(anon, run.name), null, 2);
 }
-/** 分享連結內容記錄的檢視（項目、群組、元件）：只回傳第一個回合資料裡確實有的值 */
+/** 分享連結內容記錄的檢視（項目、群組、元件、板序）：只回傳第一個回合資料裡確實有的值。
+ *  舊連結沒有板序（from／to）時為全部板（1／0）；異常板序夾回板數內，起訖顛倒或非整數不套用。 */
 export function viewFromShare(d, run) {
   const v = d && d.view && typeof d.view === "object" ? d.view : {};
   const has = (fn) => Boolean(run) && run.rows.some(fn);
@@ -596,7 +631,13 @@ export function viewFromShare(d, run) {
   // v10.133 以前的新版面只存位號，不是元件鍵：以位號找第一個符合的元件
   const part = run && typeof v.comp === "string" && v.comp ? scopeParts(run.rows).list.find((p) => (p.key === v.comp || String(p.comp) === v.comp) && (group === "ALL" || p.groups.includes(group))) : null;
   const comp = part ? part.key : null;
-  return { metric: run && run.metrics.includes(v.metric) ? v.metric : null, group, comp };
+  const boards = run ? new Set(run.rows.map((r) => r.board)).size : 0;
+  let from = 1, to = 0;
+  if (boards && Number.isInteger(v.from) && Number.isInteger(v.to)) {
+    const f = Math.min(boards, Math.max(1, v.from)), t = v.to === 0 ? boards : Math.min(boards, Math.max(1, v.to));
+    if (f <= t) { from = f; to = t === boards && f === 1 ? 0 : t; }
+  }
+  return { metric: run && run.metrics.includes(v.metric) ? v.metric : null, group, comp, from, to };
 }
 /** 分享連結內容 → Run 陣列。內容來自別人：文字與欄位名稱先過濾（和匯入檔案同一個 safeId），數值必須有限 */
 export function runsFromShare(d) {

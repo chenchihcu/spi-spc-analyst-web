@@ -1,9 +1,9 @@
 /* 展示層：「比較與報告」頁的「匯出與分享」。檔案內容全部來自 engine.exportFile（與現行版匯出中心同一組函式），
-   雲端紀錄的回合每次匯出前都重新確認紀錄狀態，規則與現行版 save() 相同。分享連結的格式與現行版相同，開啟仍在現行版。 */
+   雲端紀錄的回合每次匯出前都重新確認紀錄狀態，規則與現行版 save() 相同。分享連結格式與現行版相同（板序為新增欄位，舊版忽略），開啟仍在現行版；分享前揭露實際外流內容，雲端紀錄同匯出確認狀態。 */
 import { useState } from "react";
 import { useCalc } from "./use-calc.tsx";
 import { MailCard } from "./mail-card.tsx";
-import { LIFECYCLE_TEXT, browserDownload, exportFile, sharePackOf } from "./engine.mjs";
+import { LIFECYCLE_TEXT, browserDownload, exportFile, shareDisclosureOf, sharePackOf } from "./engine.mjs";
 import type { AoiRow, ExportKind, Run, Scope } from "./engine.mjs";
 import { createShare, myShares, recordLifecycle, revokeShare } from "./cloud.mts";
 import type { ShareItem, ShareMade } from "./cloud.mts";
@@ -205,7 +205,7 @@ export function ExportPanel(props: {
           {facts && <MailCard key={mailKey} facts={facts} shareUrl={shareUrl} prepare={() => { setMsg(""); return prepare("rep-pdf-lite"); }} deliver={(p) => deliver(p.filename, p.data)} />}
         </>
       )}
-      <SharePanel key={props.run.id} run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} ready={props.ready} canShare={props.canShare} onUrl={setShareUrl} />
+      <SharePanel key={props.run.id} run={props.run} scope={props.scope} metric={props.metric} aoi={props.aoi} src={props.src} ready={props.ready} canShare={props.canShare} onUrl={setShareUrl} />
     </>
   );
 }
@@ -214,7 +214,7 @@ function fmtDate(t: number) {
   return t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "—";
 }
 
-function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow[] | null; ready: boolean; canShare: boolean; onUrl: (u: string) => void }) {
+function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow[] | null; src: RunSource | null; ready: boolean; canShare: boolean; onUrl: (u: string) => void }) {
   const [made, setMade] = useState<ShareMade | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -222,12 +222,31 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
   const [mineErr, setMineErr] = useState("");
   const f = (u: string, i?: RequestInit) => fetch(u, i);
   const kb = Math.max(1, Math.round(props.run.rows.length * SHARE_KB_PER_ROW));
+  // 揭露實際隨連結出去的內容（與 sharePackOf 同一份判斷），不低估外流面
+  const disclosure = shareDisclosureOf(props.run, props.aoi, props.scope);
 
   async function make() {
     setBusy(true);
     setMsg("");
     try {
-      const pack = sharePackOf(props.run, props.aoi, { metric: props.metric, group: props.scope.group, comp: props.scope.comp });
+      // 與檔案匯出同一道確認：雲端紀錄每次分享前重新確認狀態，非有效紀錄逐次確認，確認不了就停止
+      if (props.src) {
+        let lc: string;
+        try {
+          lc = await recordLifecycle(f, props.src.id);
+        } catch (e) {
+          setMsg("無法確認來源紀錄目前狀態，已停止建立分享連結：" + errText(e));
+          return;
+        }
+        if (lc !== "active") {
+          const t = LIFECYCLE_TEXT[lc] || "非有效紀錄";
+          if (!window.confirm(`此回合是「${t}」紀錄，不在預設分享範圍。\n\n連結將含：${disclosure.join("；")}。\n\n仍要建立分享連結？`)) {
+            setMsg(`此回合是「${t}」紀錄，已取消建立分享連結`);
+            return;
+          }
+        }
+      }
+      const pack = sharePackOf(props.run, props.aoi, { metric: props.metric, group: props.scope.group, comp: props.scope.comp, from: props.scope.from, to: props.scope.to });
       const s = await createShare(f, pack, props.run.name, location.origin);
       setMade(s);
       props.onUrl(s.url);
@@ -278,8 +297,8 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
         </p>
       ) : (
         <>
-          <p className="small">
-            分享「{props.run.name}」全部 {props.run.rows.length.toLocaleString("zh-Hant")} 筆量測值與規格（約 {kb} KB）。鋼板檔開孔不隨連結分享。
+          <p className="small" data-testid="share-desc">
+            分享「{props.run.name}」（約 {kb} KB），連結將含：{disclosure.join("；")}。
           </p>
           <div className="charts">
             <button type="button" className="btn" onClick={make} disabled={busy || !props.ready || props.run.rows.length === 0} data-testid="share-make">

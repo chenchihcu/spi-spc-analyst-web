@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -50,7 +50,7 @@ export function setScope(run, scope, extra) {
     rows = cache.get(key) || run.rows.filter((r) => keep.has(r.board));
     cache.set(key, rows);
   }
-  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null, runPart: "", boardInferred: runFacts(run).inferred }, extra);
+  Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null, runPart: "", boardInferred: runFacts(run).inferred, boardFrom: from, boardTo: to, boardsTotal: allBoards.length, rowsTotal: run.rows.length }, extra);
   if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
   CUR_SIG = detectSig(run);
   return { rows, from, to, total: allBoards.length };
@@ -106,9 +106,9 @@ function mailFactsRaw(run, scope, src) {
   S.A = analyze(S);
   S.F = issuesOf(rows);
   const res = currentAnalysisResult(), F = scopedFindings(), v = res.verdict || overallVerdict(S, F);
-  const narrow = scopeIsNarrow(S) || scope.from > 1 || (scope.to > 0 && scope.to < runFacts(run).boards.length);
+  const narrow = scopeIsNarrow(S) || !!scopeBoardLabel(S);
   return {
-    part: (src && src.part) || "", lot: (src && src.lot) || "", run: run.name, scope: narrow ? scopeLabel(S) + (scope.from > 1 || scope.to > 0 ? `，第 ${Math.max(1, scope.from)}–${scope.to || runFacts(run).boards.length} 片板` : "") : "",
+    part: (src && src.part) || "", lot: (src && src.lot) || "", run: run.name, scope: narrow ? scopeLabel(S) : "",
     verdict: v ? v.label : "—", level: v ? v.level : "", issues: F.map((x) => ({ cat: x.cat, title: x.title, level: x.lv })),
     none: S.A.stable === null ? `製程穩定性無法判定：${(S.A.xs && S.A.xs.reason) || "X̄ 圖界限不可用"}` : "這個範圍沒有偵測到問題", at: fmtNowUtc8(),
   };

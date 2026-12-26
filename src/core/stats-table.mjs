@@ -3,7 +3,7 @@ import { specFor } from "./advanced.mjs";
 import { anStore, clsSig, clsOf, f } from "./analyze.mjs";
 import { quant, sd } from "./stats-base.mjs";
 import { toCSV, specSrcText } from "../domain/export.mjs";
-import { compKeyParse, scopeSpecGroup, hasLsl, hasUsl, scopeIsNarrow, scopeLabel } from "../domain/scope.mjs";
+import { compKeyParse, scopeBoardLabel, scopeSpecGroup, hasLsl, hasUsl, scopeIsNarrow, scopeLabel } from "../domain/scope.mjs";
 import { isAllGrp } from "../domain/state.mjs";
 import { med } from "./issues-stats.mjs";
 
@@ -101,7 +101,7 @@ function statsRows(st,R){const out=[];
     }
   }
   return out}
-function withScopeCsv(st,csv){return scopeIsNarrow(st)?toCSV([["分析範圍",scopeLabel(st)]])+"\n"+csv:csv}
+function withScopeCsv(st,csv){return scopeIsNarrow(st)||scopeBoardLabel(st)?toCSV([["分析範圍",scopeLabel(st)]])+"\n"+csv:csv}
 function statsDataCsv(st){
   const data=buildStatsData(st);
   const head=["Board","RefDes","Pad","Group","Metric","Value","Mean","SD","Z_Score","Rule","Spec_Source"],src=specSrcText();

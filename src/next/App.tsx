@@ -257,10 +257,10 @@ export function App() {
         const list = runsFromShare(d);
         if (!list.length) throw new Error("分享資料沒有量測值");
         loadRuns(list, false, withThk);
-        // 還原分享當時選的項目與元件範圍；資料裡已沒有的群組或元件不套用
+        // 還原分享當時選的項目、元件範圍與板序；資料裡已沒有的群組或元件不套用
         const v = viewFromShare(d, list[0]);
         if (v.metric) setMetric(v.metric);
-        setScope({ group: v.group, comp: v.comp, from: 1, to: 0 });
+        setScope({ group: v.group, comp: v.comp, from: v.from, to: v.to });
         setStarted(true);
         setLayer("l1");
       })

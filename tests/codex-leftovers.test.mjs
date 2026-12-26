@@ -61,10 +61,10 @@ test("分享檢視還原：元件鍵與舊版只存位號都認得；資料裡�
   const E = await loadEngine(), [run] = E.sampleRuns();
   const u2 = E.compsOf(run, "ALL").find((c) => c.label === "U2").key;
   const f = (view) => E.viewFromShare({ view }, run);
-  assert.deepEqual(f({ metric: "height", group: "U2 BGA", comp: u2 }), { metric: "height", group: "U2 BGA", comp: u2 });
-  assert.deepEqual(f({ metric: "height", group: "ALL", comp: "U2" }), { metric: "height", group: "ALL", comp: u2 });
-  assert.deepEqual(f({ metric: "bogus", group: "沒有", comp: "X9" }), { metric: null, group: "ALL", comp: null });
-  assert.deepEqual(E.viewFromShare({}, run), { metric: null, group: "ALL", comp: null });
+  assert.deepEqual(f({ metric: "height", group: "U2 BGA", comp: u2 }), { metric: "height", group: "U2 BGA", comp: u2, from: 1, to: 0 });
+  assert.deepEqual(f({ metric: "height", group: "ALL", comp: "U2" }), { metric: "height", group: "ALL", comp: u2, from: 1, to: 0 });
+  assert.deepEqual(f({ metric: "bogus", group: "沒有", comp: "X9" }), { metric: null, group: "ALL", comp: null, from: 1, to: 0 });
+  assert.deepEqual(E.viewFromShare({}, run), { metric: null, group: "ALL", comp: null, from: 1, to: 0 });
 });
 
 test("開啟分享連結：畫面回到分享時的項目、群組與元件；各頁在單一元件下都畫得出來", async () => {
@@ -156,11 +156,24 @@ test("比較報告確認 A、B 兩邊的紀錄狀態；切換回合後不留前�
     await until(() => names.length === 2, "分析報告下載");
     assert.equal(asked.length, n, "B 是有效紀錄，單一回合報告不用確認");
 
+    assert.match(q("share-desc").textContent, /連結將含：全部 .* 筆量測列/, "分享前揭露實際外流內容");
+    assert.match(q("share-desc").textContent, /鋼板檔本身不隨連結分享/);
     q("share-make").click();
     await until(() => q("share-url"), "B 的分享連結");
     [...d.querySelectorAll("button.node")].find((b) => b.textContent.includes("CMP-A")).click();
     await until(() => [...d.querySelectorAll("button.node.on")].some((b) => b.textContent.includes("CMP-A")), "切到 A");
     await until(() => !q("share-url"), "A 的畫面沒有 B 的連結");
+    // A 已被修正取代：分享同樣要逐次確認（以前繞過），取消就不建立，確認後才建立
+    answer = false;
+    const askedBefore = asked.length;
+    q("share-make").click();
+    await until(() => /已取消建立分享連結/.test(q("share-msg").textContent), "取消分享");
+    assert.equal(q("share-url"), null);
+    assert.match(asked[askedBefore], /此回合是「歷史修正前版本」紀錄/);
+    assert.match(asked[askedBefore], /連結將含：全部 .* 筆量測列/);
+    answer = true;
+    q("share-make").click();
+    await until(() => q("share-url"), "確認後建立 A 的分享連結");
   } finally { dom.window.close(); h.close(); }
 });
 
