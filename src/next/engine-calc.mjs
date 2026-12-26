@@ -397,9 +397,17 @@ function computeGrrRaw(run, grr, metric) {
 function boardVsAllRaw(run, scope, metric, board) {
   const { rows } = setScope(run, scope, { metric });
   const A = analyze(S), m = A.m;
-  const groups = [...new Set(rows.map((r) => r.group))];
-  const avg = (f) => { const v = rows.filter((r) => f(r) && r[m] != null).map((r) => r[m]); return v.length ? mean(v) : null; };
-  return { metric: m, groups, all: groups.map((g) => avg((r) => r.group === g)), board: groups.map((g) => avg((r) => r.group === g && r.board === board)) };
+  // 一次走完所有列：群組多、板數多時（十萬筆以上）逐群組重掃會讓換板變慢
+  const at = new Map();
+  for (const r of rows) {
+    let e = at.get(r.group);
+    if (!e) at.set(r.group, (e = { all: [], board: [] }));
+    if (r[m] == null) continue;
+    e.all.push(r[m]);
+    if (r.board === board) e.board.push(r[m]);
+  }
+  const g = [...at.values()], avg = (v) => (v.length ? mean(v) : null);
+  return { metric: m, groups: [...at.keys()], all: g.map((e) => avg(e.all)), board: g.map((e) => avg(e.board)) };
 }
 
 /* ---------- 共用狀態 S 的隔離（健檢 M9） ----------
