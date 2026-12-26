@@ -160,6 +160,8 @@ function buildRows(tab,map,opts={},sub=5){
       let h=parseInt(tTokens[0],10);
       if(isPM&&h<12)h+=12;
       tTokens[0]=String(h).padStart(2,"0");
+      /* 分鐘／秒未補零（8:5、8:5:3）也要補零，否則 ISO 解析失敗走備援、改用瀏覽器時區而非 Asia/Taipei */
+      for(let i=1;i<=2&&i<tTokens.length;i++){const m=tTokens[i].match(/^(\d+)(\.\d+)?$/);if(m)tTokens[i]=m[1].padStart(2,"0")+(m[2]||"");}
       cleanT=tTokens.join(":");
     }
     const hasTz=/(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleanT);
@@ -308,7 +310,19 @@ function buildRows(tab,map,opts={},sub=5){
         r.groupInferred=true;
       }
     }else{r.group="全部";r.groupBasis="other";}
-    if(r.group===ALL_GRP||r.group==="ALL")r.group="ALL_USER";
+  });
+  /* 群組名與全部元件哨兵（ALL／__ALL__）同名時改名，改名前先找未被本檔其他群組使用的名稱，
+     不與原有 ALL_USER 等群組合併；改名寫入讀檔紀錄（read.renamedGroups）供畫面揭露 */
+  const renamedGroups=[],usedGroups=new Set(rows.map(r=>r.group)),renameOf=new Map();
+  for(const from of [ALL_GRP,"ALL"]){
+    if(!usedGroups.has(from))continue;
+    const base=from==="ALL"?"ALL_USER":from+"_USER";
+    let to=base,n=2;
+    while(usedGroups.has(to))to=`${base}_${n++}`;
+    usedGroups.add(to);renameOf.set(from,to);renamedGroups.push({from,to});
+  }
+  if(renameOf.size)rows.forEach(r=>{if(renameOf.has(r.group))r.group=renameOf.get(r.group)});
+  rows.forEach(r=>{
 
     const pi=padIdx.get(r.pad);
     if((r.x==null||r.y==null)&&!o.place?.controlled){
@@ -367,6 +381,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
-  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict}}}
+  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict,renamedGroups}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };
