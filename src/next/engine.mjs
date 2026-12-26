@@ -554,7 +554,7 @@ export function shareDisclosureOf(run, aoi, scope) {
   if (apGroups) out.push(`開孔群組設定 ${apGroups} 組`);
   const apOther = cfg.aperture ? Object.keys(cfg.aperture).filter((k) => k !== "file" && k !== "groups") : [];
   if (apOther.length) out.push(`其他開孔設定（${apOther.join("、")}）`);
-  if (cfg.partSpec) out.push(cfg.partSpec.note ? "料號規格資訊（含規格備註與建立者）" : "料號規格資訊");
+  if (cfg.partSpec) { const extra=[cfg.partSpec.note?"規格備註":null,cfg.partSpec.user?"建立者":null].filter(Boolean); out.push(extra.length?`料號規格資訊（含${extra.join("與")}）`:"料號規格資訊"); }
   const specsG = cfg.specsG ? Object.keys(cfg.specsG).length : 0;
   if (specsG) out.push(`逐群組規格 ${specsG} 組`);
   const zones = cfg.step && Array.isArray(cfg.step.zones) ? cfg.step.zones.length : 0;
@@ -567,6 +567,8 @@ export function shareDisclosureOf(run, aoi, scope) {
   const from = scope && Number.isInteger(scope.from) ? Math.max(1, scope.from) : 1;
   const to = scope && Number.isInteger(scope.to) && scope.to > 0 ? Math.min(boards, scope.to) : boards;
   if (boards && (from > 1 || to < boards)) out.push(`開啟時還原目前範圍（第 ${from}–${to} 片板，共 ${boards} 片），連結仍含全部列`);
+  if (scope && scope.comp) out.push(`目前選了元件 ${scope.comp}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
+  else if (scope && scope.group && scope.group !== "ALL") out.push(`目前選了群組 ${scope.group}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   out.push("鋼板檔本身不隨連結分享");
   return out;
 }
