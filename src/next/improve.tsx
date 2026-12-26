@@ -299,7 +299,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
       {win && <p className="mute small">建議窗口只供參考，不會自動套用；要採用時請在規格設定修改並存成新版本。</p>}
       <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : NaN))} empty={bins.map((b) => !b.n || b.rate == null)} tones={bins.map((b) => (!b.n || b.rate == null ? "na-bar" : b.n<20 ? "mute-bar" : win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : thr != null && b.rate > thr ? "bad" : "mute-bar"))} tips={bins.map((b) => (!b.n || b.rate == null ? `${b.lo}–${b.hi}\n無樣本（n=0）\n不良率無法計算` : `${b.lo}–${b.hi}\n回焊不良率 ${fmt(b.rate * 100, 1)}%（NG ${b.k} / n=${b.n}）\n${b.n<20 ? "樣本不足（n<20），不以紅色標示" : win && b.lo >= win[0] && b.hi <= win[1] ? "建議窗口內" : thr != null && b.rate > thr ? `超過門檻 ${fmt(thr * 100, 2)}%` : "建議窗口外，未超過門檻"}`))} yTitle="回焊不良率 (%)" label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
       <Legend>
-        長條為回焊不良率（%）；藍色為建議窗口內，紅色為不良率超過門檻{thr != null ? ` ${fmt(thr * 100, 2)}%` : ""}，灰色為窗口外但未超過門檻或樣本不足（n<20，不以紅色標示），斜紋為無樣本（不良率無法計算，不是 0%）。橫軸為 SPI {mshort(ac.metric)}（{u}）
+        長條為回焊不良率（%）；藍色為建議窗口內，紅色為不良率超過門檻{thr != null ? ` ${fmt(thr * 100, 2)}%` : ""}，灰色為窗口外但未超過門檻或樣本不足（n＜20，不以紅色標示），斜紋為無樣本（不良率無法計算，不是 0%）。橫軸為 SPI {mshort(ac.metric)}（{u}）
       </Legend>
     </>
   );
