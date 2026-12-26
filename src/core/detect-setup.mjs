@@ -4,6 +4,7 @@ import { mean } from "./stats-base.mjs";
 import { hasTwoSpec, classify } from "../domain/scope.mjs";
 import { padThk, METRICS, metricUnit } from "../domain/state.mjs";
 import { med } from "./issues-stats.mjs";
+import { topList } from "./num-fmt.mjs";
 
 /* 階段 0：共用的索引、快取、不良板界限與輔助函式 */
 function setupDetect(st){
@@ -17,7 +18,6 @@ function setupDetect(st){
   const brC={},boardRows=b=>brC[b]||(brC[b]=Object.values(idx[b]||{}).flat());
   const badM=new Map(),bad=r=>{let v=badM.get(r);if(v===undefined){v=classify(r,st.specs,st).length>0;badM.set(r,v)}return v};
   const fmtBoards=idxs=>{const s=[...new Set(idxs)].sort((a,b)=>a-b);if(!s.length)return"不適用";let con=s.length>=2;for(let i=1;i<s.length;i++)if(s[i]!==s[i-1]+1){con=false;break}return con?`${boards[s[0]]}–${boards[s[s.length-1]]}`:topList(s.map(i=>boards[i]),10)};
-  const topList=(arr,max=10)=>arr.length<=max?arr.join("; "):arr.slice(0,max).join("; ")+`; 另 ${arr.length-max} 個`;
   const refOf=rs=>{const cs=[...new Set(rs.map(r=>r.comp||(r.pad&&r.pad.includes("-")?r.pad.split("-")[0]:null)).filter(Boolean))];return cs.length?topList(cs,10):"不適用（無元件位號欄）"};
   const subOf0=rs=>{const fs=[...new Set(rs.map(r=>r.figure).filter(x=>x!=null))];return fs.length?topList(fs.map(x=>"子板 "+x),10):"不適用（單板或無子板欄）"};
   let subAll=null;const subOf=rs=>rs===R?(subAll===null?(subAll=subOf0(R)):subAll):subOf0(rs); /* 全部列的子板清單只算一次 */

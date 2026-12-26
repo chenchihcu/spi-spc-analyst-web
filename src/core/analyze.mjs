@@ -7,7 +7,7 @@ import { buildSpatialPoints, spatialXY } from "./spatial.mjs";
 import { NELSON, Phi, andersonDarling, c4, computeXbarR, mean, nelson, pearson, quant, sd, shapiroWilk, skewKurt, threeWaySigma } from "./stats-base.mjs";
 import { calcCpkVal, classify, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, isNumLim, scopeFilter, scopeSpecGroup } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
-import { f } from "./num-fmt.mjs";
+import { f, topList } from "./num-fmt.mjs";
 /* ============ 分析 ============ */
 /* 分析快取（大檔效能）：同一份資料（rows 陣列）與相同設定直接沿用上次結果，數值與重新計算逐位元相同。
    資料層＝逐列不良分類（只受規格／鋼板設定影響）；量測層＝所選量測項目與群組的統計（最近 8 組）；
@@ -112,6 +112,7 @@ function analyzeBase(st){
   if(boards.length<5){ewma.rejected=true;ewma.reason=xs.reason;ewma.forEach(p=>{p.ucl=NaN;p.lcl=NaN;});}
   else if(boards.length<20)ewma.subgroupWarning="子群組少於 20，界限僅供參考";
   if(isZeroSd){ewma.rejected=true;ewma.reason="製程變異為零";ewma.forEach(p=>{p.ucl=NaN;p.lcl=NaN;p.z=0;});}
+  else if(!(sB>0)||!isFinite(sB)){ewma.rejected=true;ewma.reason="EWMA σ 不可用（組內自由度不足），界限無法估計";ewma.forEach(p=>{p.ucl=NaN;p.lcl=NaN;p.z=NaN;});}
   const sx=sB,hc=5*sx;let cp=0,cm=0;
   const hasTarget=isNumLim(sp?.tgt);
   // 中心預設為整批平均（與問題偵測「持續漂移」同一基準）：以規格目標為中心時，製程固定偏離目標會讓 C+ 每板線性累加、整條都是訊號，那是偏離目標（看 Cpk／Ca）而非漂移。只有明確指定 cusumCenter="target" 才用規格目標。
@@ -131,6 +132,7 @@ function analyzeBase(st){
   if(boards.length<5){cusum.rejected=true;cusum.reason=xs.reason;}
   else if(boards.length<20)cusum.subgroupWarning="子群組少於 20，界限僅供參考";
   if(isZeroSd){cusum.rejected=true;cusum.reason="製程變異為零";}
+  else if((!(sB>0)||!isFinite(sB))&&!cusum.rejected){cusum.rejected=true;cusum.reason="CUSUM σ 不可用（組內自由度不足），界限無法估計";}
   // 判異規則：顯示用依所選管制圖與其適用規則（檢視層）；管制狀態一律以 X̄ 圖（8 條規則）判斷，不受所選圖影響
   const cuz=cusum.pts.map(p=>({lab:p.lab,z:isZeroSd?0:(p.cp>=p.cm?1:-1)*Math.max(p.cp,p.cm)/cusum.h*3}));
   const xr=computeXbarR(st,rows,m,isZeroSd);
@@ -182,12 +184,12 @@ function analyzeBase(st){
         // 能力卡上的 Cp/Cpk/Pp/Ppk/PPM/比值全部取同一個最差 Cpk 群組，彼此可互相推算；全部群組的加權結果另列 *All
         const nV=validG.reduce((s,x)=>s+x.n,0);
         cap={cp:worst.cp,cpk:worst.cpk,pp:worst.pp,ppk:worst.ppk,ci:worst.ci,n:worst.n,nb:worst.nb,mu:worst.mu,sw:worst.sw,sl:worst.sl,lsl:worst.lsl,usl:worst.usl,perGroupSpec:!!st.specsG,worst:worst.g,worstP:wp.g,ppkMin:wp.ppk,
-          ppmExp:worst.ppmExp,ppmObs:worst.ppmObs,ppmExpAll:validG.reduce((s,x)=>s+x.ppmExp*x.n,0)/nV,ppmExpAllN:nV,ppmExpAllExcl:G.length-validG.length,ppmObsAll:ppmObs,
+          ppmExp:worst.ppmExp,ppmObs:worst.ppmObs,ppmExpAll:validG.reduce((s,x)=>s+x.ppmExp*x.n,0)/nV,ppmExpAllN:nV,ppmExpAllExcl:G.length-validG.length,excludedGroups:G.filter(x=>!isFinite(x.cpk)).map(x=>x.g),ppmObsAll:ppmObs,
           mixed:true,groups:G.sort((a,b)=>(isFinite(a.cpk)?a.cpk:1e9)-(isFinite(b.cpk)?b.cpk:1e9)),stable,ratio:worst.sw/worst.sl};
       }else if(validP.length){
         const worstP=validP.reduce((w,x)=>!w||x.ppk<w.ppk?x:w,null),nV=validP.reduce((s,x)=>s+x.n,0),gReasons=[...new Set(G.map(g=>g.reason).filter(Boolean))];
         cap={cp:NaN,cpk:NaN,pp:worstP.pp,ppk:worstP.ppk,ci:[NaN,NaN],n:worstP.n,nb:worstP.nb,mu:worstP.mu,sw:worstP.sw,sl:worstP.sl,lsl:worstP.lsl,usl:worstP.usl,perGroupSpec:!!st.specsG,worst:worstP.g,worstP:worstP.g,ppkMin:worstP.ppk,
-          ppmExp:worstP.ppmExp,ppmObs:worstP.ppmObs,ppmExpAll:validP.reduce((s,x)=>s+x.ppmExp*x.n,0)/nV,ppmExpAllN:nV,ppmExpAllExcl:G.length-validP.length,ppmObsAll:ppmObs,
+          ppmExp:worstP.ppmExp,ppmObs:worstP.ppmObs,ppmExpAll:validP.reduce((s,x)=>s+x.ppmExp*x.n,0)/nV,ppmExpAllN:nV,ppmExpAllExcl:G.length-validP.length,excludedGroups:G.filter(x=>!isFinite(x.ppk)).map(x=>x.g),ppmObsAll:ppmObs,
           mixed:true,groups:G.sort((a,b)=>(isFinite(a.cpk)?a.cpk:1e9)-(isFinite(b.cpk)?b.cpk:1e9)),stable,ratio:NaN,reason:gReasons.join("；")||"組內變異不可用，Cpk 無法估計"};
       }else{
         const gReasons=[...new Set(G.map(g=>g.reason).filter(Boolean))];
@@ -282,8 +284,8 @@ function analyzeView(st,B){
   const uc=st.chart==="u"?calcLaneyUChart(rows,clsRow,boards):null;
   const gc=st.chart==="g"?calcGChart(rows,clsRow,boards):null;
   const series=st.chart==="imr"?imr.pts:st.chart==="p"?pc.pts:st.chart==="u"?(uc?uc.pts:[]):st.chart==="g"?(gc?gc.pts:[]):st.chart==="ewma"?ewma:st.chart==="cusum"?cuz:st.chart==="xbarr"?xr.pts:xs.pts;
-  const chartRejected=st.chart==="g"?(!gc||gc.insufficient):st.chart==="u"?(!uc||uc.insufficient||boards.length<5):isZeroSd||(st.chart==="imr"?imr.rejected:st.chart==="xbarr"?xr.rejected:["p","ewma","cusum"].includes(st.chart)?boards.length<5:xs.rejected);
-  const chartReason=chartRejected?(st.chart==="g"?(gc&&gc.reason||"不良次數不足"):st.chart==="u"?(uc&&uc.insufficient?uc.reason:"子群組（板數）不足（需 ≥5）"):isZeroSd?"製程變異為零":st.chart==="imr"?imr.reason:st.chart==="xbarr"?xr.reason:["p","ewma","cusum"].includes(st.chart)?"子群組（板數）不足（需 ≥5）":xs.reason):"";
+  const chartRejected=st.chart==="g"?(!gc||gc.insufficient):st.chart==="u"?(!uc||uc.insufficient||boards.length<5):isZeroSd||(st.chart==="imr"?imr.rejected:st.chart==="xbarr"?xr.rejected:st.chart==="p"?boards.length<5:st.chart==="ewma"?boards.length<5||!!ewma.rejected:st.chart==="cusum"?boards.length<5||!!B.cusum.rejected:xs.rejected);
+  const chartReason=chartRejected?(st.chart==="g"?(gc&&gc.reason||"不良次數不足"):st.chart==="u"?(uc&&uc.insufficient?uc.reason:"子群組（板數）不足（需 ≥5）"):isZeroSd?"製程變異為零":st.chart==="imr"?imr.reason:st.chart==="xbarr"?xr.reason:st.chart==="ewma"?(ewma.reason||"子群組（板數）不足（需 ≥5）"):st.chart==="cusum"?(B.cusum.reason||"子群組（板數）不足（需 ≥5）"):st.chart==="p"?"子群組（板數）不足（需 ≥5）":xs.reason):"";
   let nel;
   if(st.chart==="xbars"||!RULES.hasOwnProperty(st.chart))nel=B.nelX;
   else if(st.chart==="g"){
@@ -321,7 +323,7 @@ function crossValidate(A){
   }else if(A.cap){const ratio=A.cap.ratio!=null?A.cap.ratio:A.cap.ppk/A.cap.cpk,c=A.cap.ppk;
     // N8：CI 無法估計（有效板數不足）不得判 ok，也不得印 NaN
     const ciOk=isFinite(A.cap.ci[0])&&isFinite(A.cap.ci[1]);
-    X.push({k:"製程能力",src:A.cap.mixed?"Cpk / Ppk（逐元件群組，取最差）":"Cpk / Ppk",st:c>=1.33?(ciOk?"ok":"warn"):c>=1?"warn":"ng",ev:`${A.cap.mixed?`最差群組 ${A.cap.worst}：`:""}Cpk ${A.cap.cpk.toFixed(2)}（${ciOk?`95% 信賴區間 ${A.cap.ci[0].toFixed(2)} – ${A.cap.ci[1].toFixed(2)}，以板數計`:"95% 信賴區間無法估計，板數不足"}）、Ppk ${A.cap.ppk.toFixed(2)}；預估 ${fmtPpm(A.cap.ppmExp)} PPM${A.cap.mixed&&isFinite(A.cap.ppmExpAll)?`；全部群組加權預估 ${fmtPpm(A.cap.ppmExpAll)} PPM`:""}`});
+    X.push({k:"製程能力",src:A.cap.mixed?"Cpk / Ppk（逐元件群組，取最差）":"Cpk / Ppk",st:c>=1.33?(ciOk?"ok":"warn"):c>=1?"warn":"ng",ev:`${A.cap.mixed?`最差群組 ${A.cap.worst}：`:""}Cpk ${A.cap.cpk.toFixed(2)}（${ciOk?`95% 信賴區間 ${A.cap.ci[0].toFixed(2)} – ${A.cap.ci[1].toFixed(2)}，以板數計`:"95% 信賴區間無法估計，板數不足"}）、Ppk ${A.cap.ppk.toFixed(2)}；預估 ${fmtPpm(A.cap.ppmExp)} PPM${A.cap.mixed&&isFinite(A.cap.ppmExpAll)?`；全部群組加權預估 ${fmtPpm(A.cap.ppmExpAll)} PPM`:""}${A.cap.excludedGroups&&A.cap.excludedGroups.length?`；排除未納入群組 ${topList(A.cap.excludedGroups,10)}（能力不可估）`:""}`});
     X.push({k:"短期 vs 長期變異",src:A.cap.mixed?`Ppk ÷ Cpk（最差群組 ${A.cap.worst}）`:"Ppk ÷ Cpk",st:!isFinite(ratio)?"na":ratio>=.9?"ok":ratio>=.75?"warn":"ng",ev:!isFinite(ratio)?"無法計算":`比值 ${ratio.toFixed(2)}，${A.stable===null?"製程穩定性無法判定":ratio<.9?"板與板之間存在額外變異，與管制圖"+(unstable?"判異結果一致":"未判異結果不一致，建議檢查子群組定義"):"板間變異不顯著"+(unstable?"，但管制圖判異：可能為少數板的局部異常":"")}`});
     X.push({k:"能力指標可信度",src:"管制狀態 × 能力",st:stabilityUnavailable?"na":unstable?"warn":"ok",ev:stabilityUnavailable?`製程穩定性無法判定（${A.xs&&A.xs.reason||"X̄ 圖界限不可用"}），能力指標僅代表當期資料` :unstable?"製程未在統計管制下，Cpk 僅代表當期資料，不宜作為長期能力承諾":"製程穩定，能力指標可用於預測"});
   }
@@ -337,8 +339,9 @@ function crossValidate(A){
     ev:`與 X 座標 r = ${A.rX.toFixed(2)}、Y 座標 r = ${(A.rY||0).toFixed(2)}${[["X",A.rX],["Y",A.rY||0]].filter(([,r])=>Math.abs(r)>=.15).map(([ax])=>`；${ax} 方向有梯度（${ax===A.sqDir?"沿刮刀行程":"垂直刮刀行程"}）`).join("")}；使用筆數 n=${A.coordN}${A.coordLevel==="comp"?"（依元件中心座標）":""}；未扣除元件群組差異，以問題偵測的空間分析為準`});
   else X.push({k:"空間分布",src:"熱圖 + 位置相關",st:"na",ev:spatialChartUnavailableText().short});
   const inter=[...A.xOut].filter(b=>A.pOut.has(b)),uni=new Set([...A.xOut,...A.pOut]);
-  X.push({k:"板別交叉",src:"X̄ 圖 vs P′ 圖",st:uni.size===0?"ok":inter.length===uni.size?"ok":inter.length?"warn":"warn",
-    ev:uni.size===0?"兩圖皆無越界板":`X̄ 異常：${[...A.xOut].join("、")||"無"}；P′ 圖越界：${[...A.pOut].join("、")||"無"}；重疊 ${inter.length} 片`});
+  const crossNA=!A.N||!A.boards||A.boards.length<5||stabilityUnavailable;
+  X.push({k:"板別交叉",src:"X̄ 圖 vs P′ 圖",st:crossNA?"na":uni.size===0?"ok":inter.length===uni.size?"ok":"warn",
+    ev:crossNA?`X̄ 無法判定（${A.xs&&A.xs.reason||(!A.N?"無資料":"X̄ 圖界限不可用")}）；P′ 圖越界：${[...A.pOut].join("、")||"無"}`:uni.size===0?"兩圖皆無越界板":`X̄ 異常：${[...A.xOut].join("、")||"無"}；P′ 圖越界：${[...A.pOut].join("、")||"無"}；重疊 ${inter.length} 片`});
   const ng=X.filter(x=>x.st==="ng").length,wn=X.filter(x=>x.st==="warn").length;
   return{rows:X,level:ng?"ng":wn?"warn":"ok",ng,wn};
 }

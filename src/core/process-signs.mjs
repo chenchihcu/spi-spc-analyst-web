@@ -128,10 +128,10 @@ function calcMoranAndLISA(points, k = 6) {
     let rowSum = 0;
     for (const nb of neighbors[i]) rowSum += nb.w;
     S0 += rowSum;
-    S2 += (rowSum + colSum[i]) ** 2;
+    const cs = rowSum + colSum[i]; S2 += cs * cs; // 乘法而非 **：pow 跨平台可差 1ulp（同 stats-base skewKurt）
   }
   for (const w of pairW.values()) S1 += w * w; // ½·Σ_{i≠j}(wij+wji)²：每對無序配對在有序和中出現兩次，抵銷 ½
-  const b2 = n * z.reduce((s, v) => s + v ** 4, 0) / (denom * denom);
+  const b2 = n * z.reduce((s, v) => { const v2 = v * v; return s + v2 * v2; }, 0) / (denom * denom); // v⁴ 用乘法，理由同上
   const eI2 = (n * ((n * n - 3 * n + 3) * S1 - n * S2 + 3 * S0 * S0) - b2 * ((n * n - n) * S1 - 2 * n * S2 + 6 * S0 * S0))
     / ((n - 1) * (n - 2) * (n - 3) * S0 * S0);
   const varI = eI2 - expectedI * expectedI;

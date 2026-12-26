@@ -93,7 +93,7 @@ ${fmMd().trim()||"## 失效模式交叉比對\n\n- 無資料"}
 
 | 元件群組 | 焊墊尺寸 mm | 開孔尺寸 mm | 鋼板 µm | 面積比 AR | 寬厚比 | IPC-7525 判定 | AR≥0.66 最大厚度 |
 |---|---|---|---|---|---|---|---|
-${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f(d.ar,2)} | ${f(d.asp,2)} | ${d.geomAssumed?'待確認':d.st==='ok'?'正常':d.st==='warn'?'注意':'風險'} | ${f(d.tmax,0)} µm |`).join("\n")}
+${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f(d.ar,2)} | ${f(d.asp,2)} | ${d.st==='na'?'無法判定':d.geomAssumed?'待確認':d.st==='ok'?'正常':d.st==='warn'?'注意':'風險'} | ${f(d.tmax,0)} µm |`).join("\n")}
 
 ## 八、資料範圍揭露與未納入證據
 
