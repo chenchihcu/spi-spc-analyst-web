@@ -18,7 +18,7 @@ function doeAnalyze(st,resp){const R=st.rows,facs=Object.keys(FACT).filter(k=>R.
     .filter(x=>facs.every(k=>x.fv[k]!=null));
   const ok=B.filter(x=>isFinite(x.y[resp]));if(ok.length<4)return null;
   const eff=facs.map(k=>{const lv=[...new Set(ok.map(x=>x.fv[k]))].sort((a,b)=>a-b),grp=lv.map(l=>ok.filter(x=>x.fv[k]===l).map(x=>x.y[resp]));const a=anova1(grp);
-    return{k,lv,means:grp.map(mean),n:grp.map(g=>g.length),F:a.F,p:a.p,effect:mean(grp[grp.length-1])-mean(grp[0])}}).sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect));
+    return{k,lv,means:grp.map(mean),se:grp.map(g=>g.length>1?sd(g)/Math.sqrt(g.length):null),n:grp.map(g=>g.length),F:a.F,p:a.p,effect:mean(grp[grp.length-1])-mean(grp[0])}}).sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect));
   const cmb={};ok.forEach(x=>{const key=facs.map(k=>x.fv[k]).join("|");(cmb[key]=cmb[key]||{fv:x.fv,ys:[]}).ys.push(x.y)});
   const combos=Object.values(cmb).map(c=>{const g=k=>mean(c.ys.map(y=>y[k]));const vol=g("vol"),cv=g("cv"),def=g("def");
     return{fv:c.fv,n:c.ys.length,vol,cv,def,hp:g("hp"),resp:mean(c.ys.map(y=>y[resp])),score:Math.abs(vol-tv)/10+(isFinite(cv)?cv/5:0)+def}}).sort((a,b)=>a.score-b.score);

@@ -3,6 +3,7 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { errText } from "../app/format.mts";
+import { ModalFocus } from "./modal-focus.ts"; // ModalFocus 內含 useModalFocus 焦點管理（class 元件不能直接用 hook）
 
 /** 出錯說明與重試 */
 export function ErrorCard(props: { what: string; error: unknown; keep: string; retryLabel?: string; onRetry: () => void }) {
@@ -49,7 +50,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; failed: bo
     const card = <ErrorCard what={what} error={this.state.error} keep={KEEP} onRetry={this.retry} />;
     if (!onClose) return card;
     return (
-      <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-error-modal">
+      <ModalFocus onClose={onClose} labelledBy="h-error-modal">
         <div className="modal">
           <div className="modal-head">
             <h2 id="h-error-modal">{what}</h2>
@@ -57,7 +58,7 @@ export class ErrorBoundary extends Component<Props, { error: unknown; failed: bo
           </div>
           <div className="modal-body">{card}</div>
         </div>
-      </div>
+      </ModalFocus>
     );
   }
 }

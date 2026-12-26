@@ -15,8 +15,8 @@ export function OverviewPage(props: { view: View; onGroup: (g: string, metric: s
         {result.headline}
       </p>
       <div className="tiles">
-        <Tile label="綜合判定" tone={verdict && verdict.level === "ng" ? "bad" : verdict && verdict.level === "warn" ? "warn" : "ok"}>
-          {verdict ? verdict.label : "—"}
+        <Tile label="綜合判定" tone={!verdict || verdict.level === "na" ? "na" : verdict.level === "ng" ? "bad" : verdict.level === "warn" ? "warn" : "ok"}>
+          {verdict && verdict.level !== "na" ? verdict.label : "無法判定"}
           <small>{result.problemCount} 個焦點問題</small>
         </Tile>
         <Tile label="實際不良 PPM">{result.defectPpm == null ? "—" : fmtInt(result.defectPpm)}</Tile>
@@ -60,7 +60,7 @@ export function OverviewPage(props: { view: View; onGroup: (g: string, metric: s
   );
 }
 
-export function Tile(props: { label: string; tone?: "bad" | "warn" | "ok"; children: ReactNode }) {
+export function Tile(props: { label: string; tone?: "bad" | "warn" | "ok" | "na"; children: ReactNode }) {
   return (
     <div className={"tile" + (props.tone ? " " + props.tone : "")}>
       <span className="tlabel">{props.label}</span>
