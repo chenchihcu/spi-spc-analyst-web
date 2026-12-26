@@ -102,6 +102,23 @@ test("C2：PDF 排除筆數是真實計算（缺值列），匯入略過照讀�
   dom.window.close();
 });
 
+test("C2：板序切片加缺值時，PDF 與 Markdown 的總筆數、納入與排除筆數相同", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
+  const { dom, H, rec } = createPage();
+  const base = H.S.rows[0];
+  for (let i = 0; i < 3; i++) H.S.rows.push({ ...base, pad: `ZZ${i}`, volume: null });
+  H.refresh();
+  // 切片前比切片後多 100 筆
+  const inScope = H.S.rows.length, total = inScope + 100;
+  H.S.rowsTotal = total;
+  rec.texts.length = 0;
+  await H.generateReportPdfBlob();
+  const pdf = rec.texts.join("\n").replace(/\s+/g, ""), md = H.reportMdFile(null, "R").data;
+  assert.ok(pdf.includes(`${total}筆`) && pdf.includes(`${inScope - 3}筆`) && pdf.includes("103筆"), "PDF：總筆數、納入、排除");
+  assert.match(md, new RegExp(`匯入總筆數：${total} 筆；納入分析筆數：${inScope - 3} 筆`));
+  assert.match(md, /排除筆數：103 筆（不在分析範圍（板序／群組／元件） 100 筆；範圍內 3 筆無「體積」量測值）/);
+  dom.window.close();
+});
+
 test("C3：直方圖規格線 plugin 有註冊且真的畫線，軸名含項目與單位，固定 X̄ 有揭露", { skip: !JSDOM && "未安裝 jsdom" }, async () => {
   const { dom, H, rec } = createPage();
   await H.generateReportPdfBlob();

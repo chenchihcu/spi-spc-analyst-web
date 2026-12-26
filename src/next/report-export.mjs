@@ -1,5 +1,5 @@
 /* next/report-export.mjs */
-import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, inScopeS, overallVerdict, scopeLabel, scopedDfmTable, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, LVL_MAP, METRICS, S, f, fmMd, fmtNowUtc8, fmtPpm, fmtSpecSpan, focusedProblemsMd, overallVerdict, scopeCounts, scopeLabel, scopedDfmTable, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
 import { capSummaryMetric, capSummaryValue, repCapRows } from "../render/problem-map.mjs";
@@ -15,6 +15,7 @@ function reportMd(place=null,runName="",src=null){const A=S.A,u=METRICS[A.m].uni
   const capT=repCapRows(A),worstGrp=capT.rows[0];
   const act5=scopedFindings().slice(0,5);
   const dfmData=scopedDfmTable(S);
+  const cnt=scopeCounts(S,A,METRICS[A.m].label);
   return `# SPI·SPC 分析報告
 
 - 產生時間：${fmtNowUtc8()}
@@ -97,7 +98,8 @@ ${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f
 
 ## 八、資料範圍揭露與未納入證據
 
-- 匯入總筆數：${S.rowsTotal ?? S.rows.length} 筆；納入分析筆數：${S.rows.filter(inScopeS).length} 筆（分析範圍：${scopeLabel(S)}）
+- 匯入總筆數：${cnt.total} 筆；納入分析筆數：${cnt.used} 筆（分析範圍：${scopeLabel(S)}）
+- 排除筆數：${cnt.excluded} 筆${cnt.reasons.length?`（${cnt.reasons.join("；")}）`:""}
 - 板號推定狀態：${(S.boardInferred || S.rows.some(r=>r.boardInferred)) ? `板號為推定（每 ${S.boardInferred || Math.round(S.rows.length / (A.boards.length||1))} 筆）` : "板號完整，無推定缺失"}
 - 刮刀方向狀態：${S.sqDir ? `刮刀方向設定為 ${S.sqDir} 向` : "依板序奇偶推定"}
 - 焊墊座標狀態：${place ? `已套用座標檔：${place.part} ${place.rev}` : "未套用獨立座標檔（採用資料內建座標或相對位置）"}

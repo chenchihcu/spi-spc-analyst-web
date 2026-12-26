@@ -40,6 +40,13 @@ function scopeLabel(st){const p=scopePart(st);
     :isAllGrp(st.group)?"全部元件":`元件群組 ${st.group}`;
   const board=scopeBoardLabel(st);
   return board?`${base}，${board}`:base}
+/* 匯出檔開頭的分析範圍（CSV 與 Excel 共用）：全部元件且全部板時回 ""，不加註 */
+function scopeNote(st){return scopeIsNarrow(st)||scopeBoardLabel(st)?scopeLabel(st):""}
+/* 報告「資料範圍揭露」的筆數（PDF 與 Markdown 共用）：總筆數用板序切片前的 rowsTotal，納入＝範圍內且該項目有量測值（A.rows） */
+function scopeCounts(st,A,metricLabel){const total=st.rowsTotal??st.rows.length,inScope=st.rows.filter(scopeFilter(st)).length,used=A.rows.length,reasons=[];
+  if(total-inScope)reasons.push(`不在分析範圍（板序／群組／元件） ${total-inScope} 筆`);
+  if(inScope-used)reasons.push(`範圍內 ${inScope-used} 筆無「${metricLabel}」量測值`);
+  return{total,used,excluded:total-used,reasons}}
 /* 範圍失效（換回合、重新匯入、改群組）時退回較寬的範圍，不報錯 */
 function normalizeScope(st){if(!st.comp)return false;const p=scopePart(st);
   if(!p||(!isAllGrp(st.group)&&!p.groups.includes(st.group))){st.comp=null;return true}return false}
@@ -129,4 +136,4 @@ function diagnosticMatch(r,selection={}){
   return(!s.boards.length||s.boards.includes(r.board))&&(!s.parts.length?s.groups.length===0||s.groups.includes(r.group):s.parts.includes(compKeyOf(r)));
 }
 
-export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeBoardLabel, scopeFilter, scopeIsNarrow, scopeLabel, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };
+export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeBoardLabel, scopeCounts, scopeFilter, scopeIsNarrow, scopeLabel, scopeNote, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };

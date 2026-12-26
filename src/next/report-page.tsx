@@ -124,7 +124,7 @@ function ComparePanel(props: { runs: Run[]; sel: CmpSel; setSel: (s: CmpSel) => 
           {cmp.nameB} 相對 {cmp.nameA}：{cmp.verdict}
         </h2>
         {cmp.comparable ? <p>
-          改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtInt(cmp.ppm[0])} → {fmtInt(cmp.ppm[1])} PPM（{fmtPv(cmp.ppmP)}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
+          改善的群組 {cmp.improved} 個、惡化 {cmp.worsened} 個、有好有壞 {cmp.mixed} 個。整體不良率 {fmtInt(cmp.ppm[0])} → {fmtInt(cmp.ppm[1])} PPM（{cmp.ppmP != null ? fmtPv(cmp.ppmP) : "無法檢定"}）；偵測到的問題 {cmp.issues[0]} → {cmp.issues[1]} 項（嚴重 {cmp.severe[0]} → {cmp.severe[1]}）。
         </p> : <p>兩回合的規格、量測基準或涵蓋群組不同，或資訊不足。不良 PPM：A {fmtInt(cmp.ppm[0])}、B {fmtInt(cmp.ppm[1])}，只列各回合結果，不判整體改善或惡化。</p>}
       </div>
       {!cmp.comparable && <div className="card two" aria-label="各回合套用規格">

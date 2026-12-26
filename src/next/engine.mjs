@@ -567,7 +567,9 @@ export function shareDisclosureOf(run, aoi, scope) {
   const from = scope && Number.isInteger(scope.from) ? Math.max(1, scope.from) : 1;
   const to = scope && Number.isInteger(scope.to) && scope.to > 0 ? Math.min(boards, scope.to) : boards;
   if (boards && (from > 1 || to < boards)) out.push(`開啟時還原目前範圍（第 ${from}–${to} 片板，共 ${boards} 片），連結仍含全部列`);
-  if (scope && scope.comp) out.push(`目前選了元件 ${scope.comp}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
+  // scope.comp 是元件鍵（JSON），畫面寫位號（有子板時含子板）；認不出時不印原始代碼
+  const part = scope && scope.comp && run && run.rows ? scopeParts(run.rows).byKey.get(scope.comp) : null;
+  if (scope && scope.comp) out.push(`目前選了元件${part ? ` ${part.label}` : ""}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   else if (scope && scope.group && scope.group !== "ALL") out.push(`目前選了群組 ${scope.group}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   out.push("鋼板檔本身不隨連結分享");
   return out;

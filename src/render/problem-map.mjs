@@ -1,5 +1,5 @@
 /* render/problem-map.mjs */
-import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
 import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
@@ -543,14 +543,10 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   if(chs[9]){
     drawSectionHeader("八","資料範圍揭露與未納入證據");
     /* 匯入總筆數用板序切片前的總數（rowsTotal）；排除＝不在分析範圍（板序／群組／元件）＋範圍內無該項目量測值 */
-    const rowsTotal=S.rowsTotal ?? S.rows.length;
-    const outScope=rowsTotal-scRows.length,noMetric=scRows.length-A.rows.length;
-    const reasons=[];
-    if(outScope)reasons.push(`不在分析範圍（板序／群組／元件） ${outScope} 筆`);
-    if(noMetric)reasons.push(`範圍內 ${noMetric} 筆無「${METRICS[A.m].label}」量測值`);
+    const cnt=scopeCounts(S,A,METRICS[A.m].label);
     drawTable(["項目","內容","項目","內容"],[
-      ["匯入總筆數",`${rowsTotal} 筆`,"納入分析筆數",`${A.rows.length} 筆（${scopeLabel(S)}，${METRICS[A.m].label}有值）`],
-      ["排除筆數",`${outScope+noMetric} 筆`,"排除原因",reasons.length?reasons.join("；"):"無，匯入筆數皆納入分析"],
+      ["匯入總筆數",`${cnt.total} 筆`,"納入分析筆數",`${cnt.used} 筆（${scopeLabel(S)}，${METRICS[A.m].label}有值）`],
+      ["排除筆數",`${cnt.excluded} 筆`,"排除原因",cnt.reasons.length?cnt.reasons.join("；"):"無，匯入筆數皆納入分析"],
       ["板號推定",(S.boardInferred||S.rows.some(r=>r.boardInferred))?"部分板號為推定":"板號完整提供","刮刀方向",S.sqDir?`${S.sqDir} 向`:"依板序奇偶推定"],
       ["座標檔狀態",ctx.place?`${ctx.place.part} ${ctx.place.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
     ],[30,60,30,62]);

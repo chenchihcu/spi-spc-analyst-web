@@ -38,7 +38,8 @@ function analyzePauseDecay(rows, pauseThresholdMin = 15) {
   const postRows = rows.filter(r => postBoards.has(r.board) && r.volume != null && isFinite(r.volume));
   const steadyRows = rows.filter(r => !postBoards.has(r.board) && r.volume != null && isFinite(r.volume));
 
-  let dropPct = 0;
+  // 任一邊沒有體積值就算不出變化：回 null，不能寫成 0（無變化）
+  let dropPct = null;
   if (postRows.length && steadyRows.length) {
     const postMu = mean(postRows.map(r => r.volume));
     const steadyMu = mean(steadyRows.map(r => r.volume));
@@ -49,7 +50,7 @@ function analyzePauseDecay(rows, pauseThresholdMin = 15) {
   // 沒有不同停線時間的對照資料，推不出「停多久還安全」；也未與體積規格比對，
   // 不能宣稱首片在規格內。safeDwellLimitMin 固定 null（無法判定）。
   const maxPauseMin = Math.max(...pauseEvents.map(e => e.pauseDurationMin));
-  const change = dropPct > 0 ? `下降 ${dropPct}%` : dropPct < 0 ? `上升 ${-dropPct}%` : "無變化";
+  const change = dropPct == null ? "" : dropPct > 0 ? `下降 ${dropPct}%` : dropPct < 0 ? `上升 ${-dropPct}%` : "無變化";
   return {
     hasPause: true,
     applicable: true,
@@ -57,7 +58,9 @@ function analyzePauseDecay(rows, pauseThresholdMin = 15) {
     postBoardCount: postBoards.size,
     avgVolumeDropPct: dropPct,
     safeDwellLimitMin: null,
-    recommendedAction: dropPct > 8
+    recommendedAction: dropPct == null
+      ? `沒有體積資料，無法計算停線後首片的體積變化（最長停線 ${maxPauseMin} 分）；停線影響未知，首片請先確認再量產`
+      : dropPct > 8
       ? `停線後首片平均體積${change}（最長停線 ${maxPauseMin} 分），請執行溶劑擦拭與試印後再量產`
       : `本次停線（最長 ${maxPauseMin} 分）後首片平均體積${change}，未與規格比對，無法判定是否符合規格；停線更久的影響未知，首片請先確認再量產`
   };

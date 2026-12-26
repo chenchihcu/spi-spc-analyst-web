@@ -14,7 +14,7 @@ test("C13：無備註但有建立者要揭露；選群組/元件提醒連結含�
   assert.doesNotMatch(E.shareDisclosureOf(r2,null).join("；"),/建立者/);
   const g=E.shareDisclosureOf(run,null,{group:"R 0603",comp:null,from:1,to:0}).join("；");
   assert.match(g,/目前選了群組.*連結仍含全部/);
-  const c=E.shareDisclosureOf(run,null,{group:"ALL",comp:"U1",from:1,to:0}).join("；");
+  const c=E.shareDisclosureOf(run,null,{group:"ALL",comp:E.compsOf(run,"ALL")[0].key,from:1,to:0}).join("；");
   assert.match(c,/目前選了元件.*連結仍含全部/);
   const all=E.shareDisclosureOf(run,null,{group:"ALL",comp:null,from:1,to:0}).join("；");
   assert.doesNotMatch(all,/目前選了/);

@@ -231,7 +231,7 @@ export interface DeepExt {
   align: { rows: { board: string; tx: number; ty: number; thDeg: number; ex: number; ey: number; resid: number; noCoords: boolean; xc: number; yc: number; tags: string[] }[]; board: string | null; vec: { x: number; y: number; dx: number; dy: number; bad: boolean }[] };
   lisa: { valid: false; reason: string } | { valid: true; moranI: number; zScore: number; pPerm: number | null; sig: boolean; comp: boolean; counts: { HH: number; LL: number; LH: number; HL: number; NS: number }; pts: { x: number; y: number; quad: string; pad: string }[] };
   morph: { has: boolean; nBm: number; nPk: number; minBm: number; maxPk: number; avgCp: number; avgCv: number; bad: { board: string; pad: string; group: string; bm: number | null; pk: number | null; cp: number | null; cv: number | null }[] };
-  pause: { applicable: boolean; reason?: string; has: boolean; drop?: number; action?: string; events: { prev: string; post: string; min: number }[] };
+  pause: { applicable: boolean; reason?: string; has: boolean; /** 首片平均體積下降 %；沒有體積資料時為 null */ drop?: number | null; action?: string; events: { prev: string; post: string; min: number }[] };
   rel: { kind: string; empty: { sub: string; msg: string } } | { kind: "specScatter"; sub: string; msg: string; ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; empty?: undefined }
     | { kind: "parallel" | "radar"; sub: string; msg: string; dims: string[]; dimLabels: string[]; series: { label: string; bad: boolean; raw: number[]; data: number[] }[]; empty?: undefined };
 }
@@ -259,7 +259,8 @@ export interface AoiView {
   compOnlyNG: number; ngUnmatched: number;
   n: number; boardsAOI: number; boardsMatched: number; padsMatched: number; spiPadsInMatchedBoards: number;
   bins?: { lo: number; hi: number; n: number; k: number; rate: number | null; ci: [number, number] }[];
-  base?: number; thr?: number; win?: [number, number] | null; nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
+  /** base、thr：目標值附近 3 箱推算；附近沒有樣本或目標值不在資料範圍內時為 null（無法計算） */
+  base?: number | null; thr?: number | null; win?: [number, number] | null; nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
 }
 export function computeAoi(run: Run, aoi: AoiRow[], metric: string, bw: number): AoiView;
 export interface DoeView {
