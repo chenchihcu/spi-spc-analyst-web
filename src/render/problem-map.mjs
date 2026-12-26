@@ -298,7 +298,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       ["產品料號",part,"面別",side],
       ["廠商工單",swo,"外包工單",owo],
       ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,"資料指紋",String(sha).slice(0,24)+"…"],
-      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（全板 ${S.rows.length} 筆）`,"判定規格",specSrcText()]
+      ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（匯入共 ${S.rowsTotal ?? S.rows.length} 筆）`,"判定規格",specSrcText()]
     ],[30,60,30,62]);
   }
 
@@ -541,13 +541,15 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   // 9. 資料範圍揭露：排除筆數照實際範圍與缺值計算（以前硬寫 0 筆／無格式錯誤欄位，與實際不符）
   if(chs[9]){
     drawSectionHeader("八","資料範圍揭露與未納入證據");
-    const outScope=S.rows.length-scRows.length,noMetric=scRows.length-A.rows.length;
+    /* 匯入總筆數用板序切片前的總數（rowsTotal）；排除＝不在分析範圍（板序／群組／元件）＋範圍內無該項目量測值 */
+    const rowsTotal=S.rowsTotal ?? S.rows.length;
+    const outScope=rowsTotal-scRows.length,noMetric=scRows.length-A.rows.length;
     const reasons=[];
-    if(outScope)reasons.push(`範圍外 ${outScope} 筆`);
+    if(outScope)reasons.push(`不在分析範圍（板序／群組／元件） ${outScope} 筆`);
     if(noMetric)reasons.push(`範圍內 ${noMetric} 筆無「${METRICS[A.m].label}」量測值`);
     drawTable(["項目","內容","項目","內容"],[
-      ["讀入筆數",`${S.rows.length} 筆`,"納入分析筆數",`${A.rows.length} 筆（${scopeLabel(S)}，${METRICS[A.m].label}有值）`],
-      ["排除筆數",`${outScope+noMetric} 筆`,"排除原因",reasons.length?reasons.join("；"):"無，讀入筆數皆納入分析"],
+      ["匯入總筆數",`${rowsTotal} 筆`,"納入分析筆數",`${A.rows.length} 筆（${scopeLabel(S)}，${METRICS[A.m].label}有值）`],
+      ["排除筆數",`${outScope+noMetric} 筆`,"排除原因",reasons.length?reasons.join("；"):"無，匯入筆數皆納入分析"],
       ["板號推定",(S.boardInferred||S.rows.some(r=>r.boardInferred))?"部分板號為推定":"板號完整提供","刮刀方向",S.sqDir?`${S.sqDir} 向`:"依板序奇偶推定"],
       ["座標檔狀態",ctx.place?`${ctx.place.part} ${ctx.place.rev}`:"未套用獨立座標檔","判定規格",specSrcText()]
     ],[30,60,30,62]);
