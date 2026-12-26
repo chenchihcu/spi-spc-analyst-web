@@ -117,3 +117,85 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 - **成本閘門**：AI 用量上限為站方金鑰硬上限（20 次/日、$5/月，非管理員），不得由使用者自行調高；不接受 BYOK 金鑰。
 - **權限與刪除**：權限判斷、資料刪除/覆寫路徑是否 fail-closed，刪錯救不回來的操作要有確認與測試。
 - **合併流程**：合併前等 GitHub `Test & Build` 在 PR 最新 commit 上成功；review 未完成前不合併重要邏輯變更。
+
+## 執行指令揭露（Execution Disclosure）
+
+> 目的：PR 的 diff 只顯示最後改了什麼，看不到 agent／開發者實際跑過的腳本、指令與 diff 外操作。審查者必須能從 PR 描述重建「做了什麼、用什麼做的、產生什麼、結果如何」，否則視為證據不完整。
+> 適用：所有人與所有 agent（Claude Code、Codex、Cursor、Antigravity、Gemini、Muse 等），所有 PR，不分大小。`CLAUDE.md` 以 `@AGENTS.md` 匯入本檔，不另存副本；其他工具的規則檔只指向本節，不複寫內容，避免版本漂移。
+
+### 硬性規則
+
+1. **每支 PR 描述必須含「## 執行揭露」一節**，欄位依下方範本逐項填寫；沒有的項目寫「無」，未跑的寫「未執行＋原因」，不得留空、不得刪除欄位、不得只寫「已測試／已驗證」。
+2. **指令寫原文**：實際執行過的指令逐字列出（含參數、環境變數名稱、旗標），不改寫、不省略關鍵參數。指令中的機密值（token、密碼、金鑰、連線字串）一律以 `<REDACTED>` 代替，只留變數名稱；原始私人資料、golden 原始檔與核對值不得貼入。
+3. **分類標示**：每條指令標一類——`唯讀查詢`／`測試驗證`／`生成檔案`／`批次改檔`／`外部寫入`（GitHub、Cloudflare、API、資料庫等）／`部署`。唯讀查詢可彙總成一行（例：「唯讀查詢：grep／git log／gh pr view 共 N 次，未寫檔」）；但只要查詢結果影響判定、結論或修改內容，就必須列原文與結果摘要。
+4. **生成與批次改檔必須附腳本**：凡用腳本產生檔案（baseline、golden lock、快照、圖表、文件、程式碼）或批次修改多個檔案，腳本必須 (a) 已在 repo 內並寫路徑＋commit，或 (b) 全文附在 PR 描述／留言。一次性 inline 腳本（`python3 - <<'EOF'`、`node -e` 等）同樣全文附上，不得只寫「以腳本產生」。腳本在私人 repo 時，寫 repo 名＋commit SHA＋執行指令，不貼私人資料內容。
+5. **輸入與輸出都要寫**：輸入來源（檔案路徑、資料來源、commit SHA；必要時附雜湊），輸出／產生檔清單（路徑＋大小或行數），以及哪些輸出進了 diff、哪些沒有進（diff 外產物寫明去向：刪除、留本機、傳私人 repo、附 PR）。
+6. **結果寫數字**：每條測試／驗證指令寫 exit code 與通過／失敗／略過數量；CI 寫 run 連結與 exact head SHA，本機結果不得冒充 CI。失敗過又重跑的，寫失敗原因與重跑差異，不得只留最後一次成功。
+7. **外部寫入逐項列**：建立分支、push、開／合併 PR、留言、套用 migration、部署、呼叫付費 API 等，逐項寫目標、識別碼或連結、結果。未經核准不得執行的操作（刪除、付款、對外發送、權限擴大、正式部署、不可逆 migration）寫明核准來源。
+8. **環境寫清楚**：執行環境（本機／雲端容器／CI）、作業系統、runtime 與工具版本（Node、Python、套件管理器等）、工作目錄（repo 相對路徑即可，不寫個人絕對路徑）、時區（日期時間一律 Asia/Taipei 標示）。
+9. **可重現性**：審查者照揭露內容應能重跑得到相同結果；做不到的（依賴私人資料、一次性狀態、外部服務當下狀態）明寫原因與替代證據（雜湊、截圖、log 連結）。
+10. **審查閘門**：缺「執行揭露」節、欄位留空、生成型操作無腳本、測試只寫結論無指令與數字者，審查維持 BLOCKED，不得合併；補齊後在 exact head 重新審查。
+
+### PR 描述範本（複製後逐項填寫）
+
+```markdown
+## 執行揭露
+- 執行者／工具：（人或 agent 名稱＋模型／版本，例：Claude Code / Opus；Codex；人工）
+- Base／Head：（base 分支＋SHA → head 分支＋SHA）
+- 環境：（本機 macOS／Linux 雲端容器／CI；Node x.y.z、Python x.y；時區 Asia/Taipei）
+- 核准：（本 PR 範圍的核准來源；無特殊核准寫「一般任務授權」）
+
+### 指令（原文，機密以 <REDACTED> 代替）
+| # | 分類 | 指令原文 | 輸入 | 輸出／產生檔 | 結果（exit code＋數字） |
+|---|---|---|---|---|---|
+| 1 | 唯讀查詢 | （彙總或原文） |  | 無 |  |
+| 2 | 測試驗證 |  |  | 無 |  |
+| 3 | 生成檔案／批次改檔 |  |  |  |  |
+| 4 | 外部寫入／部署 |  |  |  |  |
+
+### 腳本（生成／批次改檔必填；無則寫「無」）
+- 路徑或連結：（repo 路徑＋commit，或「全文附下」）
+- 全文：（一次性 inline 腳本貼在此；已在 repo 者免貼，寫路徑即可）
+
+### diff 外操作與產物
+- （未進 diff 的檔案／操作逐項寫去向；無則寫「無」）
+
+### 失敗與重跑
+- （失敗指令、原因、修正與重跑結果；無則寫「無」）
+
+### 未執行項目
+- （未跑的測試／驗證＋原因；無則寫「無」）
+```
+
+### 完整填寫範例（示意，數字為範例格式）
+
+```markdown
+## 執行揭露
+- 執行者／工具：Muse（麻糬）＋子任務；模型 Muse Spark
+- Base／Head：main `528458d` → fix/audit-batch3 `9ee9eb2`
+- 環境：Linux 雲端容器；Node 24.x；時區 Asia/Taipei
+- 核准：Roy 2026-12-26「10 個問題一批，修完開一個 PR」
+
+### 指令（原文，機密以 <REDACTED> 代替）
+| # | 分類 | 指令原文 | 輸入 | 輸出／產生檔 | 結果（exit code＋數字） |
+|---|---|---|---|---|---|
+| 1 | 唯讀查詢 | `git log --oneline -5`、`grep -rn "LOWA" src/ tests/` 共 12 次 | repo 工作樹 | 無 | exit 0；確認 LOWA 原不存在 |
+| 2 | 生成檔案 | `node tools/gen-baseline.mjs` | `tests/fixtures/` 既有 fixture | `tests/fixtures/baseline-p1-2.json.gz.b64`（782,604 B，進 diff） | exit 0；差異僅 LOWA 計數欄位 |
+| 3 | 測試驗證 | `node --test tests/audit-batch3.test.mjs` | 本 PR 程式 | 無 | exit 0；9 pass / 0 fail |
+| 4 | 測試驗證 | `npm test` | 本 PR 程式 | 無 | exit 0；1081 pass / 0 fail / 3 skipped |
+| 5 | 測試驗證 | `npm run lint`、`npm run typecheck` | 本 PR 程式 | 無 | exit 0；lint 0 errors（12 既有 warnings） |
+| 6 | 外部寫入 | GitHub：建立分支 fix/audit-batch3、push、開 PR #392、留言請 Claude Code 審查 | 本機工作樹 | PR #392 | 成功；CI run 連結見 PR checks，exact head `9ee9eb2` |
+
+### 腳本（生成／批次改檔必填；無則寫「無」）
+- 路徑或連結：`tools/gen-baseline.mjs`（本 PR 內，隨 diff 審查）
+- 全文：已在 repo，免貼
+
+### diff 外操作與產物
+- golden 核對值在私人 repo 以獨立計算程式重產（repo 名＋commit 寫於 PR 留言），原始資料與核對值未進本 repo；本 PR 只更新 `tests/golden-data.lock.json` 雜湊，原因：B2 新增 LOWA 分類改變不良計數，經 Roy 同意。
+
+### 失敗與重跑
+- CI test 第一次紅：A5 測試斷言過時（Radar placeLabels 標名），修正斷言後本機 9/9 綠並重推；第二次 CI 紅因 golden 核對值未跟上 LOWA，見上。
+
+### 未執行項目
+- iPhone 真機視覺驗證未執行（待 Roy 裝置確認）；正式站部署待合併後驗證。
+```
