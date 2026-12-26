@@ -76,7 +76,9 @@ function corroborate(C){
     if(wAll&&wAll.cpk<1.33){vLevel="warn";reasons.push(`最差群組 Cpk = ${f(wAll.cpk)} ∈ [1.00, 1.33)（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`)}
     else if(wAll&&wAll.cpk<1.67&&isFinite(wAll.adP)&&wAll.adP<0.05){vLevel="warn";reasons.push(`最差群組 Cpk = ${f(wAll.cpk)} ∈ [1.00, 1.67) 且該群組內 AD 常態性檢定 p = ${wAll.adP<.001?"< 0.001":f(wAll.adP,3)} < 0.05（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`)}
   }
-  if(!reasons.length)reasons.push(wAll?`無嚴重或警示問題卡，且最差群組 Cpk = ${f(wAll.cpk)} ≥ 1.33（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`:"無嚴重或警示問題卡");
+  // B7：無能力資料（無可估 Cpk 的群組）不得判正常——沒有證據不等於製程正常
+  if(!wAll||!isFinite(wAll.cpk)){if(vLevel==="ok")vLevel="warn";reasons.push("無可估計的製程能力資料（樣本不足、組內變異不可用或無規格），能力無法判定，不列為正常")}
+  if(!reasons.length)reasons.push(`無嚴重或警示問題卡，且最差群組 Cpk = ${f(wAll.cpk)} ≥ 1.33（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`);
   const verdictLabel={ok:"正常",warn:"警示",ng:"異常"}[vLevel];
   // 多重比較揭露：單板異常每個「板 × 元件群組 × 量測項目」各做一次檢定；門檻已依板數校準（M-19），每次檢定誤報為 2(1−Φ(3.5))；全無異常時的預期誤報數（另有效果量與不良數門檻，實際更少）
   const alpha=ROBZ_A1;

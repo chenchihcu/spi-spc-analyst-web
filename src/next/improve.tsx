@@ -247,6 +247,11 @@ function AoiCard(props: { run: Run; aoi: AoiRow[] | null; setAoi: (a: AoiRow[] |
               {ac.compOnlyNG.toLocaleString("zh-Hant")} 筆不良只有元件位號、沒有焊墊，該元件的焊墊全部算不良，不良數會偏多。
             </p>
           )}
+          {(ac.aoiUnknown ?? 0) > 0 && (
+            <p className="note small" data-testid="aoi-unknown">
+              {(ac.aoiUnknown ?? 0).toLocaleString("zh-Hant")} 筆 AOI 判定空白，不當合格、沒有計入不良率分母。
+            </p>
+          )}
           {ac.ngUnmatched > 0 && (
             <p className="err" data-testid="aoi-unmatched">
               {ac.ngUnmatched.toLocaleString("zh-Hant")} 筆不良的焊墊在 SPI 資料裡找不到，沒有計入；請確認焊墊命名。
