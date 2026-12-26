@@ -1,4 +1,4 @@
-// 板圖拖曳框選階梯區：框到的焊墊數、厚度與另外直接比座標的結果相同；只有元件座標的資料以元件中心判定；以前建立的區域結果不變。
+// 板圖拖曳框選階梯區（含 by:"comp" 標記清除）：框到的焊墊數、厚度與另外直接比座標的結果相同；只有元件座標的資料以元件中心判定；以前建立的區域結果不變。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
