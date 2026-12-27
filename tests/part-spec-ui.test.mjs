@@ -12,7 +12,7 @@ test("核心：料號規格 → 分析狀態（高度 µm＝鋼板厚度 × 高�
   const st = JSON.parse(JSON.stringify(c.partSpecToState(spec, 150)));
   assert.deepEqual(st.specs.height, { lsl: 120, usl: 180, tgt: 150 }, "150 µm × 80%–120%");
   assert.deepEqual(st.htol, { lo: 80, hi: 120 });
-  assert.equal(st.specs.area.tgt, 100, "標準值空白時以 LSL／USL 中點補上");
+  assert.equal(st.specs.area.tgt, null, "N13：目標空白保留 null，不合成中點冒充使用者規格");
   assert.deepEqual(st.specsG.G.height, { lsl: 135, usl: 165, tgt: 150 }, "群組高度 % 推出群組高度 µm");
   assert.deepEqual(st.specsG.G.volume, st.specs.volume, "群組未覆寫的項目補全板值");
   const back = c.stateToPartSpec("P", { specs: st.specs, groups: st.groups }, 150, "n");

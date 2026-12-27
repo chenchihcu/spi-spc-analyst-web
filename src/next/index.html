@@ -261,7 +261,9 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 .report-doc table{border-collapse:collapse;width:100%;font-size:var(--fs-ui)}.report-doc th,.report-doc td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
 .report-doc td.num,.report-doc th.num{text-align:right}.report-doc table.kv th{width:7em;white-space:nowrap}
 /* 寬表格在卡片內左右捲；列印時不能捲，改為完整顯示 */
+@page{size:A4;margin:14mm}
 @media print{.scroll{overflow:visible}.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
+  thead{display:table-header-group}tr{break-inside:avoid}h2{break-after:avoid}
   .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
 /* 手機與窄平板：頁籤獨立一列、可左右捲，不和右上按鈕擠在同一列 */

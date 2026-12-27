@@ -306,7 +306,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
   const { value: rel } = useCalc("computeRelations", [run], [scope, { metric: props.metric }]);
   if (!rel) return <CalcCard rows={run.rows.length} />;
   const ver = typeof document !== "undefined" ? document.querySelector("#appVer")?.textContent || "" : "";
-  const now = new Date().toLocaleString("zh-TW", { hour12: false });
+  const now = new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) + "（Asia/Taipei，UTC+8）";
   const range = [scope.group === "ALL" ? "全部元件" : `元件群組 ${scope.group}`, scope.comp ? `元件 ${compLabel(run, scope.comp)}` : "", `第 ${view.boardRange[0]}–${view.boardRange[1]} 片（共 ${view.boardsTotal} 片）`].filter(Boolean).join("，");
   const v = result.verdict;
   return (
@@ -318,6 +318,7 @@ function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: 
       </div>
       <article className="report-doc" data-testid="report">
         <h1>SPI·SPC 分析報告</h1>
+        <p className="small">本列印版不含圖表（管制圖、直方圖、柏拉圖與 3D 模擬未列印）；圖表請看畫面各頁，或用「匯出與分享」的 PDF 報告。</p>
         <table className="kv">
           <tbody>
             <tr>

@@ -353,10 +353,15 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
       </div>
       {D.none || !D.eff || !D.combos ? (
         <p className="mute small" data-testid="doe-none">目前回合沒有印刷參數欄位（壓力、速度、分離速度）。可加入 DOE 範例回合，或匯入含參數欄位的資料。</p>
+      ) : D.noVariation ? (
+        <p className="mute small" data-testid="doe-no-variation">
+          印刷參數只有單一水準（{(D.singleLevel || []).map((x) => `${x.label} ${x.value} ${x.unit}`).join("、")}），無法估計因子效應；需至少一個因子有兩個以上水準的實驗資料。
+        </p>
       ) : (
         <>
           <p className="mute small" data-testid="doe-state">
-            {D.n} 片板 · {D.facs ? D.facs.length : 0} 個因子
+            {D.n} 片板 · {D.eff.length} 個因子估計主效應
+            {D.singleLevel && D.singleLevel.length > 0 ? `；${D.singleLevel.map((x) => `${x.label} ${x.value} ${x.unit}`).join("、")} 只有單一水準，未估計主效應` : ""}
           </p>
           {D.inconsistent && D.inconsistent.length > 0 && (
             <p className="err small" data-testid="doe-inconsistent">
@@ -499,9 +504,11 @@ function GrrResult(props: { R: GrrView }) {
   const R = props.R;
   const u = METRICS[R.metric] ? METRICS[R.metric].unit : "";
   const pctTV = R.pctTV ?? NaN, pctTol = R.pctTol ?? NaN, tv = R.tv ?? NaN, ndc = R.ndc ?? 0, b = R.b ?? 1;
-  const cls = (v: number) => (v < 10 ? "ok" : v < 30 ? "warn" : "bad");
-  const verdict = (v: number) => (v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
-  const worst = Math.max(pctTV, Number.isFinite(pctTol) ? pctTol : 0);
+  // N16：非有限值（退化）不得落入「不可接受/誤差過大」；無法判定就明說無法判定
+  const cls = (v: number) => (!Number.isFinite(v) ? "" : v < 10 ? "ok" : v < 30 ? "warn" : "bad");
+  const verdict = (v: number) => (!Number.isFinite(v) ? "無法判定" : v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
+  const finitePcts = [pctTV, pctTol].filter(Number.isFinite);
+  const worst = finitePcts.length ? Math.max(...finitePcts) : NaN;
   const pc = (x: number | undefined) => fmt(((x ?? NaN) * (x ?? NaN)) / (tv * tv) * 100, 1);
   const tol = R.tol ?? NaN;
   return (
@@ -512,9 +519,9 @@ function GrrResult(props: { R: GrrView }) {
         {R.truncated ? `（已截斷 ${R.truncated} 筆以平衡資料）` : ""}
       </p>
       <div className="tiles" data-testid="grr-kpi">
-        <Kpi label="%GRR（總變異）" value={fmt(pctTV, 1) + "%"} sub={verdict(pctTV)} tone={cls(pctTV)} testid="grr-tv" />
+        <Kpi label="%GRR（總變異）" value={Number.isFinite(pctTV) ? fmt(pctTV, 1) + "%" : "—"} sub={verdict(pctTV)} tone={cls(pctTV)} testid="grr-tv" />
         <Kpi label="%GRR（公差）" value={Number.isFinite(pctTol) ? fmt(pctTol, 1) + "%" : "—"} sub={Number.isFinite(tol) ? `公差 ${fmt(tol, 0)} ${u}（下限到上限）` : "未設定規格"} tone={Number.isFinite(pctTol) ? cls(pctTol) : ""} testid="grr-tol" />
-        <Kpi label="可區分類別 ndc" value={String(ndc)} sub={ndc >= 5 ? "≥ 5，足以區分焊墊差異" : "< 5，解析力不足"} tone={ndc >= 5 ? "ok" : "bad"} testid="grr-ndc" />
+        <Kpi label="可區分類別 ndc" value={String(ndc)} sub={R.degenerate ? "退化資料，上限示意" : ndc >= 5 ? "≥ 5，足以區分焊墊差異" : "< 5，解析力不足"} tone={R.degenerate ? "" : ndc >= 5 ? "ok" : "bad"} testid="grr-ndc" />
         <Kpi label="量測誤差 σ" value={`${fmt(R.grr, 2)} ${u}`} sub={`焊墊間 σ ${fmt(R.pv, 2)} ${u}`} />
       </div>
       <div className="scroll">
@@ -548,7 +555,7 @@ function GrrResult(props: { R: GrrView }) {
                   <td className="num">{R.pooled ? "0.0" : pc(R.inter)}</td>
                   <td className="mute small">
                     p = {fmt(R.pInt, 3)}
-                    {R.pooled ? " > 0.25（已併入重複性）" : (R.pInt ?? 0) > 0.25 ? "（不顯著）" : ""}
+                    {R.pooled ? `${(R.pInt ?? 0) > 0.25 ? " > 0.25" : ""}（已併入重複性）` : (R.pInt ?? 0) > 0.25 ? "（不顯著）" : ""}
                   </td>
                 </tr>
               </>
@@ -570,7 +577,7 @@ function GrrResult(props: { R: GrrView }) {
       </div>
       <p className="small" data-testid="grr-infer">
         <span className="pill">推論</span>{" "}
-        {worst < 10 ? "SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。" : worst < 30 ? "量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。" : "量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}
+        {!Number.isFinite(worst) ? "GR&R 退化或資料不足，無法判定量測系統；請確認重複量測是否為真實重測（信心 高）。" : worst < 10 ? "SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。" : worst < 30 ? "量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。" : "量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}
       </p>
     </>
   );

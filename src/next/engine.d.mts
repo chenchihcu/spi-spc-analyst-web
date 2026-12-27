@@ -288,6 +288,7 @@ export interface DoeView {
   eff?: { k: string; label: string; unit: string; lv: number[]; means: number[]; se?: (number | null)[]; effect: number; p: number }[];
   combos?: { fv: string; n: number; vol: number; cv: number; def: number }[];
   inconsistent?: { board: string; factor: string; values: number[] }[];
+  singleLevel?: { k: string; label: string; unit: string; value: number }[]; noVariation?: boolean;
   inter?: { insufficient: true; reason: string } | { insufficient: false; pairs: { a: string; ua: string; b: string; ub: string; levelsA: number[]; series: { levelB: number; means: (number | null)[]; se?: (number | null)[] }[]; F: number; p: number; significant: boolean; noTestReason: string }[] };
 }
 export function computeDoe(run: Run, resp: string): DoeView;
