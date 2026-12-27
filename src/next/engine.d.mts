@@ -260,7 +260,11 @@ export interface AoiView {
   n: number; boardsAOI: number; boardsMatched: number; padsMatched: number; spiPadsInMatchedBoards: number;
   bins?: { lo: number; hi: number; n: number; k: number; rate: number | null; ci: [number, number] }[];
   /** base、thr：目標值附近 3 箱推算；附近沒有樣本或目標值不在資料範圍內時為 null（無法計算） */
-  base?: number | null; thr?: number | null; win?: [number, number] | null; nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
+  base?: number | null; thr?: number | null;
+  /** 建議窗口：每一箱都至少 20 筆且不良率不超過門檻；沒有時為 null，原因在 winNA（lo、hi、n、rate 是目標值所在的箱） */
+  win?: [number, number] | null;
+  winNA?: { why: "thr" | "range" | "n" | "thr100" | "rate"; lo?: number; hi?: number; n?: number; rate?: number | null } | null;
+  nNG?: number; ngMean?: number | null; okMean?: number | null; escape?: number | null; codes?: Record<string, number>; welch?: { p: number } | null;
 }
 export function computeAoi(run: Run, aoi: AoiRow[], metric: string, bw: number): AoiView;
 export interface DoeView {

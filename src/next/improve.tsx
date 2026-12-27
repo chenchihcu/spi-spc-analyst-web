@@ -283,7 +283,16 @@ function AoiResult(props: { ac: AoiView; u: string }) {
   const sig = wp != null && wp < 0.05;
   const esc = ac.escape != null && Number.isFinite(ac.escape) ? ac.escape : NaN;
   const win = ac.win || null;
-  const thr = ac.thr != null && Number.isFinite(ac.thr) ? ac.thr : null;
+  const na = ac.winNA || null;
+  // 門檻達 100% 時任何不良率都不會超過，等於沒有判定，不能寫「未超過門檻」
+  const thr100 = ac.thr != null && ac.thr >= 1;
+  const thr = ac.thr != null && Number.isFinite(ac.thr) && !thr100 ? ac.thr : null;
+  const naBin = na && na.lo != null ? `目標值所在的 ${na.lo}–${na.hi} 區間` : "";
+  const naKpi = na?.why === "rate" ? "目標值所在區間不良率過高" : na?.why === "thr100" ? "目標值附近不良率過高" : na?.why === "range" ? "目標值不在圖的範圍內" : "樣本不足";
+  const naText = na?.why === "rate" ? `${naBin}回焊不良率 ${fmt((na.rate ?? NaN) * 100, 1)}%，超過門檻 ${fmt((ac.thr ?? NaN) * 100, 2)}%。`
+    : na?.why === "thr100" ? `目標值附近的不良率已高達 ${fmt((ac.base ?? NaN) * 100, 1)}%，算出的門檻達 100%，分不出好壞。下圖長條不判定是否超過門檻，請直接看各區間的不良率。`
+    : na?.why === "range" ? "目標值所在的區間不在下圖的資料範圍內。"
+    : na?.why === "n" ? `${naBin}只有 ${na.n} 筆，不到 20 筆。` : "";
   return (
     <>
       <div className="tiles" data-testid="aoi-kpi">
@@ -291,7 +300,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
         <Kpi label="回焊不良" value={(ac.nNG ?? 0).toLocaleString("zh-Hant")} sub={den ? `不良率 ${ac.nNG} / ${den} = ${fmt(((ac.nNG ?? 0) / den) * 100, 2)}%（${codes || "—"}）` : "—"} />
         <Kpi label="基準不良率" value={ac.base != null ? fmt(ac.base * 100, 2) + "%" : "—"} sub={ac.base != null ? "目標值附近 3 箱" : "目標值附近沒有樣本"} />
         <Kpi label="不良焊墊落在現行規格內" value={Number.isFinite(esc) ? fmt(esc * 100, 0) + "%" : "—"} sub={`現行 ${mshort(ac.metric)} 規格 ${ac.spec}`} tone={esc > 0.5 ? "warn" : ""} testid="aoi-escape" />
-        <Kpi label="建議 SPI 規格窗口" value={win ? `${win[0]}–${win[1]}` : "—"} sub={win ? `不良率 ≤ ${fmt((ac.thr ?? NaN) * 100, 2)}% 的連續區間` : "樣本不足"} tone={win ? "ok" : ""} testid="aoi-win" />
+        <Kpi label="建議 SPI 規格窗口" value={win ? `${win[0]}–${win[1]}` : "—"} sub={win ? `不良率 ≤ ${fmt((ac.thr ?? NaN) * 100, 2)}% 的連續區間` : naKpi} tone={win ? "ok" : ""} testid="aoi-win" />
       </div>
       <p className="small" data-testid="aoi-fact">
         <span className="pill">事實</span> 回焊不良焊墊的 SPI {mshort(ac.metric)}平均 {fmt(ac.ngMean, 1)} {u}，良品 {fmt(ac.okMean, 1)} {u}
@@ -302,14 +311,19 @@ function AoiResult(props: { ac: AoiView; u: string }) {
         {esc > 0.5 ? " 過半回焊不良的 SPI 值在現行規格內，代表現行 SPI 規格攔不住這些不良。" : ""}
       </p>
       {win && <p className="mute small">建議窗口只供參考，不會自動套用；要採用時請在規格設定修改並存成新版本。</p>}
-      {thr == null && (
+      {naText && (
+        <p className="err" data-testid="aoi-win-na">
+          沒有建議窗口：{naText}
+        </p>
+      )}
+      {na?.why === "thr" && (
         <p className="err" data-testid="aoi-thr-na">
           門檻無法計算：目標值附近沒有樣本。下圖長條不判定是否超過門檻，請直接看各區間的不良率。
         </p>
       )}
-      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : NaN))} empty={bins.map((b) => !b.n || b.rate == null)} tones={bins.map((b) => (!b.n || b.rate == null ? "na-bar" : b.n<20 ? "mute-bar" : win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : thr != null && b.rate > thr ? "bad" : "mute-bar"))} tips={bins.map((b) => (!b.n || b.rate == null ? `${b.lo}–${b.hi}\n無樣本（n=0）\n不良率無法計算` : `${b.lo}–${b.hi}\n回焊不良率 ${fmt(b.rate * 100, 1)}%（NG ${b.k} / n=${b.n}）\n${b.n<20 ? "樣本不足（n<20），不以紅色標示" : win && b.lo >= win[0] && b.hi <= win[1] ? "建議窗口內" : thr == null ? "門檻無法計算，未判定" : b.rate > thr ? `超過門檻 ${fmt(thr * 100, 2)}%` : `${win ? "建議窗口外，" : ""}未超過門檻 ${fmt(thr * 100, 2)}%`}`))} yTitle="回焊不良率 (%)" label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
+      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : NaN))} empty={bins.map((b) => !b.n || b.rate == null)} tones={bins.map((b) => (!b.n || b.rate == null ? "na-bar" : b.n<20 ? "mute-bar" : win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : thr != null && b.rate > thr ? "bad" : "mute-bar"))} tips={bins.map((b) => (!b.n || b.rate == null ? `${b.lo}–${b.hi}\n無樣本（n=0）\n不良率無法計算` : `${b.lo}–${b.hi}\n回焊不良率 ${fmt(b.rate * 100, 1)}%（NG ${b.k} / n=${b.n}）\n${b.n<20 ? "樣本不足（n<20），不以紅色標示" : win && b.lo >= win[0] && b.hi <= win[1] ? "建議窗口內" : thr == null ? (thr100 ? "門檻達 100%，未判定" : "門檻無法計算，未判定") : b.rate > thr ? `超過門檻 ${fmt(thr * 100, 2)}%` : `${win ? "建議窗口外，" : ""}未超過門檻 ${fmt(thr * 100, 2)}%`}`))} yTitle="回焊不良率 (%)" label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
       <Legend>
-        長條為回焊不良率（%）；{thr == null ? "灰色為未判定（門檻無法計算，或樣本不足 n＜20），" : `${win ? "藍色為建議窗口內，" : ""}紅色為不良率超過門檻 ${fmt(thr * 100, 2)}%，灰色為${win ? "窗口外但" : ""}未超過門檻或樣本不足（n＜20，不以紅色標示），`}斜紋為無樣本（不良率無法計算，不是 0%）。橫軸為 SPI {mshort(ac.metric)}（{u}）
+        長條為回焊不良率（%）；{thr == null ? `灰色為未判定（${thr100 ? "門檻達 100%" : "門檻無法計算"}，或樣本不足 n＜20），` : `${win ? "藍色為建議窗口內，" : ""}紅色為不良率超過門檻 ${fmt(thr * 100, 2)}%，灰色為${win ? "窗口外但" : ""}未超過門檻或樣本不足（n＜20，不以紅色標示），`}斜紋為無樣本（不良率無法計算，不是 0%）。橫軸為 SPI {mshort(ac.metric)}（{u}）
       </Legend>
     </>
   );
