@@ -132,6 +132,68 @@ test("AOI 畫面：沒有建議窗口但門檻算得出來時，照門檻判定�
   assert.doesNotMatch(Object.values(r.bars).map((b) => b.tip).join("\n") + r.text, /窗口內|窗口外/);
 });
 
+/* ---------- 建議窗口不得納入高不良率的區間 ---------- */
+/** 窗口內每一箱都要有足夠樣本且不良率不超過門檻 */
+const winSound = (r) => !r.win || (r.win[0] < r.win[1] && r.bins.filter((b) => b.lo >= r.win[0] && b.hi <= r.win[1]).every((b) => b.n >= 20 && b.rate <= r.thr));
+test("AOI 窗口：目標值所在的箱不良率超過門檻時沒有窗口，並說明是哪一箱", () => {
+  const r = corr([{ v: 95, n: 100, ng: 0 }, { v: 105, n: 20, ng: 10 }, { v: 115, n: 100, ng: 0 }]);
+  assert.ok(Math.abs(r.thr - 3 * 10 / 220) < 1e-12, "門檻算法不變");
+  assert.equal(r.win, null);
+  assert.deepEqual(r.winNA, { why: "rate", lo: 100, hi: 110, n: 20, rate: 0.5 });
+});
+test("AOI 窗口：目標值所在的箱不到 20 筆時沒有窗口，剛好 20 筆才判定", () => {
+  const segs = (n) => [{ v: 95, n: 100, ng: 1 }, { v: 105, n, ng: 0 }, { v: 115, n: 100, ng: 1 }];
+  const few = corr(segs(19));
+  assert.equal(few.win, null);
+  assert.equal(few.winNA.why, "n");
+  assert.equal(few.winNA.n, 19);
+  const enough = corr(segs(20));
+  assert.deepEqual(Array.from(enough.win), [90, 120]);
+  assert.equal(enough.winNA, null);
+});
+test("AOI 窗口：附近不良率高到門檻達 100% 時分不出好壞，不給窗口", () => {
+  const r = corr([{ v: 95, n: 100, ng: 50 }, { v: 105, n: 100, ng: 100 }, { v: 115, n: 100, ng: 50 }]);
+  assert.ok(r.thr >= 1);
+  assert.equal(r.win, null);
+  assert.equal(r.winNA.why, "thr100");
+});
+test("AOI 窗口：其他沒有窗口的情形也有原因", () => {
+  assert.equal(corr([{ v: 65, n: 30, ng: 15 }, { v: 135, n: 30, ng: 10 }]).winNA.why, "thr");
+  assert.equal(corr([{ v: 75, n: 100, ng: 50 }, { v: 95, n: 100, ng: 1 }]).winNA.why, "range");
+  assert.equal(corr([{ v: 95, n: 100, ng: 1 }, { v: 115, n: 100, ng: 1 }]).winNA.why, "n");
+});
+test("AOI 窗口：各種樣本數與不良數組合，窗口內沒有超過門檻或樣本不足的箱", () => {
+  const ns = [0, 5, 19, 20, 100], rates = [0, 0.02, 0.1, 0.5, 1];
+  let win = 0, none = 0;
+  for (const n1 of ns) for (const n2 of ns) for (const a of rates) for (const b of rates) for (const c of rates) {
+    const r = corr([{ v: 85, n: 100, ng: 2 }, { v: 95, n: n1, ng: Math.round(n1 * a) }, { v: 105, n: n2, ng: Math.round(n2 * b) }, { v: 115, n: 100, ng: Math.round(100 * c) }]);
+    assert.ok(winSound(r), JSON.stringify({ n1, n2, a, b, c, win: r.win, thr: r.thr }));
+    assert.equal(!r.win, !!r.winNA, "沒有窗口一定有原因，有窗口就沒有");
+    if (r.win) win++; else none++;
+  }
+  assert.ok(win > 100 && none > 100, "兩種結果都有測到");
+});
+test("AOI 窗口畫面：目標值所在的箱不良率過高時，長條是紅色、卡片寫明沒有建議窗口與原因", async () => {
+  const r = await renderAoi([{ v: 95, n: 100, ng: 0 }, { v: 105, n: 20, ng: 10 }, { v: 115, n: 100, ng: 0 }]);
+  assert.equal(r.bars["100–110"].cls, "bad");
+  assert.match(r.bars["100–110"].tip, /超過門檻 13\.64%/);
+  assert.match(r.win, /—.*目標值所在區間不良率過高/);
+  assert.match(r.text, /沒有建議窗口：目標值所在的 100–110 區間回焊不良率 50\.0%，超過門檻 13\.64%/);
+  assert.doesNotMatch(r.text + Object.values(r.bars).map((b) => b.tip).join("\n"), /窗口內|窗口外|建議窗口只供參考/);
+});
+test("AOI 窗口畫面：目標值所在的箱不在圖上時寫明原因", async () => {
+  const r = await renderAoi([{ v: 75, n: 100, ng: 50 }, { v: 95, n: 100, ng: 1 }]);
+  assert.match(r.win, /—.*目標值不在圖的範圍內/);
+  assert.match(r.text, /沒有建議窗口：目標值所在的區間不在下圖的資料範圍內/);
+});
+test("AOI 窗口畫面：門檻達 100% 時寫明分不出好壞，不說未超過門檻", async () => {
+  const r = await renderAoi([{ v: 95, n: 100, ng: 50 }, { v: 105, n: 100, ng: 100 }, { v: 115, n: 100, ng: 50 }]);
+  assert.match(r.text, /沒有建議窗口：目標值附近的不良率已高達 66\.7%/);
+  assert.match(r.win, /—.*附近不良率過高/);
+  for (const b of Object.values(r.bars)) { assert.equal(b.cls, "mute-bar"); assert.match(b.tip, /門檻達 100%，未判定/); }
+  assert.doesNotMatch(r.text + Object.values(r.bars).map((b) => b.tip).join("\n"), /窗口內|窗口外|未超過門檻|超過門檻 1/);
+});
+
 /* ---------- #384 第 2 點：回合比較結論 ---------- */
 test("回合比較：不良率無法檢定時結論寫「無法檢定」，不留空括號", async () => {
   const one = ["板號,元件位號,焊墊,元件群組,高度 µm,面積,體積", ...Array.from({ length: 40 }, (_, i) => `B01,U1,U1-${i + 1},G1,120,100,${98 + (i % 5)}`)].join("\n");
