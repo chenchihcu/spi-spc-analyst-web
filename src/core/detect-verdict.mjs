@@ -66,7 +66,7 @@ function corroborate(C){
   });
   // 6.1 整體判定（與畫面選擇無關：只由卡片嚴重度與最差群組 Cpk / 該群組內 AD 常態性決定）
   const wAll=worstCap(null),ngCards=F.filter(x=>x.lv==="ng"),warnCards=F.filter(x=>x.lv==="warn");
-  if(wAll&&wAll._v){const v=wAll._v;wAll.adP=andersonDarling(adSample(v)).p}
+  if(wAll&&wAll._v){const v=wAll._v,sampled=adSample(v);wAll.adP=andersonDarling(sampled).p;wAll.adSampled=sampled.length<v.length?sampled.length:0}
   for(const c of capCells)delete c._v;
   const reasons=[];let vLevel="ok";
   if(ngCards.length){vLevel="ng";reasons.push(`有 ${ngCards.length} 張嚴重問題卡（${ngCards.slice(0,3).map(x=>"#"+x.id+" "+x.title).join("、")}${ngCards.length>3?"…":""}）`)}
@@ -74,7 +74,7 @@ function corroborate(C){
   if(vLevel!=="ng"){
     if(warnCards.length){vLevel="warn";reasons.push(`有 ${warnCards.length} 張警示問題卡（${warnCards.slice(0,3).map(x=>"#"+x.id+" "+x.title).join("、")}${warnCards.length>3?"…":""}）`)}
     if(wAll&&wAll.cpk<1.33){vLevel="warn";reasons.push(`最差群組 Cpk = ${f(wAll.cpk)} ∈ [1.00, 1.33)（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`)}
-    else if(wAll&&wAll.cpk<1.67&&isFinite(wAll.adP)&&wAll.adP<0.05){vLevel="warn";reasons.push(`最差群組 Cpk = ${f(wAll.cpk)} ∈ [1.00, 1.67) 且該群組內 AD 常態性檢定 p = ${wAll.adP<.001?"< 0.001":f(wAll.adP,3)} < 0.05（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`)}
+    else if(wAll&&wAll.cpk<1.67&&isFinite(wAll.adP)&&wAll.adP<0.05){vLevel="warn";reasons.push(`最差群組 Cpk = ${f(wAll.cpk)} ∈ [1.00, 1.67) 且該群組內 AD 常態性檢定 p = ${wAll.adP<.001?"< 0.001":f(wAll.adP,3)} < 0.05${wAll.adSampled?`（AD 抽樣 n=${wAll.adSampled}）`:""}（${lab(wAll.k)} · ${wAll.g}，n = ${wAll.n}）`)}
   }
   // B7：無能力資料（無可估 Cpk 的群組）不得判正常——沒有證據不等於製程正常
   if(!wAll||!isFinite(wAll.cpk)){if(vLevel==="ok")vLevel="warn";reasons.push("無可估計的製程能力資料（樣本不足、組內變異不可用或無規格），能力無法判定，不列為正常")}

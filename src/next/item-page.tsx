@@ -217,7 +217,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
           </div>
           <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} lsl={specNum(item.dist.spec, "lsl")} usl={specNum(item.dist.spec, "usl")} yTitle={`${item.label}（${item.unit}）`} label={`${item.label} 盒鬚圖`} testid="box-chart" />
           <Legend>
-            {x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}
+            {x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : x.boxTotal > x.box.length ? `顯示 ${x.box.length}／共 ${x.boxTotal} 組（其餘未顯示）` : `${x.box.length} 組`}
             {specNum(item.dist.spec, "lsl") != null || specNum(item.dist.spec, "usl") != null ? "；紅虛線是規格上下限" : ""}；單位 {item.unit}
           </Legend>
         </div>

@@ -109,7 +109,7 @@ let jspdfP=null;
 function ensureJsPdf(){
   if(window.jspdf&&window.jspdf.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
   return jspdfP||(jspdfP=loadScript("vendor/jspdf-4.2.1.umd.min.js")
-    .catch(()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"))
+    .catch(()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js", 2500, "sha512-plOdviVmws4Y3JAvbnpfKb2hVxKM1lCwsi3vmElYRj+tiDLffZ4FVUj5a8vyKJ9pIgl8JCAHEJ4D1iUKBecswg=="))
     .then(()=>{
       if(window.jspdf&&window.jspdf.jsPDF)return window.jspdf.jsPDF;
       throw new Error("jsPDF 未就緒");

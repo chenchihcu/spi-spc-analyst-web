@@ -188,7 +188,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
   const vals = props.values.map((v) => (Number.isFinite(v) ? v : 0));
   // 參考線一律畫進範圍（例如 Cpk 1.00、1.33），否則全部長條都低於參考線時看不出差多少
   const refs = (props.ref || []).filter(Number.isFinite);
-  const lo = props.lo ?? Math.min(0, ...vals, ...refs), hi = props.hi ?? Math.max(0, ...vals, props.band ?? 0, ...refs) * (props.hi == null ? 1.08 : 1);
+  const lo = props.lo ?? Math.min(0, ...vals, ...refs, props.band != null ? -props.band : 0), hi = props.hi ?? Math.max(0, ...vals, props.band ?? 0, ...refs) * (props.hi == null ? 1.08 : 1);
   const y = scale(lo, hi, T, H - B);
   const n = vals.length, slot = (W - L0 - R) / Math.max(1, n), bw = Math.max(2, Math.min(24, slot * 0.7));
   const red = vals.map((v, i) => (props.flag ? props.flag[i] : props.band != null && Math.abs(v) > props.band));

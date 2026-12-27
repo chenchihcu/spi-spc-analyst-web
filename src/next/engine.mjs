@@ -359,7 +359,7 @@ export function parseGerberFile(name, u8) {
   if (u8.length > GERBER.GERBER_LIMITS.maxRawBytes) return { error: `檔案超過 ${GERBER.GERBER_LIMITS.maxRawBytes / 1048576} MB 上限` };
   const p = GERBER.parseGerber(u8, { keepDraws: true });
   if (p.error) return { error: p.error };
-  return { parsed: p, layer: p.layerGuess || GERBER.gerberLayerFromName(name) || "", side: p.sideGuess || "", info: upLayInfoText(p) };
+  return { parsed: p, layer: p.layerGuess || GERBER.gerberLayerFromName(name) || "", side: p.sideGuess || "", info: upLayInfoText(p), warnings: p.warnings || [] };
 }
 
 /** 存入板面圖檔（items：{ file:{name}, bytes, parsed, layer }），檢查與現行版批次存入相同；回傳成功的紀錄與失敗訊息 */
@@ -497,7 +497,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
   if (kind === "rep-pdf" || kind === "rep-pdf-lite") {
     // PDF 的圖表用 Chart.js 畫在畫面外；新版面平常不載入它，第一次匯出 PDF 時才載
     if (typeof window !== "undefined" && !window.Chart) {
-      try { await loadScript("vendor/chart-4.4.1.umd.min.js"); } catch { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"); }
+      try { await loadScript("vendor/chart-4.4.1.umd.min.js"); } catch { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js", 2500, "sha512-CQBWl4fJHWbryGE+Pc7UAxWMUMNMWzWxF4SQo9CgkJIN1kx6djDQZjh3Y8SZ1d+6I+1zze6Z7kHXO7q3UyZAWw=="); }
     }
     const src = opts.src || null;
     const res = await generateReportPdfBlob({ ...(kind === "rep-pdf-lite" ? { lite: true } : {}), ctx: { src, place: opts.place || null, sha: src && src.sha256, readNotes: run.readNotes } });
