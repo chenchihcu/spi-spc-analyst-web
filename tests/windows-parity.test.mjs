@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   crossEvidenceKind,
-  scatterDisplayDisclosure,
+  scatterSample,
   computePadCoverage,
   parseGeometryPadListCsv,
   paretoGroupKey,
@@ -34,11 +34,20 @@ test("FR-2 evidence kinds", () => {
 });
 
 test("FR-4 scatter disclosure", () => {
-  assert.equal(scatterDisplayDisclosure(100, 100), null);
-  const d = scatterDisplayDisclosure(5000, 1500);
-  assert.ok(d.text.includes("分析筆數"));
-  assert.ok(d.text.includes("已抽樣"));
-  assert.ok(d.analysisCount > d.displayCount);
+  const mk = (n, nb) => Array.from({ length: n }, (_, i) => ({ i, bad: i < nb })), isBad = (r) => r.bad;
+  const all = scatterSample(mk(1500, 40), isBad, 1500);
+  assert.deepEqual([all.ok.length, all.bad.length, all.text], [1460, 40, ""], "沒有抽樣時全部畫、不加說明");
+  // 30000 筆、不良 2000（6.7%）：間隔 20，圖上不良 100／正常 1400
+  const d = scatterSample(mk(30000, 2000), isBad, 1500);
+  assert.deepEqual([d.ok.length, d.bad.length], [1400, 100]);
+  assert.equal(d.text, "共 30,000 筆，不良 2,000 筆（6.7%）；圖上抽樣畫出 1,500 筆，不良 100 筆（6.7%）");
+  // 不良多時一樣照比例，不會因為全畫而變成多數
+  const h = scatterSample(mk(30000, 9000), isBad, 1500);
+  assert.deepEqual([h.ok.length, h.bad.length], [1050, 450]);
+  // 不良很少：全部畫，實際不良率仍寫在說明裡
+  const few = scatterSample(mk(30000, 30), isBad, 1500);
+  assert.equal(few.bad.length, 30);
+  assert.match(few.text, /不良 30 筆（0\.1%）.*不良 30 筆（2\.0%）/);
 });
 
 test("FR-6 KB JSON validate", () => {

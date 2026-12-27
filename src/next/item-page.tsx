@@ -185,6 +185,11 @@ const BOX_BY: readonly [string, string][] = [
 ];
 const ZONE: Record<string, [string, string]> = { healthy: ["健康", "z-ok"], offCenter: ["偏心可調回", "z-warn"], highVar: ["變異過大", "z-acc"], both: ["雙重失控", "bad"] };
 
+/** 四象限圖的 Ppk＝1.33 曲線：Pp＝1.33 ÷ (1 − |Ca|)，與點的綠色判定同一條界線 */
+const ppkCurve = (xLim: number, yMax: number) => Array.from({ length: 2 * xLim + 1 }, (_, i) => i - xLim).filter((ca) => Math.abs(ca) < 100).map((ca) => ({ x: ca, y: 1.33 / (1 - Math.abs(ca) / 100) })).filter((p) => p.y <= yMax);
+/** 名稱很多時只列前 8 個，其餘寫個數 */
+const nameList = (a: string[]) => a.slice(0, 8).join("、") + (a.length > 8 ? ` 等 ${a.length} 個` : "");
+
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk（與現行版「製程能力」頁同一組函式） */
 function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
@@ -275,7 +280,9 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
                 xs={valid.map((p) => Math.max(-xLim, Math.min(xLim, p.ca)))}
                 ys={valid.map((p) => Math.min(yMax, p.cp as number))}
                 cls={valid.map((p) => (ZONE[p.zone] || ["", "dot"])[1])}
-                names={valid.map((p) => p.key)}
+                names={valid.map((p) => p.label || p.key)}
+                ids={valid.map((p) => p.label || p.key)}
+                paths={[{ pts: ppkCurve(xLim, yMax), cls: "ref", under: true }]}
                 xLabel="準度偏移 Ca (%)"
                 yLabel="精密度 Pp"
                 label="製程能力四象限圖"
@@ -287,7 +294,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
                 yRange={[0, yMax]}
                 testid="cacp-chart"
               />
-              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；灰橫線 Pp 1.33，紅直虛線 Ca ±25%；Pp 用整體標準差計算</Legend>
+              <Legend>綠＝Ppk 1.33 以上（在灰曲線上方，可以落在 Ca ±25% 線外）；黃＝Pp 1.33 以上、Ppk 不到 1.33，偏心可調回；藍＝Pp 不到 1.33、Ca 在 ±25% 內，變異過大；紅＝Pp 不到 1.33、Ca 超出 ±25%，雙重失控；Pp 用整體標準差計算</Legend>
             </>
           )}
         </div>
@@ -321,12 +328,13 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
               </p>
               {roll.byGroup && (
                 <p className="small" data-testid="roll-group">
-                  各群組的規格不同，每個視窗取最差的群組：{[...new Set(roll.pts.map((p) => p.group).filter(Boolean))].join("、")}
-                  {roll.noSpec?.length ? `；${roll.noSpec.join("、")} 沒有雙邊規格，沒有列入` : ""}
+                  逐群組計算，每個視窗取最差的群組：{nameList([...new Set(roll.pts.flatMap((p) => p.group || []))])}
+                  {roll.noSpec?.length ? `；${nameList(roll.noSpec)} 沒有雙邊規格，沒有列入` : ""}
+                  {roll.few ? `；另有 ${roll.few} 個群組每個視窗都不到 10 筆，沒有列入` : ""}
                 </p>
               )}
               <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Ppk" label="滑動視窗 Ppk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
-              <Legend>藍線是各視窗的 Ppk（用視窗內全部資料的整體標準差計算），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
+              <Legend>藍線是各視窗的 Ppk（{roll.byGroup ? "視窗內最差群組，用該群組的整體標準差計算" : "用視窗內全部資料的整體標準差計算"}），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}
         </div>

@@ -281,7 +281,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; yRange?: 
 }
 
 /** 散佈圖：x、y 兩組值；hl 為真的點標紅；可加參考線（refX／refY＝灰實線，refXs／refYs＝紅虛線界限） */
-export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string }[]; marks?: { x: number; y: number; cls: string; label: string }[]; onPoint?: (i: number) => void; pointHint?: string; ids?: string[] }) {
+export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string; under?: boolean }[]; marks?: { x: number; y: number; cls: string; label: string }[]; onPoint?: (i: number) => void; pointHint?: string; ids?: string[] }) {
   const [svgRef, W] = useFitWidth();
   const L0 = L + YT;
   const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : "", i] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
@@ -301,6 +301,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
   const px = (x1 - x0) * 0.05 || 1, py = (y1 - y0) * 0.05 || 1;
   const sx = (v: number) => pl + ((v - (x0 - px)) / (x1 - x0 + 2 * px)) * (pr - pl);
   const sy = scale(y0 - py, y1 + py, T, H - B);
+  const pathOf = (a: { x: number; y: number }[]) => a.map((q, j) => `${j ? "L" : "M"}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join("");
   const xt = niceTicks(x0 - px, x1 + px, Math.max(3, Math.min(8, Math.round((pr - pl) / 90))));
   // 點的大小與透明度（M4）：≤ 200 點不透明 7px，更多點 5px、0.6 透明度看得出密度
   const dense = pts.length > 200;
@@ -333,6 +334,7 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {(props.refXs || []).map((v, i) => <line key={"rx" + i} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="lim" />)}
       {(props.refYs || []).map((v, i) => <line key={"ry" + i} x1={pl} x2={pr} y1={sy(v)} y2={sy(v)} className="lim" />)}
       {props.line && <line x1={sx(props.line[0])} y1={sy(props.line[1])} x2={sx(props.line[2])} y2={sy(props.line[3])} className="ref" />}
+      {(props.paths || []).filter((pa) => pa.under).map((pa, i) => <path key={"u" + i} d={pathOf(pa.pts)} className={pa.cls} fill="none" />)}
       {pts.map(([a, b, h, c, k], i) => (
         c === "bad" || c === "z-warn" ? (
           // A5：風險＝▲、注意＝◆（形狀冗餘，不只靠顏色）；透明 circle 保留命中區/鍵盤/完整提示
@@ -346,8 +348,8 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       ))}
       {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}
-      {(props.paths || []).map((pa, i) => {
-        const d = pa.pts.map((q, j) => `${j ? "L" : "M"}${sx(q.x).toFixed(1)},${sy(q.y).toFixed(1)}`).join("");
+      {(props.paths || []).filter((pa) => !pa.under).map((pa, i) => {
+        const d = pathOf(pa.pts);
         return (
           <g key={"p" + i}>
             <path d={d} className="halo" fill="none" />

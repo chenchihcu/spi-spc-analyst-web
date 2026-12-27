@@ -51,7 +51,7 @@ const GROUPS: readonly { title: string; note: string; items: readonly Item[] }[]
       { kind: "iss-xlsx", title: "問題偵測缺陷清單", ext: ".xlsx", desc: "完整問題統計與 Excel 試算表" },
       { kind: "iss-csv", title: "問題清單資料庫", ext: ".csv", desc: "輕量化 CSV 缺陷數據與指標" },
       { kind: "iss-md", title: "問題清單", ext: ".md", desc: "問題、證據與建議動作" },
-      { kind: "stats-csv", title: "管制圖異常焊墊清單", ext: ".csv", desc: "偏離 ±3σ 管制界限之焊墊統計清單" },
+      { kind: "stats-csv", title: "超規與離群焊墊清單", ext: ".csv", desc: "超出規格或偏離群組中位數超過 3σ 的焊墊，另含 X̄ 圖判異的板" },
       { kind: "board-csv", title: "各板統計彙總表", ext: ".csv", desc: "每塊基板之均值、標準差與合格率" },
       { kind: "def-csv", title: "不良焊墊明細表", ext: ".csv", desc: "違反規格上下限之焊墊明細數值" },
       { kind: "snap-3d", title: "3D 錫膏模擬快照", ext: ".png", desc: "最差板的 3D 錫膏模擬截圖" },
