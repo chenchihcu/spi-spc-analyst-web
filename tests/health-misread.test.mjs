@@ -6,6 +6,7 @@ import { JSDOM } from "jsdom";
 import { renderNextHtml } from "./_next-html.mjs";
 import { loadEngine } from "./_engine-bundle.mjs";
 import * as core from "../src/core/core.mjs";
+import { ctlReading } from "../src/app/item.mts";
 
 const E = await loadEngine();
 const ALL = { group: "ALL", comp: null, from: 1, to: 0 };
@@ -134,6 +135,13 @@ async function openWith(csv) {
   return dom;
 }
 
+test("管制圖說明：主圖沒有點超出、第二張圖有時，兩張分開說，不寫成全部受控", () => {
+  const P = (title, pts) => ({ title, cl: 0, unit: "%", pts: pts.map(([flagged, out], i) => ({ lab: `B${i + 1}`, v: 0, ucl: 1, lcl: -1, flagged, out })) });
+  const x = P("X̄ 圖（每板平均）", [[false, false], [true, false]]), s = P("S 圖（板內標準差）", [[true, true], [false, false]]);
+  assert.equal(ctlReading(x, s), "X̄ 圖：沒有點超出管制界限；但有 1 點在界限內、排列有規律，原因看下方的判異規則。S 圖：1 點超出管制界限。");
+  assert.equal(ctlReading(P("P′ 圖（每板不良率，Laney）", [[false, false]]), null), "P′ 圖：沒有點超出管制界限。");
+});
+
 test("畫面：矩陣的整列合計、總計列與說明文字", async () => {
   const dom = await openWith(matrixCsv());
   try {
@@ -162,7 +170,7 @@ test("畫面：管制圖只有超出界限的點是紅點，其餘判異點畫�
     assert.deepEqual(labs("flag"), ["B30"]);
     const pat = labs("pat").length;
     assert.ok(pat >= 10); assert.equal(Number(svg.dataset.flagged), pat + 1); assert.equal(svg.dataset.out, "1");
-    assert.match(d.querySelector("[data-testid=ctl-reading]").textContent, new RegExp(`^1 點超出管制界限（B30）；另有 ${pat} 點在界限內、排列有規律`));
+    assert.match(d.querySelector("[data-testid=ctl-reading]").textContent, new RegExp(`^X̄ 圖：1 點超出管制界限（B30）；另有 ${pat} 點在界限內、排列有規律`));
     assert.match(svg.closest(".card").querySelector(".legend").textContent, new RegExp(`超出界限（1 點.*在界限內，但排列有規律（${pat} 點）`));
     assert.match(svg.querySelector("circle.flag").dataset.tip, /判異（超出界限）：/);
     assert.match(svg.querySelector("circle.pat").dataset.tip, /判異（在界限內，排列有規律）：/);

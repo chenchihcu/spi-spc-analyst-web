@@ -97,17 +97,6 @@ export function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: stri
   );
 }
 
-/** 管制圖下方的白話說明：先說超出界限的點，再說界限內但排列有規律的點，避免把後者看成失控 */
-export function ctlReading(panel: ChartPanel) {
-  const out = panel.pts.filter((p) => p.out), pat = panel.pts.filter((p) => p.flagged && !p.out).length;
-  const a = out.length ? `${out.length} 點超出管制界限（${boardList(out.map((p) => p.lab))}）` : "沒有點超出管制界限";
-  return pat ? `${a}；${out.length ? "另有 " : "但有 "}${pat} 點在界限內、排列有規律，原因看下方的判異規則。` : `${a}。`;
-}
-
-export function boardList(b: string[]) {
-  return b.length > 10 ? `${b.slice(0, 10).join("、")} 等 ${b.length} 片` : b.join("、");
-}
-
 /** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），超出界限的點標紅，在界限內但排列有規律的判異點畫空心 */
 /** 管制圖點的提示：板號、數值、界限；判異點列出觸發的規則 */
 function ctlTip(panel: ChartPanel, p: ChartPanel["pts"][number], rules?: RuleHit[]) {

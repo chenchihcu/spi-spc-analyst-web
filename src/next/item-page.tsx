@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { MetricSummary } from "../app/overview.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { ItemView, ChartKind } from "../app/item.mts";
-import { isChartKind, CHART_KINDS } from "../app/item.mts";
+import { boardList, ctlReading, isChartKind, CHART_KINDS } from "../app/item.mts";
 import type { ControlExt, IssueExt, CapExt, NonNormalView, NonNormalMode, Run, Scope, ItemPick } from "./engine.mjs";
 import type { BoardLink } from "./charts.tsx";
 import { LinkCtx, Scatter, Boxes, Legend, Bars, LineLimit, useFitWidth, niceTicks, yTickN } from "./charts.tsx";
@@ -12,7 +12,7 @@ import { textWidth } from "../app/ticks.mts";
 import { NonNormalCard } from "./nonnormal-card.tsx";
 import { useCalc } from "./use-calc.tsx";
 import { fmtPEq, fmt, fmtInt } from "../app/format.mts";
-import { ZoomBar, ChartSvg, ctlReading, boardList, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
+import { ZoomBar, ChartSvg, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
 import { OverlapCard, specNum, boardShare } from "./diag-cards.tsx";
 import { Tile } from "./overview-page.tsx";
 
@@ -100,7 +100,7 @@ export function ItemPage(props: {
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
         {!item.rejected && item.main.pts.length > 0 && (
           <p className="small" data-testid="ctl-reading">
-            {ctlReading(item.main)}
+            {ctlReading(item.main, item.second)}
           </p>
         )}
         <ZoomBar order={boardOrder} />

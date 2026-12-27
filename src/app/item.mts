@@ -214,6 +214,19 @@ function panels(A: Analysis, chart: ChartKind, unit: string): { main: ChartPanel
   };
 }
 
+/** 管制圖下方的白話說明：先說超出界限的點，再說界限內但排列有規律的點，避免把後者看成失控。第二張圖（S、MR）有點超出時一起說 */
+export function ctlReading(panel: ChartPanel, second?: ChartPanel | null) {
+  const out = panel.pts.filter((p) => p.out), pat = panel.pts.filter((p) => p.flagged && !p.out).length;
+  const a = out.length ? `${out.length} 點超出管制界限（${boardList(out.map((p) => p.lab))}）` : "沒有點超出管制界限";
+  const b = pat ? `；${out.length ? "另有 " : "但有 "}${pat} 點在界限內、排列有規律，原因看下方的判異規則` : "";
+  const name = (p: ChartPanel) => p.title.split("（")[0], out2 = second ? second.pts.filter((p) => p.out).length : 0;
+  return `${name(panel)}：${a}${b}。${second && out2 ? `${name(second)}：${out2} 點超出管制界限。` : ""}`;
+}
+
+export function boardList(b: string[]) {
+  return b.length > 10 ? `${b.slice(0, 10).join("、")} 等 ${b.length} 片` : b.join("、");
+}
+
 /** 把 analyze(st) 的輸出整理成第 2 層畫面。st 必須是產生 A 的同一份狀態（metric、chart、pad 相同）。 */
 export function buildItem(A: Analysis, st: AnalysisState, chart: ChartKind): ItemView {
   const unit = metricUnit(A.m, st);
