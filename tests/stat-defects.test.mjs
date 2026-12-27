@@ -50,7 +50,7 @@ test("UNKNOWN_UNIT 未知高度單位不套用高度規格或輸出高度規格�
   assert.equal(A.cap.reason, "無規格");
   S.A = A;
   const out = c.buildStatsData(S);
-  assert.equal(out.filter(x => x.metric === "height" && /^OOC/.test(x.rule)).length, 0, "未知單位時不得輸出高度規格 OOC");
+  assert.equal(out.filter(x => x.metric === "height" && /超出規格|OOC/.test(x.rule)).length, 0, "未知單位時不得輸出高度超規標示");
 });
 
 test("B8 混合群組不對合併資料做非常態能力", () => {

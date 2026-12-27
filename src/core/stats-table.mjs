@@ -91,12 +91,15 @@ function statsRows(st,R){const out=[];
       const x=r[k];if(x==null||!isFinite(x))continue;
       const sp=specFor(r,k,st),gs=gRow&&gRow[k];
       const m=gs?gs.m:NaN,sg=gs?gs.sg:NaN,z=isFinite(sg)&&sg>0?(x-m)/sg:NaN;
-      // 規格內但 |z|≥4 先標「離群值」，其餘超規或 |z|>3 才標 OOC（舊順序下 |z|≥4 必先命中 |z|>3，離群值分支永遠到不了）
+      // N14：超規（規格界限）與偏離群組中心（robust z）分開標示，皆非管制界限，不得稱 OOC；
+      // 管制判異只來自上方 Nelson 規則列。規格內但 |z|≥4 先標「離群值」
       const outSpec=Boolean(sp&&((hasLsl(sp)&&x<sp.lsl)||(hasUsl(sp)&&x>sp.usl)));
+      const zFar=isFinite(z)&&Math.abs(z)>3;
       if(!outSpec&&isFinite(z)&&Math.abs(z)>=4){
         out.push({board:r.board,refdes:r.comp||r.refdes||"—",figure:r.figure,pad:r.pad,group:r.group,metric:k,value:x,mean:m,sd:sg,z,rule:"離群值 (|z|≥4)"});
-      }else if(outSpec||(isFinite(z)&&Math.abs(z)>3)){
-        out.push({board:r.board,refdes:r.comp||r.refdes||"—",figure:r.figure,pad:r.pad,group:r.group,metric:k,value:x,mean:m,sd:sg,z,rule:"OOC (超出規格或 |z|>3)"});
+      }else if(outSpec||zFar){
+        const rule=outSpec&&zFar?"超出規格且偏離群組中位數 |z|>3":outSpec?"超出規格":"偏離群組中位數 |z|>3";
+        out.push({board:r.board,refdes:r.comp||r.refdes||"—",figure:r.figure,pad:r.pad,group:r.group,metric:k,value:x,mean:m,sd:sg,z,rule});
       }
     }
   }

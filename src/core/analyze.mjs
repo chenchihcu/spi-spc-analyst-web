@@ -402,7 +402,8 @@ function partSpecBodyCheck(u8,meta){if(!u8||u8.length>256*1024)return{error:"規
   const chk=partSpecCheck(o);if(chk.error)return chk;if(partSpecCanon(chk.spec)!==text)return{error:"規格檔必須是標準化格式（請由系統產生）"};
   if(chk.spec.part!==meta.part)return{error:"規格檔的產品料號與紀錄欄位不同"};return{spec:chk.spec}}
 /* 料號規格 → 分析狀態：全板 6 項（高度 µm＝鋼板厚度 × 高度 %）、高度 % 界限（htol）、群組覆寫補齊成完整規格（specsG） */
-const specWin=x=>{const lsl=isNumLim(x.lsl)?x.lsl:null,usl=isNumLim(x.usl)?x.usl:null;return{lsl,usl,tgt:isNumLim(x.tgt)?x.tgt:(lsl!==null&&usl!==null?+((lsl+usl)/2).toFixed(3):null)}};
+/* N13：目標空白保留 null，不合成 LSL/USL 中點冒充使用者規格（下游需要基準時各自以 specTgtFallback 明示替代值；Ca 的規格中心另以中點計算，不受影響） */
+const specWin=x=>{const lsl=isNumLim(x.lsl)?x.lsl:null,usl=isNumLim(x.usl)?x.usl:null;return{lsl,usl,tgt:isNumLim(x.tgt)?x.tgt:null}};
 /* 高度 µm → 高度 %：保留完整精度（不四捨五入到 0.1，否則與以 µm 比較的不良分類在界限上不一致），只在 1e-6 去除浮點誤差（例：102 不會變成 101.99999999999999） */
 const hpctOf=(h,t)=>Math.round(h*1e8/t)/1e6;
 /* 高度 % 界限換算 µm：不四捨五入到 0.1 µm（否則不良分類與以高度 % 計算的能力頁在界限上判定不一致），toFixed(6) 只去除浮點誤差 */

@@ -76,5 +76,5 @@ test("匯出清單名稱與內容相符：名稱不說管制圖，內容是超�
   const rows = core.buildStatsData({ rows: (await load(csv(2))).rows, specs: { volume: { lsl: 70, usl: 130, tgt: 100 } }, group: "ALL", comp: null });
   const vol = rows.filter((r) => r.metric === "volume");
   assert.equal(vol.length, 40, "20 片板 × C1 的 2 個焊墊");
-  assert.ok(vol.every((r) => r.refdes === "C1" && /超出規格或/.test(r.rule)));
+  assert.ok(vol.every((r) => r.refdes === "C1" && /超出規格/.test(r.rule) && !/OOC/.test(r.rule)));
 });

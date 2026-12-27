@@ -435,8 +435,8 @@ function radarSpread(series: { label: string; data: number[] }[]) {
   return worst < 5 ? `各條線都在 100% ± ${fmt(worst, 1)}% 內，彼此差異小，線條重疊是正常的` : `離 100% 最遠的是 ${who}（差 ${fmt(worst, 1)}%）`;
 }
 
-/** 統計異常點的觸發規則改成中文（核心仍輸出原字串，匯出檔不變） */
-const ruleText = (r: string) => (r === "OOC (超出規格或 |z|>3)" ? "超出規格或 |z| > 3" : r);
+/** 統計異常點觸發規則：核心已分開標示超規／偏離群組中位數／管制判異，畫面原樣顯示 */
+const ruleText = (r: string) => r;
 
 function RelCard(props: { x: DeepExt; kind: string; setKind: (k: string) => void; onPad?: OnPad }) {
   const r = props.x.rel;
@@ -608,7 +608,7 @@ export function StatsCards(props: { s: StatsList; onBoard: (b: string) => void }
           <span className="mute small">共 {s.total} 個</span>
         </div>
         {s.total === 0 ? (
-          <p className="mute small">沒有統計異常點（沒有超出管制界限、偏移、漂移或 |z| ≥ 4 的點）</p>
+          <p className="mute small">沒有統計異常點（沒有超出規格、偏離群組中位數 |z| &gt; 3、離群值或管制圖判異的點）</p>
         ) : (
           <div className="scroll">
             <table aria-label="統計異常點" data-testid="stats-tbl">

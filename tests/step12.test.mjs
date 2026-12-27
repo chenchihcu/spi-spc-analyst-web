@@ -194,14 +194,14 @@ test('[M-10] passFailMatrix 回傳板號 × 元件群組不良品矩陣', () => 
 // -------------------------------------------------------------
 // M-12: Statistical Anomalies List (buildStatsData & statsDataCsv)
 // -------------------------------------------------------------
-test('[M-12] buildStatsData & statsDataCsv 收集 OOC、偏移、漂移與離群值', () => {
+test('[M-12] buildStatsData & statsDataCsv 收集超規、偏移、漂移與離群值', () => {
   const rows = [];
   // 5 boards × 10 pads = 50 rows in group '0603'
   for (let b = 1; b <= 5; b++) {
     for (let p = 1; p <= 10; p++) {
       let v = 100;
-      if (b === 1 && p === 1) v = 145; // OOC (>130)
-      if (b === 2 && p === 2) v = 50;  // OOC (<70)
+      if (b === 1 && p === 1) v = 145; // 超規 (>130)
+      if (b === 2 && p === 2) v = 50;  // 超規 (<70)
       rows.push({
         board: 'B' + b, comp: 'R' + p, refdes: 'R' + p, pad: 'P' + p, group: '0603',
         volume: v, height: 120, area: 100
@@ -219,10 +219,10 @@ test('[M-12] buildStatsData & statsDataCsv 收集 OOC、偏移、漂移與離群
   st.A = core.analyze(st);
 
   const stats = core.buildStatsData(st);
-  assert.ok(stats.length >= 2, '應至少抓出 2 個 OOC 點');
+  assert.ok(stats.length >= 2, '應至少抓出 2 個超規點');
   const p1 = stats.find(s => s.board === 'B1' && s.pad === 'P1');
   assert.ok(p1, '應包含 B1 P1');
-  assert.match(p1.rule, /OOC/);
+  assert.match(p1.rule, /超出規格/); assert.doesNotMatch(p1.rule, /OOC/);
 
   const csv = core.statsDataCsv(st);
   assert.match(csv, /^Board,RefDes,Pad,Group,Metric,Value,Mean,SD,Z_Score,Rule/);

@@ -24,16 +24,21 @@ function runGroupStats(st,m){const R=st.rows;for(const r of R)if(st.heightUnit!=
   const boards=[...new Set(R.map(r=>r.board))],out={};
   // 一次分好各群組的列（順序與 R.filter 相同），不再每個群組都掃全部列（健檢 Low：5 萬列 × 600 群組約 620 ms）
   const byG=new Map();for(const r of R){let l=byG.get(r.group);if(!l)byG.set(r.group,l=[]);l.push(r)}const groups=[...byG.keys()];
+  // N17：n/nb/不良率分母只計實際納入統計的有限值；缺值/NaN 列不計入、不毒化平均，
+  // 全缺值板不進 br/bm 稀釋檢定。n=有限 metric 筆數、nb=有有限 metric 的板數
+  const fin=Number.isFinite,eligible=r=>["volume","area","offx","offy"].some(k=>fin(r[k]))||(st.heightUnit!=="unknown"&&fin(r.height));
   for(const g of ["整體",...groups]){const rs=g==="整體"?R:byG.get(g)||[];if(!rs.length)continue;
-    const v=rs.map(r=>r[m]).filter(v=>v!=null),te=rs.map(r=>r.volume).filter(v=>v!=null),sp=specOfGroup(st,g==="整體"?null:g,m);
-    const bv=new Map();for(const r of rs)if(r.volume!=null){let l=bv.get(r.board);if(!l)bv.set(r.board,l=[]);l.push(r.volume)}
-    const bm=boards.map(b=>{const x=bv.get(b);return x&&x.length?mean(x):NaN}).filter(isFinite);
+    const v=rs.map(r=>r[m]).filter(fin),te=rs.map(r=>r.volume).filter(fin),sp=specOfGroup(st,g==="整體"?null:g,m);
+    const bv=new Map();for(const r of rs)if(fin(r.volume)){let l=bv.get(r.board);if(!l)bv.set(r.board,l=[]);l.push(r.volume)}
+    const bm=boards.map(b=>{const x=bv.get(b);return x&&x.length?mean(x):NaN}).filter(fin);
     const mu=v.length?mean(v):NaN,s=v.length>1?sd(v):NaN,ppk=sp&&s>0?calcCpkVal(mu,s,sp):NaN;
-    const one=padReps(rs).filter(r=>!geomAssumed(r,st)),bd=new Map();for(const r of rs){let x=bd.get(r.board);if(!x)bd.set(r.board,x={n:0,d:0});x.n++;if(classify(r,st.specs,st).length)x.d++}
-    const br=[...bd.values()].map(x=>x.d/x.n);
-    out[g]={br,g,n:rs.length,nb:new Set(rs.map(r=>r.board)).size,mu,ppk,te:te.length?mean(te):NaN,cv:te.length>1?sd(te)/mean(te)*100:NaN,bm,d:rs.filter(r=>classify(r,st.specs,st).length).length,
-      ar:g==="整體"||!one.length?NaN:Math.min(...one.map(r=>areaRatio(r,st))),thk:g==="整體"||!one.length?NaN:Math.max(...one.map(r=>padThk(r,st)))};out[g].rate=out[g].d/out[g].n}
-  // 整體 Ppk 在任何規格模式下都取最差群組（與機台模式、能力頁相同），標籤旁寫出群組名稱 (D-46)
+    const one=padReps(rs).filter(r=>!geomAssumed(r,st)),bd=new Map();let nElig=0;
+    for(const r of rs){if(!eligible(r))continue;nElig++;let x=bd.get(r.board);if(!x)bd.set(r.board,x={n:0,d:0});x.n++;if(classify(r,st.specs,st).length)x.d++}
+    const br=[...bd.values()].map(x=>x.d/x.n),d=[...bd.values()].reduce((sum,x)=>sum+x.d,0);
+    out[g]={br,g,n:v.length,nb:new Set(rs.filter(r=>fin(r[m])).map(r=>r.board)).size,mu,ppk,te:te.length?mean(te):NaN,cv:te.length>1?sd(te)/mean(te)*100:NaN,bm,d,
+      ar:g==="整體"||!one.length?NaN:Math.min(...one.map(r=>areaRatio(r,st))),thk:g==="整體"||!one.length?NaN:Math.max(...one.map(r=>padThk(r,st)))};out[g].rate=nElig?d/nElig:NaN}
+  // 整體 Ppk 在任何規格模式下都取最差群組（與機台模式、能力頁相同），標籤旁寫出群組名稱 (D-46)；
+  // nb 隨 Ppk 改為最差群組板數（標準誤基準）
   if(out["整體"]&&groups.length>1){const gs=groups.map(g=>out[g]).filter(x=>x&&isFinite(x.ppk));if(gs.length){const w=gs.reduce((a,b)=>b.ppk<a.ppk?b:a);Object.assign(out["整體"],{ppk:w.ppk,nb:w.nb,ppkGroup:w.g})}}
   return out}
 const DEFECT_METRICS = ["volume", "area", "height", "offx", "offy"];
