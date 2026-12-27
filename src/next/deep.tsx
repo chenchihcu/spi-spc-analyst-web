@@ -233,7 +233,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
   const [split, setSplit] = useState(false);
   const sl = (ax: DeepExt["prof"]["xAxis"]) => (!ax || ax.degenerate ? "—" : `${ax.slopePer100mm >= 0 ? "+" : ""}${fmt(ax.slopePer100mm, 2)} ${u}/100mm（p = ${fmtP(ax.p)}）`);
   const lines = (ax: NonNullable<DeepExt["prof"]["xAxis"]>, name: string) => (
-    <Lines
+    <Lines xTitle={`${name} 座標 (mm)`}
       labels={ax.bins.map((b) => fmt(b.center, 1) + " mm")}
       series={[
         { name: "95% CI 上界", values: ax.bins.map((b) => b.ciHi), cls: "ci" },
@@ -320,7 +320,7 @@ function WipeCard(props: { x: DeepExt }) {
       <p className="small" data-testid="wipe-summary">
         {w.p < 0.05 ? `推定擦拭後第 1 片為 ${w.first}（已掃描 ${w.N} 種起點，p 值已校正）` : `未找到明顯週期（已掃描 ${w.N} 種起點）；下圖以最接近的起點 ${w.first || "—"} 分組`}
       </p>
-      <Bars labels={w.rows.map((r) => `第 ${r.k} 片`)} values={w.rows.map((r) => r.p * 100)} yTitle="不良率 (%)" label="擦拭後各片不良率" testid="wipe-chart" />
+      <Bars labels={w.rows.map((r) => `第 ${r.k} 片`)} values={w.rows.map((r) => r.p * 100)} yTitle="不良率 (%)" xTitle="擦拭後片序" label="擦拭後各片不良率" testid="wipe-chart" />
       <Legend>
         長條為不良率（%）；平均：{w.rows.map((r) => `第 ${r.k} 片 ${fmt(r.mean, 2)}`).join("、")}
       </Legend>

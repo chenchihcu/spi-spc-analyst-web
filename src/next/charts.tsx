@@ -23,9 +23,14 @@ export function inRange(link: BoardLink | null, lab: string) {
   return o == null || (o >= link.range[0] && o <= link.range[1]);
 }
 
-/** 類別軸標籤：依 xLabels 的位置置中畫出 */
+/** 類別軸標籤：依 xLabels 的位置置中畫出；截斷時以 <title> 揭露全名 */
 function XTicks(props: { xs: number[]; labels: string[]; w: number; y: number; maxChars?: number }) {
-  return <>{xLabels(props.xs, props.labels, 2, props.w - 2, props.maxChars).map((l) => <text key={"t" + l.i} x={l.x} y={props.y} className="tick" textAnchor="middle">{l.t}</text>)}</>;
+  return <>{xLabels(props.xs, props.labels, 2, props.w - 2, props.maxChars).map((l) => <text key={"t" + l.i} x={l.x} y={props.y} className="tick" textAnchor="middle">{l.t !== l.full && <title>{l.full}</title>}{l.t}</text>)}</>;
+}
+
+/** 橫軸名（A2）：置中畫在刻度下方 */
+function XTitle(props: { x: number; h: number; title?: string }) {
+  return props.title ? <text x={props.x} y={props.h - 5} className="atitle" textAnchor="middle">{props.title}</text> : null;
 }
 
 /** 量不到容器寬度時（測試環境）的預設座標寬 */
@@ -208,7 +213,7 @@ const nodeR = (n: number) => (n <= 60 ? 3.5 : 2.5);
 
 /** 長條圖：可加對稱的 ±band 虛線（例如自相關的 95% 信賴帶），超過 band 或 flag 為真的長條標紅。
     empty[i] 為真的箱沒有樣本：畫灰色斜紋佔位（不畫成 0），與「值為 0」分開；tips[i] 覆寫該箱的滑鼠提示。 */
-export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; empty?: boolean[]; tips?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; onBar?: (lab: string) => void; onBarHint?: string; picked?: string | null }) {
+export function Bars(props: { labels: string[]; values: number[]; band?: number; lo?: number; hi?: number; flag?: boolean[]; tones?: string[]; empty?: boolean[]; tips?: string[]; ref?: number[]; refLabels?: string[]; refKinds?: RefKind[]; label: string; testid?: string; digits?: number; valueLabels?: boolean; yTitle?: string; xTitle?: string; onBar?: (lab: string) => void; onBarHint?: string; picked?: string | null }) {
   const [svgRef, W] = useFitWidth();
   const hatchId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
@@ -257,6 +262,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         );
       })}
       <XTicks xs={vals.map((_, i) => L0 + i * slot + slot / 2)} labels={props.labels} w={W} y={H - B + 16} />
+      <XTitle x={(L0 + W - R) / 2} h={H} title={props.xTitle} />
       <line x1={L0} x2={W - R} y1={y(0)} y2={y(0)} className="axis" />
       {/* 參考線在長條之上，名稱最後畫，才不會被長條蓋住 */}
       {(props.ref || []).map((r, i) => <line key={"r" + i} x1={L0} x2={W - R} y1={y(r)} y2={y(r)} className={props.refKinds?.[i] ?? "lim"} />)}
@@ -266,7 +272,7 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
 }
 
 /** 折線圖：每點一個值與一條界限（界限可每點不同），超出界限或 flag 為真的點標紅 */
-export function LineLimit(props: { labels: string[]; values: number[]; yRange?: [number, number]; err?: (number | null)[]; limit?: number[]; center?: number; centerLabel?: string; limitLabel?: string; flag?: boolean[]; label: string; testid?: string; digits?: number; yTitle?: string; onPoint?: (lab: string) => void; link?: boolean }) {
+export function LineLimit(props: { labels: string[]; values: number[]; yRange?: [number, number]; err?: (number | null)[]; limit?: number[]; center?: number; centerLabel?: string; limitLabel?: string; flag?: boolean[]; label: string; testid?: string; digits?: number; yTitle?: string; xTitle?: string; onPoint?: (lab: string) => void; link?: boolean }) {
   const [svgRef, W] = useFitWidth();
   // 板序連動：放大時只畫範圍內的板，指到的板畫垂直參考線
   const ctx = useContext(LinkCtx), link = props.link ? ctx : null;
@@ -303,6 +309,7 @@ export function LineLimit(props: { labels: string[]; values: number[]; yRange?: 
       {props.center != null && Number.isFinite(props.center) && props.centerLabel && <RefLabel y={y(props.center)} x1={W - R} top={T} kind="ref" text={props.centerLabel} />}
       {limit && props.limitLabel && Number.isFinite(limit[limit.length - 1]) && <RefLabel y={y(limit[limit.length - 1])} x1={W - R} top={T} text={props.limitLabel} />}
       <XTicks xs={labels.map((_, i) => x(i))} labels={labels} w={W} y={H - B + 16} maxChars={6} />
+      <XTitle x={(L0 + W - R) / 2} h={H} title={props.xTitle} />
     </svg>
   );
 }
@@ -510,7 +517,7 @@ export function Legend(props: { children: ReactNode }) {
 }
 
 /** 多條折線：同一組 x 標籤，每條一個 class（p1–p7 分類色、ci 信賴界限虛線） */
-export function Lines(props: { labels: string[]; yRange?: [number, number]; directLabels?: boolean; series: { name: string; values: (number | null)[]; cls: string; dash?: string; err?: (number | null)[] }[]; label: string; testid?: string; digits?: number; yTitle?: string }) {
+export function Lines(props: { labels: string[]; yRange?: [number, number]; directLabels?: boolean; series: { name: string; values: (number | null)[]; cls: string; dash?: string; err?: (number | null)[] }[]; label: string; testid?: string; digits?: number; yTitle?: string; xTitle?: string }) {
   const [svgRef, W] = useFitWidth();
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
   const all = props.series.flatMap((s) => s.values).filter((v): v is number => v != null && Number.isFinite(v));
@@ -539,6 +546,7 @@ export function Lines(props: { labels: string[]; yRange?: [number, number]; dire
         </g>
       ))}
       <XTicks xs={props.labels.map((_, i) => x(i))} labels={props.labels} w={W} y={H - B + 16} maxChars={7} />
+      <XTitle x={(L0 + W - R) / 2} h={H} title={props.xTitle} />
     </svg>
     <ChartTable label={props.label} testid={props.testid} table={table} />
     </>

@@ -1,6 +1,7 @@
 /* render/problem-map.mjs */
 import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
+import { resolveReportIdentity, shaCover } from "./report-identity.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
 import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
@@ -199,8 +200,9 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
   const scRows=S.rows.filter(inScopeS),spGrp=scopeSpecGroup(S);
-  const lot=(src&&src.lot)||S.source||"—",part=(src&&src.part)||"—",side=(src&&src.side)||"—";
-  const sha=ctx.sha||(src&&src.sha256)||"—";
+  // 料號／批號與檔名共用同一識別解析（缺值封面顯示「—」、檔名 NA）
+  const id=resolveReportIdentity(src, S),lot=id.lot||"—",part=id.part||"—",side=(src&&src.side)||"—";
+  const sha=shaCover(ctx.sha||(src&&src.sha256));
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
 
   const chs=opts.chapters||ALL_CHAPTERS;
@@ -299,7 +301,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       ["試產回合",S.source,"批號",lot],
       ["產品料號",part,"面別",side],
       ["廠商工單",swo,"外包工單",owo],
-      ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,"資料指紋",String(sha).slice(0,24)+"…"],
+      ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,sha.label,sha.text],
       ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（匯入共 ${S.rowsTotal ?? S.rows.length} 筆）`,"判定規格",specSrcText()]
     ],[30,60,30,62]);
   }

@@ -76,7 +76,8 @@ function fwdLayoutTransform(tf, x, y){
 function gerberPadToBoard(gp, tf, inverse){
   const p=inverse?invLayoutTransform(tf,gp.x,gp.y):[gp.x,gp.y];
   const swap=inverse&&tf&&((tf.o||0)%4)%2===1;
-  return{x:p[0],y:p[1],w:swap?gp.h:gp.w,d:swap?gp.w:gp.h,shape:gp.s==="c"?"round":"rect"};
+  /* D14：3D 只畫圓／矩形，非圓非矩形（橢圓 o、多邊形 p、巨集 m 等）一律以矩形示意，標記供計數揭露 */
+  return{x:p[0],y:p[1],w:swap?gp.h:gp.w,d:swap?gp.w:gp.h,shape:gp.s==="c"?"round":"rect",shapeSimplified:gp.s!=null&&gp.s!=="c"&&gp.s!=="r"};
 }
 /* 3D 示意位置：優先實測 X/Y → Gerber 板面圖檔焊墊 → 受控元件中心展開 → 虛擬格狀；不寫回量測列 r.x/r.y */
 function pos3D(rows,rawL=null){
@@ -96,7 +97,7 @@ function pos3D(rows,rawL=null){
           const gp=gerberPadToBoard(L.geom.pads[padIdx],L.tf,hasRealBoard);
           const useGeom=Boolean(r.dimAssumed||r.w==null||r.d==null);
           const pt={x:gp.x,y:gp.y,est:false,grid:false};
-          const props={layout:{value:"pad"},padIdx:{value:padIdx}};
+          const props={layout:{value:"pad"},padIdx:{value:padIdx},shapeSimplified:{value:gp.shapeSimplified}};
           if(useGeom){props.w={value:gp.w};props.d={value:gp.d};props.shape={value:gp.shape}}
           Object.defineProperties(pt,props);
           map.set(r,pt);
@@ -126,7 +127,7 @@ function pos3D(rows,rawL=null){
         const gp=gerberPadToBoard(L.geom.pads[padIdx],L.tf,hasRealBoard);
         const useGeom=Boolean(r.dimAssumed||r.w==null||r.d==null);
         const pt={x:gp.x,y:gp.y,est:true,grid:false};
-        const props={layout:{value:L.level},padIdx:{value:padIdx}};
+        const props={layout:{value:L.level},padIdx:{value:padIdx},shapeSimplified:{value:gp.shapeSimplified}};
         if(useGeom){props.w={value:gp.w};props.d={value:gp.d};props.shape={value:gp.shape}}
         Object.defineProperties(pt,props);
         map.set(r,pt);

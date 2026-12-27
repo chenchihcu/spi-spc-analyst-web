@@ -194,7 +194,10 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
                           </>
                         ) : (
                           (["x0", "y0", "x1", "y1"] as const).map((k) => (
-                            <NumCell key={k + z[k]} value={+Number(z[k]).toFixed(1)} step={0.1} label={z.name + " " + k.toUpperCase()} onCommit={(t) => set(k, t)} />
+                            <label key={k + z[k]} className="small">
+                              <span className="mute">{k.toUpperCase()}</span>{" "}
+                              <NumCell value={z[k]} step="any" label={z.name + " " + k.toUpperCase()} onCommit={(t) => set(k, t)} />{" "}
+                            </label>
                           ))
                         )}
                       </td>
@@ -227,7 +230,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               新增區域
             </button>
           </div>
-          <p className="mute small">座標區域的單位是 mm，與量測資料的 X／Y 相同；階梯區域內的焊墊以區域厚度判讀高度與面積比。</p>
+          <p className="mute small">座標區域的單位是 mm，與量測資料的 X／Y 相同；原點與量測資料相同（X＝0、Y＝0 處，不是板圖左上角），板圖上 X 向右增加、Y 向上增加，X0／Y0 與 X1／Y1 是區域兩角。階梯區域內的焊墊以區域厚度判讀高度與面積比。</p>
 
           <h3>幾何焊墊清單</h3>
           <p className="mute small" data-testid="geometry-status">
@@ -284,7 +287,7 @@ function TextCell(props: { value: string; label: string; onCommit: (s: string) =
 }
 
 /** 數字欄：離開欄位或按 Enter 才送出（與現行版 onchange 相同時機），空白代表清除 */
-function NumCell(props: { value: unknown; min?: number; max?: number; step: number; label: string; onCommit: (s: string) => void }) {
+function NumCell(props: { value: unknown; min?: number; max?: number; step: number | "any"; label: string; onCommit: (s: string) => void }) {
   const init = props.value == null ? "" : String(props.value);
   const [s, setS] = useState(init);
   return (

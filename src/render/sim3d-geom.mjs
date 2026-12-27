@@ -27,13 +27,15 @@ export function simDeps(rows, st, layout) {
     if (pos === "chip" && !isChip(r)) return "block";
     const ap = padAperture3D(r, p, st);
     const size = FILE_SRC.has(ap.src) || !r.dimAssumed ? "file" : p.layout ? "gerber" : pos === "chip" ? "chip" : "assumed";
-    const round = ap.shape === "round", padL = p.w ?? r.w ?? ap.L, padW = p.d ?? r.d ?? ap.W;
+    const round = ap.shape === "round", padL = p.w ?? r.w ?? ap.L, padW = p.d ?? r.d ?? ap.W, padRound = (p.shape || r.shape) === "round";
+    // D14：已知形狀非圓非矩形（Gerber 焊墊或鋼板檔開孔）而畫面畫成矩形者計數揭露；同顆只計一次
+    const shapeSimplified = Boolean((p.shapeSimplified || ap.shapeSimplified) && !(round && padRound));
     // 推估的晶片焊墊：pos3D 已把 90 度的倍數換成長寬對調，這裡只補剩下的角度
     const turn = pos === "chip" && Number.isFinite(+r.componentRot) ? +r.componentRot : 0;
     return {
       x: p.x, y: p.y, rot: turn - 90 * Math.round(turn / 90), L: ap.L, W: ap.W, round,
       area: ap.area > 0 ? ap.area : round ? Math.PI * ap.L * ap.L / 4 : ap.L * ap.W,
-      padL, padW, padRound: (p.shape || r.shape) === "round", pos, size,
+      padL, padW, padRound, pos, size, shapeSimplified,
     };
   };
   return { geomOf, thkOf };

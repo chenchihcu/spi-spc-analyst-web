@@ -281,6 +281,7 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
         })}
         {xLabels(props.labels.map((_, i) => L + i * slot + slot / 2), props.labels, 2, W - 2, 10).map((l) => (
           <text key={"t" + l.i} x={l.x} y={H - B + 16} className="tick" textAnchor="middle">
+            {l.t !== l.full && <title>{l.full}</title>}
             {l.t}
           </text>
         ))}

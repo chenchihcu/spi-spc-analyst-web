@@ -8,7 +8,7 @@ function buildVarianceChartCfg(vc,pal){
     data:{
       labels:["平方和佔比"],
       datasets:vc.layers.map(l=>({
-        label:`${l.label} ${f(l.pct,1)}%`,
+        label:`${l.label} ${f(l.pct,1)}%${l.pct<0.5?"（未達 0.5%，切片較小）":""}`,
         data:[Number(l.pct.toFixed(2))],
         backgroundColor:cols[l.key]||pal.s2,
         borderWidth:0,
@@ -23,6 +23,7 @@ function buildVarianceChartCfg(vc,pal){
       },
       plugins:{
         legend:{display:true,position:"bottom",labels:{color:pal.ink,boxWidth:10,font:{size:chartCaptionFontPx()}}},
+        subtitle:{display:true,text:"合計 100%，分項經四捨五入至小數一位，加總可能為 99.9% 或 100.1%",color:pal.ink,font:{size:chartCaptionFontPx()}},
         tooltip:{callbacks:{label:i=>`${i.dataset.label}`}}
       }
     })

@@ -7,6 +7,32 @@ import { acceptIssues, hasIssues } from "./engine-calc.mjs";
 import { isXlsx, readRows } from "./engine-read.mjs";
 
 export const WORKER_MIN_ROWS = 20000;
+
+/** 是否進背景計算：看所有回合的總列數（雙回合各 15k 同步算一樣凍結畫面），超過門檻才送背景 */
+export function isBigRuns(runs) {
+  return runs.reduce((s, r) => s + r.rows.length, 0) > WORKER_MIN_ROWS;
+}
+
+/**
+ * 計算參數的快取鍵。JSON.stringify 會把 NaN／Infinity 變 null、丟掉 undefined 欄位、-0 與 0 相同，
+ * 不同參數會碰撞到同一份快取；這裡逐值標記型別，非有限值、undefined、-0 都分得開。
+ * 頂層陣列參數（整份清單）以 idOf 識別碼代表，不逐筆轉文字。
+ */
+export function calcKeyOf(args, idOf) {
+  const enc = (v) => {
+    if (v === undefined) return "u";
+    if (v === null) return "null";
+    if (typeof v === "number") return "n:" + (Number.isNaN(v) ? "NaN" : v === Infinity ? "Inf" : v === -Infinity ? "-Inf" : Object.is(v, -0) ? "-0" : String(v));
+    if (typeof v === "string") return "s:" + JSON.stringify(v);
+    if (typeof v === "boolean") return "b:" + v;
+    if (typeof v === "bigint") return "bi:" + String(v);
+    if (typeof v !== "object") return typeof v + ":" + String(v);
+    if (v instanceof Date) return "d:" + v.getTime();
+    if (Array.isArray(v)) return "[" + v.map(enc).join(",") + "]";
+    return "{" + Object.keys(v).map((k2) => JSON.stringify(k2) + ":" + enc(v[k2])).join(",") + "}";
+  };
+  return args.map((a) => (Array.isArray(a) ? "#" + idOf(a) : enc(a))).join("|");
+}
 const READ_MIN_BYTES = 300 * 1024; // 量測檔超過這個大小才送背景讀
 const PART_ROWS = 2000; // 每批列數：一批的複製約幾毫秒
 const KEEP_RUNS = 3; // 背景最多留幾份量測列（回合比較要兩份）

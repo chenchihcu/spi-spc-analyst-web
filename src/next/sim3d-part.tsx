@@ -106,7 +106,7 @@ export function Profile(props: { v: Sim3dView; item: SimItem | null; val: SimVal
         <h3>焊墊剖面（推估）</h3>
         <Seg label="方向" value={axis} opts={[["X", "X"], ["Y", "Y"]] as const} set={setAxis} />
       </div>
-      <svg ref={ref} className="svgc" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${g.it.key} ${axis} 方向剖面：寬 ${fmt(w, 0)} µm，平均高度 ${fmt(h, 1)} µm`}>
+      <svg ref={ref} className="svgc" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${g.it.key} ${axis} 方向剖面（非等比例）：寬 ${fmt(w, 0)} µm，平均高度 ${fmt(h, 1)} µm${step ? "；階梯區域依區域厚度判定，未畫規格線" : ""}`}>
         {yt.ticks.map((t) => (
           <g key={"y" + t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid" />
@@ -131,6 +131,8 @@ export function Profile(props: { v: Sim3dView; item: SimItem | null; val: SimVal
       <p className="legend3">
         <span><i className="sq paste3" />寬與平均高度由量測值換算，頂面形狀沒有資料，畫成平頂</span>
         <span><i className="sq ln ap3" />鋼板開孔（{SIZE_TEXT[g.it.size]}）</span>
+        <span>非等比例：橫軸寬與縱軸高度各自縮放，長度不可直接相比，請看軸刻度</span>
+        {step && <span>階梯區域依區域厚度判定，未畫規格線</span>}
       </p>
     </div>
   );
@@ -261,7 +263,7 @@ export function PartCharts(props: { p: Sim3dPart; metric: TerrainMetric; name: s
         <h3>逐板走勢 <small>{props.comp} 全部焊墊的平均{METRIC[metric][0]}</small></h3>
         {p.trend.length > 1 ? (
           <>
-            <LineLimit labels={p.trend.map((t) => t.board)} values={p.trend.map((t) => t.mean)} flag={p.trend.map((t) => out(t.mean))} center={all} centerLabel={`平均 ${fmt(all, 1)}`} label={`${props.comp} 逐板平均${METRIC[metric][0]}`} testid="sim3d-trend" digits={1} yTitle={`${METRIC[metric][0]}（${METRIC[metric][1]}）`} onPoint={props.onBoard} />
+            <LineLimit labels={p.trend.map((t) => t.board)} values={p.trend.map((t) => t.mean)} flag={p.trend.map((t) => out(t.mean))} center={all} centerLabel={`平均 ${fmt(all, 1)}`} label={`${props.comp} 逐板平均${METRIC[metric][0]}`} testid="sim3d-trend" digits={1} xTitle="板號" yTitle={`${METRIC[metric][0]}（${METRIC[metric][1]}）`} onPoint={props.onBoard} />
             <p className="mute small">點一片板，3D 換成那片板</p>
           </>
         ) : (
