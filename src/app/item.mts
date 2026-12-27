@@ -28,6 +28,8 @@ export interface ChartPoint {
   cl?: number;
   /** 判異點（依所選管制圖適用的規則） */
   flagged: boolean;
+  /** 判異點之中，真正超出管制界限的點（主圖＝規則 1，第二張圖＝越過 UCL／LCL）；其餘判異點在界限內，是排列有規律 */
+  out: boolean;
 }
 export interface ChartPanel { title: string; cl: number; unit: string; pts: ChartPoint[]; names?: [string, string] }
 
@@ -174,37 +176,40 @@ function distView(A: Analysis): DistView {
 function panels(A: Analysis, chart: ChartKind, unit: string): { main: ChartPanel; second: ChartPanel | null; notes: { rejected?: boolean; reason?: string; subgroupWarning?: string } } {
   const flag = A.nel ? A.nel.flag : new Set<number>();
   const f = (i: number) => flag.has(i);
+  const beyond = new Set<number>((A.nel?.rules || []).find((r) => r.id === 1)?.idx || []);
+  const mark = (i: number) => ({ flagged: f(i), out: beyond.has(i) });
+  const mark2 = (v: number, ucl: number, lcl: number) => { const o = out(v, ucl, lcl); return { flagged: o, out: o }; };
   // 第二張圖（S、MR）沒有判異規則，但點落在管制界限外仍要標紅，否則讀者看不出該板異常
   const out = (v: number, ucl: number, lcl: number) => (Number.isFinite(ucl) && v > ucl) || (Number.isFinite(lcl) && v < lcl);
   if (chart === "imr" && A.imr) {
     const c = A.imr;
     return {
-      main: { title: `I 圖（焊墊 ${c.pad} 個別值）`, cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: c.ucl, lcl: c.lcl, flagged: f(i) })) },
-      second: { title: "MR 圖（移動全距）", cl: c.mrbar, unit, pts: c.mr.map((p) => ({ lab: p.lab, v: p.v, ucl: c.mrucl, lcl: NaN, flagged: out(p.v, c.mrucl, NaN) })) },
+      main: { title: `I 圖（焊墊 ${c.pad} 個別值）`, cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: c.ucl, lcl: c.lcl, ...mark(i) })) },
+      second: { title: "MR 圖（移動全距）", cl: c.mrbar, unit, pts: c.mr.map((p) => ({ lab: p.lab, v: p.v, ucl: c.mrucl, lcl: NaN, ...mark2(p.v, c.mrucl, NaN) })) },
       notes: c,
     };
   }
   if (chart === "ewma" && A.ewma) {
     const c = A.ewma;
-    return { main: { title: "EWMA 圖（λ = 0.2，L = 3）", cl: A.gMean, unit, pts: c.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, flagged: f(i) })) }, second: null, notes: c };
+    return { main: { title: "EWMA 圖（λ = 0.2，L = 3）", cl: A.gMean, unit, pts: c.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, ...mark(i) })) }, second: null, notes: c };
   }
   if (chart === "cusum" && A.cusum) {
     const c = A.cusum;
     return {
-      main: { title: "CUSUM 圖（k = 0.5σ，h = 5σ）", cl: 0, unit: "σ", names: ["C+", "C−"], pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.cp, v2: p.cm, ucl: c.h, lcl: NaN, flagged: f(i) })) },
+      main: { title: "CUSUM 圖（k = 0.5σ，h = 5σ）", cl: 0, unit: "σ", names: ["C+", "C−"], pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.cp, v2: p.cm, ucl: c.h, lcl: NaN, ...mark(i) })) },
       second: null,
       notes: c,
     };
   }
   if (chart === "p" && A.pc) {
     const c = A.pc;
-    return { main: { title: "P′ 圖（每板不良率，Laney）", cl: c.cl * 100, unit: "%", pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v * 100, ucl: p.ucl * 100, lcl: p.lcl * 100, flagged: f(i) })) }, second: null, notes: {} };
+    return { main: { title: "P′ 圖（每板不良率，Laney）", cl: c.cl * 100, unit: "%", pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v * 100, ucl: p.ucl * 100, lcl: p.lcl * 100, ...mark(i) })) }, second: null, notes: {} };
   }
   const c = A.xs;
   if (!c) return { main: { title: "X̄ 圖", cl: NaN, unit, pts: [] }, second: null, notes: {} };
   return {
-    main: { title: "X̄ 圖（每板平均）", cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, flagged: f(i) })) },
-    second: { title: "S 圖（板內標準差）", cl: c.s.length && c.s[0] ? c.s[0].cl : NaN, unit, pts: c.s.map((p) => ({ lab: p.lab, v: p.v, cl: p.cl, ucl: p.ucl, lcl: p.lcl, flagged: out(p.v, p.ucl, p.lcl) })) },
+    main: { title: "X̄ 圖（每板平均）", cl: c.cl, unit, pts: c.pts.map((p, i) => ({ lab: p.lab, v: p.v, ucl: p.ucl, lcl: p.lcl, ...mark(i) })) },
+    second: { title: "S 圖（板內標準差）", cl: c.s.length && c.s[0] ? c.s[0].cl : NaN, unit, pts: c.s.map((p) => ({ lab: p.lab, v: p.v, cl: p.cl, ucl: p.ucl, lcl: p.lcl, ...mark2(p.v, p.ucl, p.lcl) })) },
     notes: c,
   };
 }

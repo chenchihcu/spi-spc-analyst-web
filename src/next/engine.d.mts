@@ -205,12 +205,17 @@ export function computeNonNormal(run: Run, scope: Scope, pick: { metric: string;
 export interface FmEvidence { ok: boolean; kind: string; d: string; txt: string; ref: number[] }
 export interface FailureMode { name: string; verdict: string; rules: string[]; dims: string[]; cause: string; key: string; need: string; evidence: FmEvidence[]; con: number }
 export interface DiagCell { n: number; bad: number; rate: number | null; missing: number; noSpec: number; partial: number }
+export interface DiagTotal { n: number; bad: number; rate: number | null }
 export interface IssueExt {
   scatter: { ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; n: number; rHA: number; derived: boolean; disclosure: string };
   overlap: { both: string[]; xOnly: string[]; pOnly: string[]; metric: string };
   fm: FailureMode[];
   diag: {
-    boardsTotal: number; entitiesTotal: number; boards: string[]; matrix: { label: string; cells: (DiagCell | null)[] }[];
+    boardsTotal: number; entitiesTotal: number; boards: string[];
+    /** 列出的分組（不良焊墊數最多的前 25 個）；total 是該分組在範圍內全部板的合計 */
+    matrix: { label: string; total: DiagTotal; cells: (DiagCell | null)[] }[];
+    /** 每片板（與 boards 同序）與全部板的合計，涵蓋全部分組，不只列出的 */
+    boardTotals: DiagTotal[]; total: DiagTotal;
     box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxTotal: number;
     factorLabel: string; factors: { board: string; group: string; x: number; y: number; n: number }[]; factorComparable: boolean;
     missingMetric: number; missingFactor: number; missingStroke: number; missingBox: number; matrixBy: string; boxBy: string; factor: string;

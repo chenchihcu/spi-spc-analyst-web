@@ -97,17 +97,24 @@ export function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: stri
   );
 }
 
+/** 管制圖下方的白話說明：先說超出界限的點，再說界限內但排列有規律的點，避免把後者看成失控 */
+export function ctlReading(panel: ChartPanel) {
+  const out = panel.pts.filter((p) => p.out), pat = panel.pts.filter((p) => p.flagged && !p.out).length;
+  const a = out.length ? `${out.length} 點超出管制界限（${boardList(out.map((p) => p.lab))}）` : "沒有點超出管制界限";
+  return pat ? `${a}；${out.length ? "另有 " : "但有 "}${pat} 點在界限內、排列有規律，原因看下方的判異規則。` : `${a}。`;
+}
+
 export function boardList(b: string[]) {
   return b.length > 10 ? `${b.slice(0, 10).join("、")} 等 ${b.length} 片` : b.join("、");
 }
 
-/** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），判異點標紅 */
+/** 管制圖：資料點、中心線、每點的上下界限（界限可能每板不同），超出界限的點標紅，在界限內但排列有規律的判異點畫空心 */
 /** 管制圖點的提示：板號、數值、界限；判異點列出觸發的規則 */
 function ctlTip(panel: ChartPanel, p: ChartPanel["pts"][number], rules?: RuleHit[]) {
   const val = panel.names ? `${panel.names[0]} ${fmt(p.v)}、${panel.names[1]} ${fmt(p.v2 ?? NaN)}` : `${fmt(p.v)}`;
   const lim = [Number.isFinite(p.ucl) ? `UCL ${fmt(p.ucl)}` : "", Number.isFinite(p.lcl) ? `LCL ${fmt(p.lcl)}` : ""].filter(Boolean).join("／");
   const hits = p.flagged ? (rules || []).filter((r) => r.boards.includes(p.lab)).map((r) => r.name) : [];
-  return [p.lab, `${val}${panel.unit ? " " + panel.unit : ""}`, lim, p.flagged ? `判異${hits.length ? "：" + hits.join("、") : ""}` : ""].filter(Boolean).join("\n");
+  return [p.lab, `${val}${panel.unit ? " " + panel.unit : ""}`, lim, p.flagged ? `判異（${p.out ? "超出界限" : "在界限內，排列有規律"}）${hits.length ? "：" + hits.join("、") : ""}` : ""].filter(Boolean).join("\n");
 }
 
 export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boolean; onPoint?: (lab: string) => void; rules?: RuleHit[]; brush?: boolean }) {
@@ -182,9 +189,9 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
       }
     : {};
 
-  const nFlag = pts.filter((p) => p.flagged).length;
+  const nFlag = pts.filter((p) => p.flagged).length, nOut = pts.filter((p) => p.out).length;
   return (
-    <svg ref={svgRef} className={"ctl" + (canBrush ? " brushable" : "")} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} data-w={W} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點`} {...brushProps}>
+    <svg ref={svgRef} className={"ctl" + (canBrush ? " brushable" : "")} viewBox={`0 0 ${W} ${H}`} role="img" data-testid={props.testid} data-points={pts.length} data-flagged={nFlag} data-out={nOut} data-w={W} aria-label={`${panel.title}：${pts.length} 點，判異 ${nFlag} 點（超出界限 ${nOut} 點）`} {...brushProps}>
       <path className="lim" d={path((p) => p.ucl)} />
       <path className="lim" d={path((p) => p.lcl)} />
       {perCl ? <path className="cl" d={path((p) => p.cl)} /> : Number.isFinite(panel.cl) && <line className="cl" x1={L} x2={W - R} y1={y(panel.cl)} y2={y(panel.cl)} />}
@@ -198,10 +205,10 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
         return Number.isFinite(vv) ? (
           <circle
             key={p.lab + i}
-            className={(p.flagged ? "flag" : "") + (props.onPoint ? " hit" : "") + (i === hov ? " on" : "")}
+            className={(p.out ? "flag" : p.flagged ? "pat" : "") + (props.onPoint ? " hit" : "") + (i === hov ? " on" : "")}
             cx={x(i)}
             cy={y(vv)}
-            r={p.flagged ? 5 : pts.length <= 60 ? 3.5 : 2.5}
+            r={p.out ? 5 : p.flagged ? 4 : pts.length <= 60 ? 3.5 : 2.5}
             data-lab={p.lab}
             data-tip={ctlTip(panel, p, props.rules)}
             onPointerEnter={link ? () => link.setLab(p.lab) : undefined}

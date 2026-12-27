@@ -42,7 +42,7 @@ function scopedFindings(F=S.F){const sc=issueScope();if(!sc||!F)return F||[];
   if(sc.sfF===F&&sc.sfA===S.A)return sc.sf;
   const out=F.filter(x=>sc.own.has(x.id)||sc.board.has(x.id)),keep=new Set(out.map(x=>x.id)),M=F.meta||{};
   const cases=(M.cases||[]).filter(c=>c.card_ids.some(id=>keep.has(id))).map(c=>({...c,card_ids:c.card_ids.filter(id=>keep.has(id)),evidence_card_ids:(c.evidence_card_ids||[]).filter(id=>keep.has(id))}));
-  out.meta={...M,cases,verdict:scopeVerdict(out)};
+  out.meta={...M,cases,verdict:scopeVerdict(out),scopeGroups:[...new Set(S.rows.filter(r=>inScopeS(r)).map(r=>r.group))]};
   sc.sfF=F;sc.sfA=S.A;sc.sf=out;return out}
 /* 分析結果（各頁共用的主數字）：問題數、統計證據數、整體判定與不良 PPM 都從同一份結果取，
    總覽、問題頁、報告、列印與 AI 不再各自計數。範圍內發現沿用 scopedFindings（範圍內元件＋全板層級）。 */
@@ -50,7 +50,7 @@ let RESULT_CACHE={F:null,A:null,pv:null,v:null};
 function currentAnalysisResult(){const F=scopedFindings(),A=S.A,pv=Boolean(S.pendingVerify);
   if(RESULT_CACHE.v&&RESULT_CACHE.F===F&&RESULT_CACHE.A===A&&RESULT_CACHE.pv===pv)return RESULT_CACHE.v;
   const ready=Boolean(S.rows&&S.rows.length&&F&&!F.pending);
-  const v=buildAnalysisResult({findings:ready?F:[],verdict:ready&&A?overallVerdict(S,F):null,defectPads:A&&A.defRows?A.defRows.length:0,scopedPads:S.rows?S.rows.filter(r=>inScopeS(r)).length:0});
+  const v=buildAnalysisResult({findings:ready?F:[],scopeGroups:(ready&&F.meta&&F.meta.scopeGroups)||null,verdict:ready&&A?overallVerdict(S,F):null,defectPads:A&&A.defRows?A.defRows.length:0,scopedPads:S.rows?S.rows.filter(r=>inScopeS(r)).length:0});
   RESULT_CACHE={F,A,pv,v};return v}
 /* 跨板彙總卡（孤立極端焊墊：sig.rows 每個子項有自己的等級）在地圖上只看命中這片板／這個群組的子項，
    否則一張嚴重的彙總卡會把它碰到的每一格都染成嚴重，看不出哪片板真正嚴重；篩選（issueBoards）不受影響 */

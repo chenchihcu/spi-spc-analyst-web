@@ -196,7 +196,7 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
       const M = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: by, boxBy: "group", factor: "pressure" });
       const sub = await until(() => { const e = d.querySelector("[data-testid=diag-matrix-sub]"); return e && e.textContent.startsWith(`${M.boards.length} 板 × ${M.entities.length} 個`) && e; }, "矩陣 " + by);
       assert.ok(sub);
-      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(40, M.boards.length));
+      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(100, M.boards.length));
     }
     await pick("分層", "stroke");
     const Ms = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: "figure", boxBy: "stroke", factor: "pressure" });

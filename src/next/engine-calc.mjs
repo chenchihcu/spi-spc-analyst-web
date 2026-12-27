@@ -254,10 +254,18 @@ function computeIssueExtRaw(run, scope, pick) {
   // 多視角診斷（回到原本範圍）
   setScope(run, scope, { metric: pick.metric });
   const M = buildDiagnosticModel(S, { metric: pick.metric, matrixBy: pick.matrixBy, boxBy: pick.boxBy, factor: pick.factor });
-  const boards = M.boards.slice(0, 40), ents = M.entities.slice(0, 25);
-  const matrix = ents.map((e) => ({ label: e.label, cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
+  // 合計一律涵蓋範圍內全部板與全部分組；列出的部分只影響看得到哪些格，不影響合計。分組依不良焊墊數由多到少（同數保持資料順序）
+  const add = (t, c) => { t.bad += c.bad; t.n += c.n; }, rated = (t) => ({ ...t, rate: t.n ? t.bad / t.n : null });
+  const total = { bad: 0, n: 0 }, byBoard = new Map(), byEnt = new Map(M.entities.map((e) => [e.key, { bad: 0, n: 0 }]));
+  for (const b of M.boards) {
+    const t = { bad: 0, n: 0 };
+    for (const c of M.cells.get(b).values()) { add(t, c); add(byEnt.get(c.key), c); }
+    add(total, t); byBoard.set(b, t);
+  }
+  const boards = M.boards.slice(0, 100), ents = [...M.entities].sort((a, b) => byEnt.get(b.key).bad - byEnt.get(a.key).bad).slice(0, 25);
+  const matrix = ents.map((e) => ({ label: e.label, total: rated(byEnt.get(e.key)), cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
   const diag = {
-    boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix,
+    boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix, boardTotals: boards.map((b) => rated(byBoard.get(b))), total: rated(total),
     box: M.box.slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length,
     factorLabel: FACT[M.factor] ? FACT[M.factor].label : M.factor, factors: M.factors.map((p) => ({ board: p.board, group: p.group, x: p.x, y: p.y, n: p.n })), factorComparable: M.factorComparable,
     missingMetric: M.missingMetric, missingFactor: M.missingFactor, missingStroke: M.missingStroke, missingBox: M.missingBox, matrixBy: M.by, boxBy: M.boxBy, factor: M.factor,
