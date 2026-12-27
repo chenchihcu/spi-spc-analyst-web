@@ -178,7 +178,7 @@ export interface T2Result { rejected: boolean; reason: string; p: number; m: num
 export interface ControlExt { acf: AcfResult; t2: T2Result; dims: string[] }
 export function computeControlExt(run: Run, scope: Scope, pick: { metric: string; dims: string[] }): ControlExt;
 export interface BoxStat { lab: string; n: number; min: number; max: number; med: number; q1: number; q3: number; out: boolean }
-export interface CaCpPoint { key: string; n: number; mean: number; sd: number; ca: number; cp: number | null; cpk: number | null; zone: string; zeroVar: boolean; capped: boolean }
+export interface CaCpPoint { key: string; n: number; mean: number; sd: number; ca: number; cp: number | null; cpk: number | null; zone: string; zeroVar: boolean; capped: boolean; label?: string }
 export interface CapExt {
   metric: string;
   qq: { z: number; v: number }[];
@@ -190,7 +190,7 @@ export interface CapExt {
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
-  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
+  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; few?: number; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
 }
 export function computeCapExt(run: Run, scope: Scope, pick: { metric: string; boxBy: string; win: number }): CapExt;
 export type NonNormalMode = "" | "auto" | "johnson" | "boxcox" | "iso";

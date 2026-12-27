@@ -2,8 +2,7 @@
 // 資料都是合成檔，走實際匯入路徑；畫面類檢查開真正的首頁，讀實際畫出來的表格與圖。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSDOM } from "jsdom";
-import { renderNextHtml } from "./_next-html.mjs";
+import { btn, openWith, until } from "./_open-csv.mjs";
 import { loadEngine } from "./_engine-bundle.mjs";
 import * as core from "../src/core/core.mjs";
 import { ctlReading } from "../src/app/item.mts";
@@ -11,12 +10,6 @@ import { ctlReading } from "../src/app/item.mts";
 const E = await loadEngine();
 const ALL = { group: "ALL", comp: null, from: 1, to: 0 };
 const PICK = { metric: "volume", matrixBy: "comp", boxBy: "group", factor: "pressure" };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, what, ms = 15000) {
-  const t0 = Date.now();
-  for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error("等不到：" + what); await sleep(20); }
-}
-const btn = (root, t) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(t));
 const two = (n, w = 2) => String(n).padStart(w, "0");
 const HEAD = "板號,元件位號,焊墊,元件群組,高度 µm,面積,體積";
 const load = (csv) => E.runFromFile("m_TOP.csv", new TextEncoder().encode(csv), { stencil: 120, side: "TOP" });
@@ -112,28 +105,6 @@ test("焦點問題標題：只有跨群組發現時不點名第一個；清單�
   assert.match(core.focusedProblemsMd(F), /\| G2 板面錫量不均 /);
   assert.doesNotMatch(core.focusedProblemsMd(F), /G1|G3/);
 });
-
-async function openWith(csv) {
-  const dom = new JSDOM(await renderNextHtml({ minify: false }), { runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true, beforeParse(w) { Object.assign(w, { TextDecoder }); } });
-  const w = dom.window, d = w.document;
-  await until(() => btn(d, "載入") || d.querySelector("input[type=file]"), "首頁");
-  if (btn(d, "載入")) btn(d, "載入").click();
-  const inp = await until(() => d.querySelector("input[type=file]"), "檔案欄");
-  Object.defineProperty(inp, "files", { configurable: true, value: [{ name: "m_TOP.csv", text: async () => csv, arrayBuffer: async () => new TextEncoder().encode(csv).buffer }] });
-  inp.dispatchEvent(new w.Event("change", { bubbles: true }));
-  await until(() => d.querySelector(".readout"), "讀取結果");
-  const vals = { 產品料號: "DEMO", 版次: "A1", 面別: "TOP", 鋼板厚度: "120", 自訂工單號碼: "W-1", 批號: "L-1" };
-  for (const l of d.querySelectorAll(".form label")) {
-    const k = Object.keys(vals).find((x) => l.textContent.trim().startsWith(x)), i = l.querySelector("input");
-    if (!k || !i) continue;
-    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value").set.call(i, vals[k]);
-    i.dispatchEvent(new w.Event("input", { bubbles: true }));
-  }
-  await until(() => !btn(d, "③ 開始分析").disabled, "必填填完");
-  btn(d, "③ 開始分析").click();
-  await until(() => d.querySelector("[data-testid=headline]"), "第 1 層");
-  return dom;
-}
 
 test("管制圖說明：主圖沒有點超出、第二張圖有時，兩張分開說，不寫成全部受控", () => {
   const P = (title, pts) => ({ title, cl: 0, unit: "%", pts: pts.map(([flagged, out], i) => ({ lab: `B${i + 1}`, v: 0, ucl: 1, lcl: -1, flagged, out })) });

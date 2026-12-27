@@ -79,7 +79,7 @@ export function OverlapCard(props: { o: IssueExt["overlap"]; onBoard: (b: string
   );
 }
 
-/** 高度×面積散佈圖：正常點與不良點（不良點全畫） */
+/** 高度×面積散佈圖：正常點與不良點（同一個比例抽樣） */
 export function ScatterHACard(props: { sc: IssueExt["scatter"]; onPad?: (board: string | null, pad: string) => void }) {
   const sc = props.sc;
   const pts = [...sc.ok, ...sc.bad];

@@ -64,12 +64,14 @@ test("滑動視窗：各群組規格不同時，每個視窗取最差的群組�
   });
 });
 
-test("滑動視窗：各群組規格相同，或只選一個群組時，與原本相同", async () => {
+test("滑動視窗：各群組規格相同也逐群組計算；只選一個群組時與單獨計算相同", async () => {
   const base = await load(null), same = await load({ R0402: { volume: { ...BASE } } });
-  const by = [...new Set(base.rows.map((r) => r.board))].map((b) => ({ lab: b, vals: base.rows.filter((r) => r.board === b).map((r) => r.volume) }));
-  const want = calcRollingCpk(by, BASE, 5).pts.map((p) => p.cpk);
+  const boards = [...new Set(base.rows.map((r) => r.board))];
+  const of = (g) => calcRollingCpk(boards.map((b) => ({ lab: b, vals: base.rows.filter((r) => r.board === b && r.group === g).map((r) => r.volume) })), BASE, 5).pts.map((p) => p.cpk);
+  const a = of("R0402"), c = of("C0603"), want = a.map((v, i) => Math.min(v, c[i]));
   assert.deepEqual(capx(base).roll.pts.map((p) => p.cpk), want);
   assert.deepEqual(capx(same).roll.pts.map((p) => p.cpk), want);
+  assert.deepEqual(capx(base, { ...FULL, group: "C0603" }).roll.pts.map((p) => p.cpk), c);
   const one = await load({ R0402: { volume: { ...TIGHT } } }), r = capx(one, { ...FULL, group: "R0402" }).roll;
   assert.ok(!r.byGroup);
   assert.ok(Math.abs(r.pts[0].cpk - capx(one).roll.pts[0].cpk) < 1e-9, "最差群組就是 R0402，兩個範圍同一個值");
@@ -82,6 +84,16 @@ test("滑動視窗：沒有雙邊規格的群組不列入；全部都沒有時�
   assert.equal(r.insufficient, false);
   assert.deepEqual([...new Set(r.pts.map((p) => p.group))], ["A"]);
   assert.deepEqual(r.noSpec, ["B"]);
+  // 平均不同、各自很穩的兩個群組：不把群組間的差異當成製程變異
+  const sep = []; for (const b of boards) for (const [g, m] of [["A", -4], ["B", 4]]) for (let i = 0; i < 4; i++) sep.push({ board: b, group: g, v: m + (i % 2 ? 0.5 : -0.5) });
+  const s = calcRollingCpkByGroup(sep, boards, "v", () => ({ lsl: -10, usl: 10 }), 3);
+  assert.ok(s.byGroup && s.pts.every((p) => p.cpk > 3), "逐群組約 3.8；混在一起算只有約 0.8");
+  // 視窗內不到 10 筆的群組不列入；全部都不到時寫出原因
+  const tiny = [...sep, ...boards.map((b, i) => ({ board: b, group: "C", v: i % 2 ? 9 : -9 }))];
+  const t = calcRollingCpkByGroup(tiny, boards, "v", () => ({ lsl: -10, usl: 10 }), 3);
+  assert.deepEqual([t.pts.map((p) => p.cpk), t.few], [s.pts.map((p) => p.cpk), 1]);
+  const sparse = calcRollingCpkByGroup(sep.filter((_, i) => i % 4 === 0), boards, "v", () => ({ lsl: -10, usl: 10 }), 3);
+  assert.equal(sparse.insufficient, true); assert.match(sparse.reason, /不到 10 筆/);
   const none = calcRollingCpkByGroup(rows, boards, "v", () => null, 3);
   assert.equal(none.insufficient, true);
   assert.match(none.reason, /雙邊規格/);
