@@ -360,7 +360,7 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     const aoi = hook.parseAOI(hook.sampleAOI(hook.S)), ac = hook.aoiCorr(hook.S, aoi, "volume", 10);
     assert.equal(txt(q("aoi-state")), `已載入 ${aoi.length.toLocaleString("zh-Hant")} 筆（AOI ${ac.boardsAOI} 片板）· 對上 SPI：${ac.boardsMatched} 片板、${ac.padsMatched} 個焊墊`);
     assert.equal(Number(q("aoi-chart").dataset.bars), ac.bins.length);
-    assert.match(txt(q("aoi-win")), new RegExp(ac.win ? `${ac.win[0]}–${ac.win[1]}` : "樣本不足"));
+    assert.match(txt(q("aoi-win")), new RegExp(ac.win ? `${ac.win[0]}–${ac.win[1]}` : "—"));
     assert.match(txt(q("aoi-fact")), new RegExp(`平均 ${fmt(ac.ngMean, 1)} .*良品 ${fmt(ac.okMean, 1)}`));
 
     // GR&R 範例：公差取回合的體積規格
