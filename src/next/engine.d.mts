@@ -186,6 +186,8 @@ export interface CapExt {
   boxBy: string;
   box: BoxStat[];
   boxTotal: number;
+  /** 盒子依 Ppk 由低到高排列（有規格時） */
+  boxBySpec: boolean;
   padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
@@ -216,7 +218,7 @@ export interface IssueExt {
     matrix: { label: string; total: DiagTotal; cells: (DiagCell | null)[] }[];
     /** 每片板（與 boards 同序）與全部板的合計，涵蓋全部分組，不只列出的 */
     boardTotals: DiagTotal[]; total: DiagTotal;
-    box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxTotal: number;
+    box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxBySpec: boolean; boxTotal: number;
     factorLabel: string; factors: { board: string; group: string; x: number; y: number; n: number }[]; factorComparable: boolean;
     missingMetric: number; missingFactor: number; missingStroke: number; missingBox: number; matrixBy: string; boxBy: string; factor: string;
   };

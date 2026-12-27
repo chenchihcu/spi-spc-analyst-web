@@ -3,6 +3,7 @@
    另有「項目 × 元件群組」Cpk 表與失效模式柏拉圖。數字全部取自統計核心 analyze()，這裡只整理，不另算統計。 */
 import { analyze } from "../core/analyze.mjs";
 import type { Analysis } from "../core/analyze.mjs";
+import { buildConclusion } from "./conclusion.mts";
 import { DEFECTS, METRICS, metricUnit } from "../domain/state.mjs";
 import type { AnalysisState, Spec } from "../domain/state.mjs";
 
@@ -31,7 +32,10 @@ export interface HeatCell { metric: string; group: string; cpk: number; n: numbe
 export interface ParetoBar { code: string; label: string; count: number }
 
 export interface Overview {
+  /** 大方向結論：主要是哪種不良、偏多少、在哪裡（一到三句，依資料算出） */
+  conclusion: string[];
   metrics: MetricSummary[];
+  /** 熱圖的欄序：各群組最差項目的 Cpk 由低到高；沒有 Cpk 的排最後 */
   groups: string[];
   /** heat[i][j]：第 i 個量測項目在第 j 個元件群組的 Cpk；沒有資料時 cpk 為 NaN */
   heat: HeatCell[][];
@@ -68,7 +72,9 @@ export function buildOverview(st: AnalysisState): Overview {
   const main = per.find((p) => p.k === st.metric) ?? per[0];
   const groupSet = new Set<string>();
   for (const p of per) for (const r of p.A.rows) groupSet.add(r.group);
-  const groups = [...groupSet].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }));
+  const caps = per.map(({ A }) => groupCaps(A, [...groupSet]));
+  const worstOf = new Map([...groupSet].map((g) => [g, Math.min(...caps.map((c) => c.get(g)?.cpk ?? NaN).filter(Number.isFinite), Infinity)]));
+  const groups = [...groupSet].sort((a, b) => { const x = worstOf.get(a)!, y = worstOf.get(b)!; return x === y ? a.localeCompare(b, "zh-Hant", { numeric: true }) : x < y ? -1 : 1; });
 
   const metrics: MetricSummary[] = per.map(({ k, A }) => {
     const cap = A.cap;
@@ -89,10 +95,9 @@ export function buildOverview(st: AnalysisState): Overview {
     };
   });
 
-  const heat: HeatCell[][] = per.map(({ k, A }) => {
-    const caps = groupCaps(A, groups);
+  const heat: HeatCell[][] = per.map(({ k }, i) => {
     return groups.map((g) => {
-      const c = caps.get(g);
+      const c = caps[i].get(g);
       return { metric: k, group: g, cpk: c ? c.cpk : NaN, n: c ? c.n : 0 };
     });
   });
@@ -106,7 +111,16 @@ export function buildOverview(st: AnalysisState): Overview {
   const boards = main ? main.A.boards.length : 0;
   const pads = main ? main.A.N : 0;
   const worstGroup = main && main.A.cap && main.A.cap.worst ? main.A.cap.worst : null;
-  return { metrics, groups, heat, pareto, boards, pads, worstGroup, worstMetric: main ? main.k : st.metric };
+  return { conclusion: buildConclusion(main?.A, per, metrics), metrics, groups, heat, pareto, boards, pads, worstGroup, worstMetric: main ? main.k : st.metric };
+}
+
+/** 熱圖要畫的列：高度與高度 % 換算後每個群組的 Cpk 都相同時併成一列，不重複畫兩列一樣的數字 */
+export function heatRows(ov: Pick<Overview, "metrics" | "heat">): { key: string; label: string; cells: HeatCell[] }[] {
+  const rows = ov.heat.map((cells, i) => ({ key: ov.metrics[i].key, label: ov.metrics[i].label, cells }));
+  const h = rows.find((r) => r.key === "height"), p = rows.find((r) => r.key === "hpct");
+  const same = (a: number, b: number) => (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a)) : Number.isFinite(a) === Number.isFinite(b));
+  if (!h || !p || !h.cells.every((c, i) => same(c.cpk, p.cells[i].cpk))) return rows;
+  return rows.filter((r) => r !== p).map((r) => (r === h ? { ...r, label: `${h.label}、${p.label}` } : r));
 }
 
 /** Cpk 熱圖的分級（與概念圖相同：< 1.0、1.0–1.33、≥ 1.33） */

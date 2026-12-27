@@ -1,17 +1,28 @@
 /* 展示層：第 1 層「總覽」——判定、量測項目表、熱區圖與不良類型 */
 import type { ReactNode } from "react";
 import type { MetricSummary, Overview } from "../app/overview.mts";
-import { cpkBand } from "../app/overview.mts";
+import { cpkBand, heatRows } from "../app/overview.mts";
+import { EVIDENCE_LAYER_NAME, evidenceTarget } from "../app/evidence.mts";
+import type { EvidenceTarget } from "../app/evidence.mts";
+import type { FocusedProblem } from "../core/issues.mjs";
 import type { View } from "./engine.mjs";
 import { fmtInt, fmt } from "../app/format.mts";
 
-export function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) => void; onMetric: (m: string) => void; onRelate: () => void; onMode: (code: string) => void }) {
+export function OverviewPage(props: { view: View; onGroup: (g: string, metric: string) => void; onMetric: (m: string) => void; onRelate: () => void; onEvidence: (t: EvidenceTarget) => void; onMode: (code: string) => void }) {
   const { result, overview } = props.view;
   const verdict = result.verdict;
   return (
     <section className="page l1" aria-labelledby="h-l1">
       <h1 id="h-l1" className="sr">1 總覽</h1>
-      <p className="headline" data-testid="headline">
+      {overview.conclusion.length > 0 && (
+        <div className="concl" data-testid="conclusion">
+          <p className="headline">{overview.conclusion[0]}</p>
+          {overview.conclusion.slice(1).map((t) => (
+            <p key={t}>{t}</p>
+          ))}
+        </div>
+      )}
+      <p className={overview.conclusion.length ? "mute" : "headline"} data-testid="headline">
         {result.headline}
       </p>
       <div className="tiles">
@@ -38,7 +49,12 @@ export function OverviewPage(props: { view: View; onGroup: (g: string, metric: s
       <div className="card">
         <div className="card-head">
           <h2>焦點問題（{result.problemCount} 個，依嚴重度）</h2>
-          <span className="mute small">依據 {result.evidenceCount} 項統計證據</span>
+          <span className="mute small">
+            依據 {result.evidenceCount} 項統計證據，點「證據」看清單　
+            <button type="button" className="link" onClick={props.onRelate}>
+              到 4 關聯分析 ›
+            </button>
+          </span>
         </div>
         {result.problems.length === 0 && <p className="mute">未偵測到統計上顯著的問題</p>}
         <ul className="problems">
@@ -47,16 +63,49 @@ export function OverviewPage(props: { view: View; onGroup: (g: string, metric: s
               <span className={"dot " + p.lv} aria-label={p.lv === "ng" ? "嚴重" : p.lv === "warn" ? "警示" : "資訊"} />
               <b>{p.name}</b>
               <span className="ptitle">{p.title}</span>
-              <span className="mute small">{p.count} 項證據</span>
-              <button type="button" className="link" onClick={props.onRelate}>
-                找關聯 ›
-              </button>
+              <Evidence problem={p} onEvidence={props.onEvidence} />
             </li>
           ))}
         </ul>
       </div>
       <p className="mute small">點總表的項目名稱，或熱圖的一格（同時換成該群組），會開到「2 單項分析」；點柏拉圖的一列，會開到「3 板與焊墊細節」的板面位置圖，只標出這種失效模式的位置。</p>
     </section>
+  );
+}
+
+/** 一個焦點問題底下的全部統計證據：編號與「4 關聯分析」、匯出檔相同，每項可開到對應的頁面 */
+function Evidence(props: { problem: FocusedProblem; onEvidence: (t: EvidenceTarget) => void }) {
+  const p = props.problem;
+  return (
+    <details className="evid" data-testid="evidence">
+      <summary>證據 {p.count} 項</summary>
+      <div className="scroll">
+        <table aria-label={`${p.name}的統計證據`}>
+          <tbody>
+            {p.members.map((f) => {
+              const t = evidenceTarget(f);
+              return (
+                <tr key={f.id} data-ev={f.id}>
+                  <td className="mute">#{f.no ?? f.id}</td>
+                  <td>
+                    <span className={"dot " + f.lv} role="img" aria-label={f.lv === "ng" ? "嚴重" : f.lv === "warn" ? "警示" : "資訊"} />
+                  </td>
+                  <td className="evt">
+                    {f.title}
+                    {f.facts && f.facts[0] ? <span className="mute small">{f.facts[0]}</span> : null}
+                  </td>
+                  <td>
+                    <button type="button" className="link" onClick={() => props.onEvidence(t)}>
+                      看 {EVIDENCE_LAYER_NAME[t.layer]} ›
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }
 
@@ -149,6 +198,7 @@ function Heatmap(props: { overview: Overview; onGroup: (g: string, metric: strin
     <div className="card">
       <div className="card-head">
         <h2>項目 × 元件群組 Cpk</h2>
+        {overview.groups.length > 1 && <span className="mute small">群組由左到右：最差項目的 Cpk 由低到高</span>}
       </div>
       <div className="scroll">
         <table className="heat" aria-label="項目乘元件群組 Cpk">
@@ -163,14 +213,13 @@ function Heatmap(props: { overview: Overview; onGroup: (g: string, metric: strin
             </tr>
           </thead>
           <tbody>
-            {overview.heat.map((row, i) => {
-              const m = overview.metrics[i];
+            {heatRows(overview).map((row) => {
               return (
-                <tr key={m ? m.key : i}>
-                  <th scope="row">{m ? m.label : ""}</th>
-                  {row.map((c) => (
+                <tr key={row.key}>
+                  <th scope="row">{row.label}</th>
+                  {row.cells.map((c) => (
                     <td key={c.group} className={"cell " + cpkBand(c.cpk)}>
-                      <button type="button" onClick={() => props.onGroup(c.group, c.metric)} title={`${m ? m.label : ""} · ${c.group}：Cpk ${fmt(c.cpk)}，n=${c.n}`}>
+                      <button type="button" onClick={() => props.onGroup(c.group, c.metric)} title={`${row.label} · ${c.group}：Cpk ${fmt(c.cpk)}，n=${c.n}`}>
                         {fmt(c.cpk)}
                       </button>
                     </td>

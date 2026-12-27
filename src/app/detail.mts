@@ -201,3 +201,8 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     rawLimit: RAW_LIMIT,
   };
 }
+
+/** 板面位置圖的填色：t < 0（比中心低）往低色、t > 0（比中心高）往高色，離中心越遠越深 */
+export function mapFill(t: number): string {
+  return `color-mix(in srgb, var(${t < 0 ? "--lo" : "--hi"}) ${Math.round(Math.abs(t) * 100)}%, var(--panel))`;
+}

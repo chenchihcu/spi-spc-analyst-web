@@ -5,6 +5,7 @@ import type { ChangeEvent } from "react";
 import { withQty, checkTrace, stencilOf, traceFromRecord, traceLine } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import type { ChartKind } from "../app/item.mts";
+import { isChartKind } from "../app/item.mts";
 import type { Run, Scope, NonNormalMode, AoiRow, GrrData, AiEntry } from "./engine.mjs";
 import { runFacts, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
@@ -554,6 +555,14 @@ export function App() {
                   }}
                   onMetric={pickMetric}
                   onRelate={() => go("l4")}
+                  onEvidence={(t) => {
+                    if (t.metric) setMetric(t.metric);
+                    if (t.chart && isChartKind(t.chart)) setChart(t.chart);
+                    if (t.group) setScope((s) => ({ ...s, group: t.group!, comp: null }));
+                    if (t.layer === "l2" && t.pad) setPad(t.pad);
+                    if (t.layer === "l3") { if (t.board) setBoard(t.board); setSpot(t.pad); }
+                    go(t.layer);
+                  }}
                   onMode={(code) => {
                     setMode(code);
                     go("l3");

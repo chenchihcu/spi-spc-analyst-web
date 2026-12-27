@@ -9,7 +9,10 @@ import { binMembers, buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
-import { specTgtFallback } from "../domain/scope.mjs";
+import { calcCpkVal, specTgtFallback } from "../domain/scope.mjs";
+
+/** 盒鬚圖的排列：Ppk 由低到高（最差的在前），算不出 Ppk 的排最後、保持資料順序 */
+const worstFirst = (a) => { const v = (b) => (Number.isFinite(b.ppk) ? b.ppk : Infinity); return [...a].sort((x, y) => { const p = v(x), q = v(y); return p === q ? 0 : p - q; }); };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -186,14 +189,15 @@ function computeCapExtRaw(run, scope, pick) {
   const five = (lab, vals) => ({ lab, n: vals.length, min: vals.length ? vals[0] : NaN, max: vals.length ? vals[vals.length - 1] : NaN, med: vals.length ? quant(vals, 0.5) : NaN, q1: vals.length ? quant(vals, 0.25) : NaN, q3: vals.length ? quant(vals, 0.75) : NaN, out: false });
   let box, boxTotal = 0;
   if (pick.boxBy === "group") {
-    box = A.groups.map((g) => five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)));
+    box = worstFirst(A.groups.map((g) => ({ ...five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)), ppk: calcCpkVal(g.mean, g.sd, specOfGroup(S, g.g, m)) })));
   } else if (pick.boxBy === "pad") {
     const pm = new Map();
     for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
     box = [];
-    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
+    const pg = new Map(A.rows.map((r) => [r.pad, r.group]));
+    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false, ppk: calcCpkVal(mean(vals), sd(vals), specOfGroup(S, pg.get(p), m)) }); }
     boxTotal = box.length;
-    box = box.slice(0, 30);
+    box = worstFirst(box).slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
   // 焊墊 Ppk 排行（前 15）
   const V = advAnalyze(S, A);
@@ -209,7 +213,7 @@ function computeCapExtRaw(run, scope, pick) {
   if (unit === "元件") cacp.pts = cacp.pts.map((p) => ({ ...p, label: compLabel(run, p.key) || p.key }));
   // 滑動視窗 Ppk
   const roll = calcRollingCpkByGroup(A.rows, A.boards, m, specOfRow, pick.win || 5);
-  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, boxTotal: boxTotal || box.length, padCpk, sided, cacp, cacpUnit: unit, roll };
+  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, boxTotal: boxTotal || box.length, boxBySpec: box.some((b) => Number.isFinite(b.ppk)), padCpk, sided, cacp, cacpUnit: unit, roll };
 }
 
 /** 非常態製程能力（只供對照，不影響其他數字）：母體與「2 單項分析」的製程能力相同。
@@ -266,7 +270,7 @@ function computeIssueExtRaw(run, scope, pick) {
   const matrix = ents.map((e) => ({ label: e.label, total: rated(byEnt.get(e.key)), cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
   const diag = {
     boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix, boardTotals: boards.map((b) => rated(byBoard.get(b))), total: rated(total),
-    box: M.box.slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length,
+    box: worstFirst(M.box).slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length, boxBySpec: M.box.some((b) => Number.isFinite(b.ppk)),
     factorLabel: FACT[M.factor] ? FACT[M.factor].label : M.factor, factors: M.factors.map((p) => ({ board: p.board, group: p.group, x: p.x, y: p.y, n: p.n })), factorComparable: M.factorComparable,
     missingMetric: M.missingMetric, missingFactor: M.missingFactor, missingStroke: M.missingStroke, missingBox: M.missingBox, matrixBy: M.by, boxBy: M.boxBy, factor: M.factor,
   };

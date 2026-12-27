@@ -57,15 +57,15 @@ test("F09 verdict=null／na：中性 tone（非 ok）＋「無法判定」", asy
   const { renderToString } = await import("react-dom/server");
   const view = (verdict) => ({
     result: { verdict, headline: "x", problemCount: 0, defectPpm: null, evidenceCount: 0, problems: [] },
-    overview: { worstGroup: null, boards: 1, pads: 6, metrics: [], groups: [], heat: [], pareto: [] },
+    overview: { conclusion: [], worstGroup: null, boards: 1, pads: 6, metrics: [], groups: [], heat: [], pareto: [] },
   });
   const noop = () => {};
   for (const verdict of [null, { level: "na", label: "—" }]) {
-    const html = renderToString(React.createElement(OverviewPage, { view: view(verdict), onGroup: noop, onMetric: noop, onRelate: noop, onMode: noop }));
+    const html = renderToString(React.createElement(OverviewPage, { view: view(verdict), onGroup: noop, onMetric: noop, onRelate: noop, onEvidence: noop, onMode: noop }));
     assert.match(html, /無法判定/, "verdict=" + JSON.stringify(verdict) + " 應顯示無法判定：" + html.slice(0, 400));
     assert.doesNotMatch(html, /class="tile ok"/, "不得亮綠燈（tile ok）");
   }
-  const ok = renderToString(React.createElement(OverviewPage, { view: view({ level: "ok", label: "正常" }), onGroup: noop, onMetric: noop, onRelate: noop, onMode: noop }));
+  const ok = renderToString(React.createElement(OverviewPage, { view: view({ level: "ok", label: "正常" }), onGroup: noop, onMetric: noop, onRelate: noop, onEvidence: noop, onMode: noop }));
   assert.match(ok, /class="tile ok"/, "正常判定仍是 ok");
   assert.match(ok, /正常/);
 });
