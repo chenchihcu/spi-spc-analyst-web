@@ -185,7 +185,7 @@ test("AOI 窗口畫面：門檻達 100% 時寫明分不出好壞，不說未超�
   const r = await renderAoi([{ v: 95, n: 100, ng: 50 }, { v: 105, n: 100, ng: 100 }, { v: 115, n: 100, ng: 50 }]);
   assert.match(r.text, /沒有建議窗口：目標值附近的不良率已高達 66\.7%/);
   assert.match(r.win, /—.*附近不良率過高/);
-  for (const b of Object.values(r.bars)) assert.equal(b.cls, "mute-bar");
+  for (const b of Object.values(r.bars)) { assert.equal(b.cls, "mute-bar"); assert.match(b.tip, /門檻達 100%，未判定/); }
   assert.doesNotMatch(r.text + Object.values(r.bars).map((b) => b.tip).join("\n"), /窗口內|窗口外|未超過門檻|超過門檻 1/);
 });
 
