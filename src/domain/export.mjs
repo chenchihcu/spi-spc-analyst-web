@@ -192,8 +192,12 @@ function issuesXlsx(F,groupBasis=currentGroupBasis()){
     }
     return s;
   }
-  const escXml = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-  let sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`;
+  // C16：清 XML 1.0 非法控制字元（匯入檔名/位號可能帶入），否則 Excel 報損毀；以 � 取代保留位置
+  const escXml = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,"\uFFFD").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  // C16：欄寬依表頭/內容估計（上限 48）＋凍結首列
+  const widths = ISS_CSV_COLS.map((h, c) => Math.min(48, Math.max(10, h.length + 2, ...rows.slice(1, 201).map(r => String(r[c] ?? "").length))));
+  const colsXml = `<cols>${widths.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`;
+  let sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml}<sheetData>`;
   for(let r=0; r<rows.length; r++){
     const rowNum = r + 1;
     sheetXml += `<row r="${rowNum}">`;
@@ -202,7 +206,8 @@ function issuesXlsx(F,groupBasis=currentGroupBasis()){
       const val = row[c];
       const cellRef = colRef(c) + rowNum;
       if(val == null || val === "") continue;
-      if(r > 0 && typeof val === "string" && /^[+-]?\d+(?:\.\d+)?%$/.test(val.trim())){
+      // C16：% 字串只在已知數值欄（observed/limit）轉數值百分比，其他欄的「50%」是文字標籤不轉型
+      if(r > 0 && (c === 13 || c === 14) && typeof val === "string" && /^[+-]?\d+(?:\.\d+)?%$/.test(val.trim())){
         const num = parseFloat(val) / 100;
         sheetXml += `<c r="${cellRef}" s="1"><v>${num}</v></c>`;
       } else if(typeof val === "number" && isFinite(val)){

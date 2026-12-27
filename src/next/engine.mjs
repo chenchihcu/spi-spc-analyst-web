@@ -481,7 +481,10 @@ function grrSampleRaw(run) { setScope(run, FULL, {}); return parseGRR(sampleGRR(
  *  kind：iss-md／iss-csv／iss-xlsx／stats-csv／board-csv／def-csv／rep-md 隨分析範圍；dfm-csv／dfm-md／correction-json 為全板；cmp-md 用 opts.cmp 的兩個回合（全板）。
  *  opts：{ metric, src（來源紀錄的工單）, place（已套用的座標檔 {part, rev}）, runName, cmp: {a, b, metric} } */
 export async function exportFile(run, scope, kind, opts = {}) {
-  S.ai = opts.ai || ""; // 報告的 AI 段落與 AI 診斷報告用這個回合在新版面得到的 AI 結果
+  // F06/C10：AI 結論帶產生時 scopeKey/範圍/metric/模型/時間戳記進報告與匯出，不用匯出當下設定冒充
+  const aiEntry = opts.ai && typeof opts.ai === "object" && opts.ai.text ? opts.ai : null;
+  const aiStamp = aiEntry ? `（產生時範圍：${aiEntry.scopeLabel || aiEntry.scopeKey}；項目：${aiEntry.metric}；模型：${aiEntry.model}；產生時間：${new Date(aiEntry.at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}）` : "";
+  S.ai = aiEntry ? `${aiStamp}\n\n${aiEntry.text}` : (typeof opts.ai === "string" ? opts.ai : "");
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
   const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
@@ -528,7 +531,7 @@ export async function exportFile(run, scope, kind, opts = {}) {
     case "dfm-md": return XP.dfmMdFile(opts.runName || run.name, dfmTable(S));
     case "correction-json": return XP.correctionJsonFile();
     case "rep-md": return reportMdFile(opts.place || null, run.name, opts.src || null);
-    case "ai-md": return aiMdFile(run.name);
+    case "ai-md": return aiMdFile(run.name, aiEntry);
     default: throw new Error("未知匯出項目：" + kind);
   }
 }
@@ -617,9 +620,11 @@ export function aiSetup() {
   return { provider: act, label: meta.label, model: effectiveModelOf(cfg.providers[act], act) };
 }
 /** 經網站的 AI 服務分析：送出範圍內的統計摘要（不含原始量測值），串流回傳 */
-export function runAi(run, scope, o) {
+export async function runAi(run, scope, o) {
   prepAi(run, scope, o.metric);
-  return aiAnalyzeStream({ anon: o.anon, runName: run.name, signal: o.signal, onStatus: o.onStatus, onText: o.onText });
+  const r = await aiAnalyzeStream({ anon: o.anon, runName: run.name, signal: o.signal, onStatus: o.onStatus, onText: o.onText });
+  // F06/C10：回傳實際使用的模型（備援切換後以 S.aiModel 為準），供產生時戳記
+  return { ...r, model: S.aiModel || "" };
 }
 /** 在 claude.ai 頁面內請 Claude 分析時的提示詞（與現行版相同） */
 function aiPromptOfRaw(run, scope, metric) {

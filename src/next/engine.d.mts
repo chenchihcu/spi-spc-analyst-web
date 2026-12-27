@@ -272,6 +272,7 @@ export interface DoeView {
   facs?: { k: string; label: string; unit: string }[];
   eff?: { k: string; label: string; unit: string; lv: number[]; means: number[]; se?: (number | null)[]; effect: number; p: number }[];
   combos?: { fv: string; n: number; vol: number; cv: number; def: number }[];
+  inconsistent?: { board: string; factor: string; values: number[] }[];
   inter?: { insufficient: true; reason: string } | { insufficient: false; pairs: { a: string; ua: string; b: string; ub: string; levelsA: number[]; series: { levelB: number; means: (number | null)[]; se?: (number | null)[] }[]; F: number; p: number; significant: boolean; noTestReason: string }[] };
 }
 export function computeDoe(run: Run, resp: string): DoeView;
@@ -279,10 +280,10 @@ export function doeSampleRun(): Run;
 export type GrrData = { rows: unknown[]; metrics: string[]; /** 讀不出數字而略過的非空值 */ skipped?: number };
 export function grrFromText(text: string): GrrData;
 export function grrSample(run: Run): GrrData;
-export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
+export interface GrrView { metric: string; metrics: string[]; tol: number | null; err?: string; note?: string; degenerate?: boolean; a?: number; b?: number; n?: number; ev?: number; av?: number; inter?: number; grr?: number; pv?: number; tv?: number; pctTV?: number; pctTol?: number | null; ndc?: number; pInt?: number; pooled?: boolean; model?: string; truncated?: number }
 export function computeGrr(run: Run, grr: GrrData, metric: string): GrrView;
 export type ExportKind = "iss-md" | "iss-csv" | "iss-xlsx" | "stats-csv" | "board-csv" | "def-csv" | "dfm-csv" | "dfm-md" | "correction-json" | "rep-md" | "cmp-md" | "ai-md" | "rep-pdf" | "rep-pdf-lite" | "snap-3d";
-export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string; lot?: string; part?: string; side?: string; sha256?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null; ai?: string; board?: string | null }): Promise<{ filename: string; data: string | Uint8Array | Blob; note?: string } | null>;
+export function exportFile(run: Run, scope: Scope, kind: ExportKind, opts?: { metric?: string; src?: { supplierWo?: string; outsourceWo?: string; lot?: string; part?: string; side?: string; sha256?: string } | null; place?: { part: string; rev: string } | null; runName?: string; cmp?: { a: Run; b: Run; metric: string } | null; ai?: AiEntry | null; board?: string | null }): Promise<{ filename: string; data: string | Uint8Array | Blob; note?: string } | null>;
 export function mailFacts(run: Run, scope: Scope, src?: { part?: string; lot?: string } | null): import("../app/mail.mts").MailFacts;
 export const LIFECYCLE_TEXT: Record<string, string>;
 export function browserDownload(filename: string, data: string | Uint8Array | Blob): void;
@@ -349,8 +350,10 @@ export function createViewer(three: unknown, el: HTMLElement, on: { onPick?: (i:
 export function diag3D(d: unknown): string | null;
 export function boardVsAll(run: Run, scope: Scope, metric: string, board: string | null): { metric: string; groups: string[]; all: (number | null)[]; board: (number | null)[] };
 export type AiSel = { provider: string; label: string; model: string };
+/** F06/C10：AI 結論綁產生當下的範圍/metric/模型/時間，換範圍不得冒充目前診斷、匯出帶產生時戳記 */
+export interface AiEntry { text: string; scopeKey: string; scopeLabel: string; metric: string; model: string; at: number }
 export function aiSetup(): AiSel;
-export function runAi(run: Run, scope: Scope, o: { metric: string; anon: boolean; signal: AbortSignal; onStatus: (t: string) => void; onText: (t: string) => void }): Promise<{ text: string }>;
+export function runAi(run: Run, scope: Scope, o: { metric: string; anon: boolean; signal: AbortSignal; onStatus: (t: string) => void; onText: (t: string) => void }): Promise<{ text: string; model?: string }>;
 export function aiPromptOf(run: Run, scope: Scope, metric: string): string;
 export function aiServerInfo(provider?: string): Promise<{ ok?: boolean; error?: string; logPayload?: boolean; hasServerKey?: boolean; usage?: unknown; model?: string; [k: string]: unknown }>;
 export function mdLite(t: string): string;

@@ -49,8 +49,12 @@ function grrAnalyze(rows,m,tol,opts={}){const R=rows.filter(r=>r[m]!=null),parts
     model="單因子模型（單一操作員）";
   }
   const vGRR=vRep+vOp+vInt,vTV=vGRR+vPart,s=Math.sqrt;
+  // B23：vGRR=0（重複量測完全相同）ndc 不得 Infinity、vTV=0 pctTV 不得 NaN 假成功——退化狀態揭露，ndc 以焊墊數為上限概念夾值
+  const degenerate=vGRR===0||vTV===0;
+  const note=vTV===0?"全部量測值相同（總變異為零），GR&R 退化、無法判定量測系統":vGRR===0?"重複量測變異為零（GR&R 退化），ndc 為上限示意、請確認量測解析度與資料是否為真實重複量測":"";
   return{a,b,n,ev:s(vRep),av:s(vOp),inter:s(vInt),grr:s(vGRR),pv:s(vPart),tv:s(vTV),
-    pctTV:100*s(vGRR/vTV),pctTol:tol>0?100*6*s(vGRR)/tol:NaN,ndc:Math.floor(1.41*s(vPart/vGRR)),
+    pctTV:vTV>0?100*s(vGRR/vTV):NaN,pctTol:tol>0?100*6*s(vGRR)/tol:NaN,
+    ndc:vGRR>0?Math.floor(1.41*s(vPart/vGRR)):(vPart>0?a:0),degenerate,note,
     pInt,pooled,model,truncated,truncCells};
 }
 export { grrAnalyze, parseGRR, sampleGRR };

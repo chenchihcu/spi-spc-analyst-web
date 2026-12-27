@@ -29,6 +29,10 @@ function sampleAOI(st){const r=rng(777),out=["Board,Pad,Component,Result,Defect"
     const ng=r()<p,code=!ng?"":x.volume<85?"空焊／少錫":x.area>118?"連錫":"偏移";out.push([x.board,x.pad,x.comp,ng?"NG":"OK",code].join(","))}
   return out.join("\n")}
 function aoiCorr(st,aoi,m,bw){
+  // B23：分箱寬度非正有限值會讓 bins 迴圈無限/退化，入口 fail-closed 回 err；舊呼叫未傳 bw/m 用預設（volume/10），不誤擋交集比對
+  if(bw===undefined)bw=10;
+  if(m===undefined)m="volume";
+  if(!(typeof bw==="number"&&isFinite(bw)&&bw>0))return{err:"分箱寬度須為正數",n:0,matched:0,boardsAOI:0,boardsMatched:0};
   if(Array.isArray(st)&&!aoi){aoi=st;st=S;}
   else if(Array.isArray(st)&&Array.isArray(aoi)){
     const isStAOI=st.some(x=>x.ng!=null||x.code!=null);

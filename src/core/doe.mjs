@@ -12,16 +12,21 @@ function doeAnalyze(st,resp){const R=st.rows,facs=Object.keys(FACT).filter(k=>R.
   for(const r of R)if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,padThk(r,st));else delete r.hpct;
   const boards=[...new Set(R.map(r=>r.board))],tv=specTgtFallback(st.specs.volume,100);
   const RB=new Map();for(const r of R){let l=RB.get(r.board);if(!l)RB.set(r.board,l=[]);l.push(r)}
-  const B=boards.map(b=>{const rs=RB.get(b)||[],fv={};facs.forEach(k=>{const x=rs.find(r=>r[k]!=null);fv[k]=x?x[k]:null});
+  // B23：板內因子不一致（同板多個不同值）不得靜默取首值——該板排除並揭露，避免因子張冠李戴
+  const inconsistent=[];
+  const B=boards.map(b=>{const rs=RB.get(b)||[],fv={};let bad=false;
+    facs.forEach(k=>{const vals=[...new Set(rs.map(r=>r[k]).filter(v=>v!=null))];fv[k]=vals.length?vals[0]:null;
+      if(vals.length>1){bad=true;inconsistent.push({board:b,factor:k,values:vals})}});
+    if(bad)return null;
     const v=rs.map(r=>r.volume).filter(v=>v!=null),hp=rs.map(r=>r.hpct).filter(v=>v!=null);
     const y={vol:v.length?mean(v):NaN,cv:v.length>1?sd(v)/mean(v)*100:NaN,def:rs.filter(r=>classify(r,st.specs,st).length).length/rs.length*100,hp:hp.length?mean(hp):NaN};return{b,fv,y}})
-    .filter(x=>facs.every(k=>x.fv[k]!=null));
+    .filter(x=>x&&facs.every(k=>x.fv[k]!=null));
   const ok=B.filter(x=>isFinite(x.y[resp]));if(ok.length<4)return null;
   const eff=facs.map(k=>{const lv=[...new Set(ok.map(x=>x.fv[k]))].sort((a,b)=>a-b),grp=lv.map(l=>ok.filter(x=>x.fv[k]===l).map(x=>x.y[resp]));const a=anova1(grp);
     return{k,lv,means:grp.map(mean),se:grp.map(g=>g.length>1?sd(g)/Math.sqrt(g.length):null),n:grp.map(g=>g.length),F:a.F,p:a.p,effect:mean(grp[grp.length-1])-mean(grp[0])}}).sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect));
   const cmb={};ok.forEach(x=>{const key=facs.map(k=>x.fv[k]).join("|");(cmb[key]=cmb[key]||{fv:x.fv,ys:[]}).ys.push(x.y)});
   const combos=Object.values(cmb).map(c=>{const g=k=>mean(c.ys.map(y=>y[k]));const vol=g("vol"),cv=g("cv"),def=g("def");
     return{fv:c.fv,n:c.ys.length,vol,cv,def,hp:g("hp"),resp:mean(c.ys.map(y=>y[resp])),score:Math.abs(vol-tv)/10+(isFinite(cv)?cv/5:0)+def}}).sort((a,b)=>a.score-b.score);
-  return{facs,eff,combos,n:ok.length,interaction:calcDoeInteraction(ok,resp,facs)}}
+  return{facs,eff,combos,n:ok.length,inconsistent,interaction:calcDoeInteraction(ok,resp,facs)}}
 
 export { FACT, RESP, doeAnalyze };

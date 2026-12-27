@@ -5,7 +5,7 @@ import type { ChangeEvent } from "react";
 import { withQty, checkTrace, stencilOf, traceFromRecord, traceLine } from "../app/trace.mts";
 import type { TraceInfo } from "../app/trace.mts";
 import type { ChartKind } from "../app/item.mts";
-import type { Run, Scope, NonNormalMode, AoiRow, GrrData } from "./engine.mjs";
+import type { Run, Scope, NonNormalMode, AoiRow, GrrData, AiEntry } from "./engine.mjs";
 import { runFacts, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
 import { ChartTip } from "./charts.tsx";
@@ -222,8 +222,9 @@ export function App() {
   }
 
   const [aoiMap, setAoiMap] = useState<Record<number, AoiRow[] | null>>({});
-  const [grr, setGrr] = useState<GrrData | null>(null);
-  const [aiMap, setAiMap] = useState<Record<number, string>>({});
+  // F05：GRR 比照 AOI 綁 run.id，切回合不串上一回合的重複量測資料
+  const [grrMap, setGrrMap] = useState<Record<number, GrrData | null>>({});
+  const [aiMap, setAiMap] = useState<Record<number, AiEntry>>({});
   const [showUpload, setShowUpload] = useState(false);
   const [showSpec, setShowSpec] = useState(false);
   const [showStencil, setShowStencil] = useState(false);
@@ -541,8 +542,9 @@ export function App() {
           )}
           {layer !== "load" && run && started && calcErr == null && <ScopeBar run={run} scope={scope} setScope={setScope} view={view} />}
           {layer !== "load" && run && calc.pending && (view ? <CalcNote /> : <CalcCard rows={run.rows.length} />)}
+          {/* F04：計算中舊結果 inert（不可點/不可聚焦）+ pointer-events:none，避免在舊範圍結果上操作 */}
           {layer !== "load" && run && view && (
-            <div className={"calc-body" + (calc.pending ? " busy" : "")} aria-busy={calc.pending}>
+            <div className={"calc-body" + (calc.pending ? " busy" : "")} aria-busy={calc.pending} inert={calc.pending}>
               {layer === "l1" && (
                 <OverviewPage
                   view={view}
@@ -599,7 +601,7 @@ export function App() {
               )}
               {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
               {layer === "report" && (
-                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, srcOf: (id) => (meta[id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || "", setAi: (t) => setAiMap((o) => ({ ...o, [run.id]: t })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr, setGrr, onDoeSample: addDoeSample }} />
+                <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, srcOf: (id) => (meta[id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || null, setAi: (e) => setAiMap((o) => ({ ...o, [run.id]: e })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr: grrMap[run.id] || null, setGrr: (g) => setGrrMap((o) => ({ ...o, [run.id]: g })), onDoeSample: addDoeSample }} />
               )}
             </div>
           )}

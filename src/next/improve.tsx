@@ -358,6 +358,11 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
           <p className="mute small" data-testid="doe-state">
             {D.n} 片板 · {D.facs ? D.facs.length : 0} 個因子
           </p>
+          {D.inconsistent && D.inconsistent.length > 0 && (
+            <p className="err small" data-testid="doe-inconsistent">
+              板內因子不一致已排除：{D.inconsistent.map((x) => `${x.board} ${x.factor}（${x.values.join("／")}）`).join("；")}。請確認該板印刷參數記錄。
+            </p>
+          )}
           <div className="scroll">
             <table aria-label="各因子主效應" data-testid="doe-eff">
               <thead>
@@ -501,6 +506,7 @@ function GrrResult(props: { R: GrrView }) {
   const tol = R.tol ?? NaN;
   return (
     <>
+      {R.note ? <p className="err small" data-testid="grr-degenerate">{R.note}</p> : null}
       <p className="mute small" data-testid="grr-state">
         {R.a} 個焊墊 × {R.b} 位操作員 × {R.n} 次 · 採用：{R.model}
         {R.truncated ? `（已截斷 ${R.truncated} 筆以平衡資料）` : ""}

@@ -209,15 +209,15 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
           ) : (
             <>
               <div className="cloud-bar">
-                <input type="search" placeholder="搜尋料號、版次、面別、批號、工單、量測日期、檔名、上傳者" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋記錄庫" />
-                <select value={life} onChange={(e) => setLife(e.target.value)} aria-label="狀態">
+                <input type="search" placeholder="搜尋料號、版次、面別、批號、工單、量測日期、檔名、上傳者" value={q} onChange={(e) => { setQ(e.target.value); setSel(new Set()); setDelWarn(null); }} aria-label="搜尋記錄庫" />
+                <select value={life} onChange={(e) => { setLife(e.target.value); setSel(new Set()); setDelWarn(null); }} aria-label="狀態">
                   <option value="">全部狀態</option>
                   {Object.entries(LIFE).map(([k, [t]]) => (
                     <option key={k} value={k}>{t}</option>
                   ))}
                 </select>
                 {tab !== "layout" && (
-                  <select value={sort} onChange={(e) => setSort(e.target.value as "" | "measured" | "part")} aria-label="排序">
+                  <select value={sort} onChange={(e) => { setSort(e.target.value as "" | "measured" | "part"); setSel(new Set()); setDelWarn(null); }} aria-label="排序">
                     <option value="">上傳時間（新→舊）</option>
                     {tab === "spi" && <option value="measured">量測日期（新→舊）</option>}
                     <option value="part">料號、版次、面別（A→Z）</option>
@@ -228,7 +228,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
               {tab === "spi" && placeFilter && (
                 <p className="note small" data-testid="place-filter">
                   只看使用座標檔 {placeFilter.label} 的量測{" "}
-                  <button type="button" className="btn ghost" onClick={() => setPlaceFilter(null)}>看全部量測</button>
+                  <button type="button" className="btn ghost" onClick={() => { setPlaceFilter(null); setSel(new Set()); setDelWarn(null); }}>看全部量測</button>
                 </p>
               )}
               <div style={{ display: "contents" }} onChange={() => { regTouched.current = true; }}>
@@ -308,7 +308,10 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                     className="btn danger"
                     disabled={busy}
                     onClick={async () => {
-                      if (!window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？刪除後 30 天內，管理者可以在「已刪除」救回；滿 30 天永久刪除。`)) return;
+                      // F08：刪除確認列出全部待刪名單（含已被篩選隱藏者），不只報筆數
+                      const delNames = (all || []).filter((r) => sel.has(r.id)).map((r) => r.name || [r.part, r.lot].filter(Boolean).join(" ") || r.id);
+                      const hiddenN = sel.size - delNames.length;
+                      if (!window.confirm(`確定刪除選取的 ${sel.size} 筆紀錄？\n\n待刪名單：\n${delNames.join("\n")}${hiddenN > 0 ? `\n（另 ${hiddenN} 筆不在目前清單中）` : ""}\n\n刪除後 30 天內，管理者可以在「已刪除」救回；滿 30 天永久刪除。`)) return;
                       const ids = [...sel];
                       const places = (all || []).filter((r) => r.kind === "place" && sel.has(r.id));
                       if (places.length) {

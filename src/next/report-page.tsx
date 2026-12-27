@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { TraceInfo } from "../app/trace.mts";
 import { traceLine } from "../app/trace.mts";
-import type { AoiRow, GrrData, AiSel, Run, Scope, View } from "./engine.mjs";
+import type { AoiRow, GrrData, AiSel, AiEntry, Run, Scope, View } from "./engine.mjs";
 import { compLabel } from "./engine.mjs";
 import type { Trend } from "../app/compare.mts";
 import { METRICS } from "../domain/state.mjs";
@@ -21,7 +21,7 @@ const pair = (a: number, b: number, d = 2) => (Number.isFinite(a) || Number.isFi
 
 /** 比較與報告：兩個回合的比較（全板），以及目前回合與範圍的分析報告（可列印或存成 PDF） */
 interface LabProps { aoi: AoiRow[] | null; setAoi: (a: AoiRow[] | null) => void; grr: GrrData | null; setGrr: (g: GrrData | null) => void; onDoeSample: () => void }
-interface OutProps { src: RunSource | null; srcOf: (id: number) => RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: string; setAi: (t: string) => void; aiSel: AiSel; onOpenSettings?: () => void }
+interface OutProps { src: RunSource | null; srcOf: (id: number) => RunSource | null; place: { part: string; rev: string } | null; ready: boolean; canShare: boolean; ai: AiEntry | null; setAi: (e: AiEntry) => void; aiSel: AiSel; onOpenSettings?: () => void }
 interface CmpSel { a: number | null; b: number | null; m: string }
 
 /** 回合比較的 A、B 與 Ppk 項目：沒選或選到不存在的回合時，依序取有規格的回合 */
@@ -64,7 +64,7 @@ export function ReportPage(props: { run: Run; runs: Run[]; trace: TraceInfo; not
       ) : tab === "lab" ? (
         <LabPanel run={props.run} runs={props.runs} {...props.lab} />
       ) : tab === "ai" ? (
-        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} text={props.out.ai} setText={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
+        <AiPanel run={props.run} scope={props.scope} metric={props.metric} ready={props.out.ready} entry={props.out.ai} setEntry={props.out.setAi} onSite={props.out.canShare} setup={props.out.aiSel} onOpenSettings={props.out.onOpenSettings} />
       ) : tab === "export" ? (
         <ExportPanel trace={props.trace} run={props.run} scope={props.scope} metric={props.metric} aoi={props.lab.aoi} cmp={pc.a && pc.b ? { a: pc.a, b: pc.b, metric: pc.metric, srcs: [props.out.srcOf(pc.a.id), props.out.srcOf(pc.b.id)] } : null} src={props.out.src} place={props.out.place} ready={props.out.ready} canShare={props.out.canShare} ai={props.out.ai} />
       ) : (

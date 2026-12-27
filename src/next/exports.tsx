@@ -99,7 +99,7 @@ export function ExportPanel(props: {
   aoi: AoiRow[] | null;
   cmp: CmpPick | null;
   canShare: boolean;
-  ai: string;
+  ai: import("./engine.mjs").AiEntry | null;
   trace: { part: string; lot: string };
 }) {
   const [msg, setMsg] = useState("");
@@ -174,6 +174,11 @@ export function ExportPanel(props: {
               此回合來自雲端紀錄，每次匯出前都會重新確認紀錄狀態；不是有效紀錄時要再確認一次，檔名會加註紀錄狀態。
             </p>
           )}
+          {props.ai?.text && (
+            <p className="mute small" data-testid="ai-stamp">
+              AI 診斷產生時範圍：{props.ai.scopeLabel}；項目：{props.ai.metric}；模型：{props.ai.model}；產生時間：{new Date(props.ai.at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}。匯出帶此產生時戳記，與目前範圍不同時不代表目前範圍的診斷。
+            </p>
+          )}
           {GROUPS.map((g) => (
             <div className="card" key={g.title}>
               <div className="card-head">
@@ -182,7 +187,7 @@ export function ExportPanel(props: {
               </div>
               <ul className="exp-list">
                 {g.items.map((it) => {
-                  const off = (it.kind === "cmp-md" && !props.cmp) || (it.kind === "ai-md" && !props.ai);
+                  const off = (it.kind === "cmp-md" && !props.cmp) || (it.kind === "ai-md" && !props.ai?.text);
                   return (
                     <li key={it.kind}>
                       <span className="exp-info">
@@ -220,6 +225,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<ShareItem[] | null>(null);
+  const [mineCursor, setMineCursor] = useState<string | null>(null);
   const [mineErr, setMineErr] = useState("");
   const f = (u: string, i?: RequestInit) => fetch(u, i);
   const kb = Math.max(1, Math.round(props.run.rows.length * SHARE_KB_PER_ROW));
@@ -276,12 +282,14 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
     }
   }
 
-  async function loadMine() {
+  async function loadMine(more = false) {
     setMineErr("");
     try {
-      setMine(await myShares(f));
+      const page = await myShares(f, more ? mineCursor : null);
+      setMine(more && mine ? [...mine, ...page.items] : page.items);
+      setMineCursor(page.nextCursor);
     } catch (e) {
-      setMine(null);
+      if (!more) setMine(null);
       setMineErr("無法載入分享清單：" + errText(e));
     }
   }
@@ -299,13 +307,13 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
       ) : (
         <>
           <p className="small" data-testid="share-desc">
-            分享「{props.run.name}」（約 {kb} KB），連結將含：{disclosure.join("；")}。
+            分享「{props.run.name}」（約 {kb} KB），連結將含：{disclosure.join("；")}。任何取得連結者免登入可讀（持連結即可開啟），請只傳給需要的人；30 天內有效，可隨時在「我的分享連結」撤銷。
           </p>
           <div className="charts">
             <button type="button" className="btn" onClick={make} disabled={busy || !props.ready || props.run.rows.length === 0} data-testid="share-make">
               {busy ? "處理中…" : "建立分享連結"}
             </button>
-            <button type="button" className="btn" onClick={loadMine} disabled={busy} data-testid="share-mine">
+            <button type="button" className="btn" onClick={() => loadMine()} disabled={busy} data-testid="share-mine">
               我的分享連結
             </button>
           </div>
@@ -346,7 +354,7 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
                       return (
                         <tr key={s.id}>
                           <td>{fmtDate(s.created)}</td>
-                          <td>{s.name}</td>
+                          <td>{s.name}{s.legacy ? <span className="pill warn">舊格式連結</span> : null}</td>
                           <td className="num">{(s.bytes / 1024).toFixed(0)} KB</td>
                           <td>{fmtDate(s.exp)}</td>
                           <td>{s.revoked ? <span className="pill ng">已撤銷</span> : live ? <span className="pill ok">有效</span> : <span className="pill warn">已過期</span>}</td>
@@ -364,6 +372,12 @@ function SharePanel(props: { run: Run; scope: Scope; metric: string; aoi: AoiRow
                     })}
                   </tbody>
                 </table>
+                {mineCursor && (
+                  <button type="button" className="btn" onClick={() => loadMine(true)} disabled={busy} data-testid="share-more">
+                    載入更舊的分享（清單每頁 50 筆，更舊的仍可撤銷）
+                  </button>
+                )}
+                {mine.some((s) => s.legacy) && <p className="mute small">「舊格式連結」是舊版建立的分享，仍有效至到期或撤銷；撤銷後即失效。</p>}
               </div>
             ))}
         </>
