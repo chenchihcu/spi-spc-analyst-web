@@ -2,7 +2,7 @@
 import type { Analysis } from "./analyze.mjs";
 import type { AnalysisState } from "../domain/state.mjs";
 
-export interface WelchResult { ma: number; mb: number; t: number; df: number; p: number }
+export interface WelchResult { ma: number; mb: number; t: number; df: number; p: number; /** Cohen's d 效應量（合併標準差）；零變異均值不同為 ±Infinity */ d: number }
 export interface WipeRow { k: number; n: number; mean: number; sd: number; p: number }
 export interface Advanced {
   /** 刮刀方向比較（Welch t）；資料不足時為 null，原因在 strokeWhy */

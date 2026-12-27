@@ -4,6 +4,7 @@ import type { DeepExt, StatsList } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
 import { Bars, Boxes, Legend, Lines, Parallel, Radar, Scatter, Vectors } from "./charts.tsx";
 import { fmt, fmtP } from "../app/format.mts";
+import { bullseyeLim } from "../../lib/spi-stats-ext.mjs";
 import { Stagger } from "./use-calc.tsx";
 
 const short = (k: string) => (METRICS[k] ? METRICS[k].short : k);
@@ -177,7 +178,7 @@ function OrientCard(props: { x: DeepExt }) {
         {fmt(o.diff, 2)} {u} · p = {fmtP(o.p)} · d = {fmt(o.cohenD, 2)}
       </p>
       <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} tip={(i) => `${items[i].lab}：平均 ${fmt(items[i].st.mean, 2)} ${u}，95% 信賴區間 ${fmt(items[i].st.mean - items[i].st.ciHalf, 2)}–${fmt(items[i].st.mean + items[i].st.ciHalf, 2)} ${u}`} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" table={{ head: ["", "平均", "95% 信賴區間"], rows: items.map((i) => [i.lab, fmt(i.st.mean, 2), `${fmt(i.st.mean - i.st.ciHalf, 2)}–${fmt(i.st.mean + i.st.ciHalf, 2)}`]) }} />
-      <Legend>框為平均 ± 95% 信賴區間，中線為平均（{u}）</Legend>
+      <Legend>框為平均 ± 95% 信賴區間，中線為平均（{u}）；樣本單位為焊墊（各板先平均、只比較同一群組內兩種方向並扣除群組水準，與問題偵測同一口徑）</Legend>
     </div>
   );
 }
@@ -193,15 +194,9 @@ function BullCard(props: { x: DeepExt }) {
         <Na testid="bull-na">{b.reason || "無有效 X／Y 偏移資料"}</Na>
       </div>
     );
-  // 範圍：與現行版相同，取散點、規格框與橢圓的最大絕對值 × 1.12
-  let maxAbs = 20;
-  const bump = (p: { x: number; y: number }) => { if (Number.isFinite(p.x)) maxAbs = Math.max(maxAbs, Math.abs(p.x)); if (Number.isFinite(p.y)) maxAbs = Math.max(maxAbs, Math.abs(p.y)); };
-  if (b.specBox) { bump({ x: b.specBox.x0, y: b.specBox.y0 }); bump({ x: b.specBox.x1, y: b.specBox.y1 }); }
-  b.scatter.forEach(bump);
+  // A12：軸範圍與 PDF cfg 共用 bullseyeLim（散點/規格框/橢圓最大絕對值 × 1.12）
   const split = b.strokeSplit && b.strokeSplit.valid ? b.strokeSplit : null;
-  const ells = split ? [split.fwd, split.rev] : [b.overall];
-  for (const e of ells) if (e) e.ellipse.forEach(bump);
-  const lim = Math.ceil(maxAbs * 1.12);
+  const lim = bullseyeLim(b);
   // 畫面最多畫約 1500 點（橢圓與質心仍以全量計算）
   const step = Math.max(1, Math.ceil(b.scatter.length / 1500)), shown = b.scatter.filter((_, i) => i % step === 0);
   const paths = [
@@ -231,7 +226,7 @@ function BullCard(props: { x: DeepExt }) {
 function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => void }) {
   const p = props.x.prof, u = props.x.unit;
   const [split, setSplit] = useState(false);
-  const sl = (ax: DeepExt["prof"]["xAxis"]) => (!ax || ax.degenerate ? "—" : `${ax.slopePer100mm >= 0 ? "+" : ""}${fmt(ax.slopePer100mm, 2)} ${u}/100mm（p = ${fmtP(ax.p)}）`);
+  const sl = (ax: DeepExt["prof"]["xAxis"]) => (!ax || ax.degenerate ? "—" : `${ax.slopePer100mm >= 0 ? "+" : ""}${fmt(ax.slopePer100mm, 2)} ${u}/100mm（p = ${fmtP(ax.p)}，r² = ${fmt((ax.r2 ?? 0) * 100, 1)}%）`);
   const lines = (ax: NonNullable<DeepExt["prof"]["xAxis"]>, name: string) => (
     <Lines xTitle={`${name} 座標 (mm)`}
       labels={ax.bins.map((b) => fmt(b.center, 1) + " mm")}
@@ -264,7 +259,7 @@ function ProfCard(props: { x: DeepExt; bins: number; setBins: (b: number) => voi
       ) : (
         <>
           <p className="small" data-testid="prof-summary">
-            座標：{p.coordLevel === "pad" ? "實體焊墊" : "元件中心"} · X 斜率 {sl(p.xAxis)} · Y 斜率 {sl(p.yAxis)}
+            座標：{p.coordLevel === "pad" ? "實體焊墊" : "元件中心"} · X 斜率 {sl(p.xAxis)} · Y 斜率 {sl(p.yAxis)} · 樣本單位為逐列（{p.n} 列＝{p.nBoards} 板 × {p.nPads} 焊墊），同一焊墊跨板重複，p 偏小，判讀以斜率與 r² 為主
           </p>
           <div className="vstack">
             <div>
@@ -295,7 +290,7 @@ function StrokeCard(props: { x: DeepExt }) {
       {ok ? (
         <>
           <p className="small" data-testid="stroke-summary">
-            <span className={"pill " + (s.p < 0.05 ? "warn" : "ok")}>{s.p < 0.05 ? "有顯著差異" : "無顯著差異"}</span> 差值 {fmt(s.ma - s.mb, 2)} {METRICS[m] ? METRICS[m].unit : ""}，t = {fmt(s.t, 2)}，df = {fmt(s.df, 1)}，p = {fmtP(s.p)}
+            <span className={"pill " + (s.p < 0.05 ? "warn" : "ok")}>{s.p < 0.05 ? "有顯著差異" : "無顯著差異"}</span> 差值 {fmt(s.ma - s.mb, 2)} {METRICS[m] ? METRICS[m].unit : ""}，t = {fmt(s.t, 2)}，df = {fmt(s.df, 1)}，p = {fmtP(s.p)}，效應量 Cohen's d = {Number.isFinite(s.d) ? fmt(s.d, 2) : s.d > 0 ? "∞（組內零變異）" : s.d < 0 ? "−∞（組內零變異）" : "—"}
           </p>
           <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} yTitle={METRICS[m] ? METRICS[m].unit : undefined} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" table={{ head: ["", "平均", "95% 信賴區間"], rows: [[s.labels[0], fmt(s.ma, 2), `${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}`], [s.labels[1], fmt(s.mb, 2), `${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`]] }} />
           <Legend>框為平均 ± 95% 信賴區間，中線為平均</Legend>

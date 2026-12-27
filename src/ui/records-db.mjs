@@ -88,6 +88,6 @@ function layoutQueueError(ready){
 function correctionChoices(all,rec){return(all||[]).filter(x=>x.kind==="spi"&&x.lifecycle==="active"&&x.part===rec.part&&x.rev===rec.rev&&x.side===rec.side&&x.id!==rec.id)}
 function upLayInfoText(p){if(!p)return"";if(p.error)return"";
   const b=p.bbox,size=b?`範圍 ${(b[2]-b[0]).toFixed(1)} × ${(b[3]-b[1]).toFixed(1)} mm`:"";
-  const n=p.padCount?`${p.padCount.toLocaleString()} 個焊墊`:`${p.draws.length.toLocaleString()} 條線段`;
+  const n=p.padCount?`${p.padCount.toLocaleString("zh-Hant")} 個焊墊`:`${p.draws.length.toLocaleString("zh-Hant")} 條線段`;
   return[n,size,`單位 ${p.unit}`,...p.warnings].filter(Boolean).join("，")}
 export { adminUsersList, setAdminRole, correctionChoices, layoutQueueError, LocalRec, RecDB, recCheck, recordView, saveBytes, sha256Hex, srcLine, upLayInfoText };

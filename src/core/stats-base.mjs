@@ -2,7 +2,7 @@
 import { computePadCoverage, validateKbRulesPayload } from "../../lib/windows-parity.mjs";
 import { f } from "./num-fmt.mjs";
 import { METRICS, S } from "../domain/state.mjs";
-import { betaInc, lgamma } from "../../lib/special-fns.mjs";
+import { betaInc, lgamma, quantSorted } from "../../lib/special-fns.mjs";
 /* ============ 統計核心 ============ */
 function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
@@ -22,7 +22,7 @@ function rowsFingerprint(rows){let a=2166136261,b=3735928559,x=0;const ids=new M
   return rows.length+":"+(a>>>0).toString(36)+"."+(b>>>0).toString(36)}
 function minMax(a,fn){let lo=Infinity,hi=-Infinity;for(const x of a){const v=+fn(x);if(v!==v)return[NaN,NaN];if(v<lo)lo=v;if(v>hi)hi=v}return[lo,hi]}
 function sd(a){if(a.length<2)return 0;const m=mean(a);let s=0;for(let i=0;i<a.length;i++)s+=(a[i]-m)**2;return Math.sqrt(s/(a.length-1))}
-function quant(sorted,p){const i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo)}
+const quant=quantSorted; /* B24：分位數單一來源 lib/special-fns.mjs */
 function c4(n){return n<2?1:Math.sqrt(2/(n-1))*Math.exp(lgamma(n/2)-lgamma((n-1)/2))}
 const SQRT_PI=Math.sqrt(Math.PI);
 function erfc(x){if(x<0)return 2-erfc(-x);if(x===0)return 1;if(x<1.5){let term=x,sum=x,x2=x*x;for(let k=1;k<50;k++){term*=-x2/k;const add=term/(2*k+1);sum+=add;if(Math.abs(add)<1e-17*Math.abs(sum))break}return 1-(2/SQRT_PI)*sum}let f=x,C=f,D=0;for(let m=1;m<=60;m++){const a=m/2,b=x;D=b+a*D;if(D===0)D=1e-30;C=b+a/C;if(C===0)C=1e-30;D=1/D;const delta=C*D;f*=delta;if(Math.abs(delta-1)<1e-16)break}return(Math.exp(-x*x)/SQRT_PI)/f}

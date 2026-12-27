@@ -1,5 +1,5 @@
 /* render/problem-map.mjs */
-import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
 import { resolveReportIdentity, shaCover } from "./report-identity.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
@@ -493,12 +493,14 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
       if(offE&&!offE.insufficient){
         const cfg=buildOffsetBullseyeCfg(offE,printPal2);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
-        checkBreak(66);
-        const bkInfo=offE.strokeSplit&&offE.strokeSplit.valid?` · 前／後背隙 ${f(offE.strokeSplit.backlashUm,1)} µm`:"";
-        printPara(`二維偏移靶心圖與 95% 預測橢圓（約涵蓋 95% 焊墊，n=${offE.n}${bkInfo}${offE.overall&&offE.overall.singular?" · 偏移共線，橢圓無法繪製":""}）`,14,{size:8});
-        doc.addImage(url,imgFmt,14,curY,182,58);
-        curY+=62;
+        /* A12：靶心兩軸同尺度，渲染與放置皆正方形（舊版 1092×348 寬幅把橢圓壓扁，與畫面 SVG 不一致） */
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,560,560,imgExtra);
+        checkBreak(100);
+        const bk=offE.strokeSplit&&offE.strokeSplit.valid?offE.strokeSplit:null;
+        const bkInfo=bk?` · 前／後背隙 ${f(bk.backlashUm,1)} µm，p=${bk.p!=null&&isFinite(bk.p)?(bk.p<0.001?"<0.001":f(bk.p,3)):"—"}${bk.p!=null&&isFinite(bk.p)?(bk.p<0.05?"（有顯著差異）":"（差異不顯著）"):""}`:"";
+        printPara(`二維偏移靶心圖與 95% 預測橢圓（約涵蓋 95% 焊墊，散點全量 n=${offE.n}${bkInfo}${offE.overall&&offE.overall.singular?" · 偏移共線，橢圓無法繪製":""}）`,14,{size:8});
+        doc.addImage(url,imgFmt,59,curY,92,92);
+        curY+=96;
       }
     }catch(e){missing("二維偏移靶心圖",e)}
     try{
@@ -509,20 +511,22 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const uX=renderOffscreenChart(cfgX.type,cfgX.data,cfgX.options,528,276,imgExtra);
         const uY=renderOffscreenChart(cfgY.type,cfgY.data,cfgY.options,528,276,imgExtra);
         checkBreak(56);
-        printPara(`板面 X／Y 邊際剖面梯度（來源：${prof.coordLevel==="pad"?"實體焊墊":"元件中心"}）`,14,{size:8});
+        const slP=ax=>!ax||ax.degenerate?"—":`${ax.slopePer100mm>=0?"+":""}${f(ax.slopePer100mm,2)} ${uRep}/100mm（p=${ax.p<0.001?"<0.001":f(ax.p,3)}，r²=${f((ax.r2||0)*100,1)}%）`;
+        printPara(`板面 X／Y 邊際剖面梯度（來源：${prof.coordLevel==="pad"?"實體焊墊":"元件中心"}；PDF 固定 10 區帶，畫面可選 8／10／15；X 斜率 ${slP(prof.xAxis)} · Y 斜率 ${slP(prof.yAxis)}；樣本單位為逐列 ${prof.n} 列＝${prof.nBoards} 板 × ${prof.nPads} 焊墊，同一焊墊跨板重複使 p 偏小，判讀以斜率與 r² 為主）`,14,{size:8});
         doc.addImage(uX,imgFmt,14,curY,88,46);
         doc.addImage(uY,imgFmt,108,curY,88,46);
         curY+=50;
       }
     }catch(e){missing("板面剖面梯度圖",e)}
     try{
-      const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
+      const ori=getExtStats("orient",()=>calcApertureOrientation(orientationWithinGroups(A.rows,A.m).rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120})); /* B10：與偵測/畫面同一口徑 */
       if(ori&&!ori.insufficient&&!ori.singleAxisOnly){
         drawTable(["開孔方向","樣本數","均值","標準差","95% CI"],[
           ["0° 平行刮刀",String(ori.parallel.n),`${f(ori.parallel.mean,2)} ${uRep}`,f(ori.parallel.sd,2),`±${f(ori.parallel.ciHalf,2)}`],
           ["90° 垂直刮刀",String(ori.perpendicular.n),`${f(ori.perpendicular.mean,2)} ${uRep}`,f(ori.perpendicular.sd,2),`±${f(ori.perpendicular.ciHalf,2)}`],
           ["檢定摘要",`刮刀 ${ori.sqDir} 軸`,`差值 ${ori.diff>=0?"+":""}${f(ori.diff,2)} ${uRep}`,`d=${f(ori.cohenD,2)}`,`p=${ori.p<0.001?"<0.001":f(ori.p,3)}`]
         ],[42,26,38,38,38]);
+        printPara("樣本單位為焊墊：每焊墊跨板取平均、只比較同一群組內兩種方向都有的焊墊並扣除群組水準（與問題偵測及畫面同一口徑，均值為扣除群組水準後之值）",14,{size:8});
       }
     }catch(e){missing("開孔方向比較",e)}
     try{
@@ -534,7 +538,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         const pInfo=pick.noTestReason?pick.noTestReason:`F=${f(pick.F,2)}, p=${pick.p<0.001?"<0.001":f(pick.p,3)}`;
-        printPara(`DOE 雙因子交互作用圖（${FACT[pick.a].label} × ${FACT[pick.b].label} · ${pInfo}）`,14,{size:8});
+        printPara(`DOE 雙因子交互作用圖（${FACT[pick.a].label} × ${FACT[pick.b].label} · ${pInfo}；共 ${doeD.interaction.pairs.length} 組，PDF 僅顯示${pick.significant?"第一組顯著交互":"第一組（無顯著交互）"}，畫面顯示全部；虛線為 ±1 SE）`,14,{size:8});
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
@@ -545,8 +549,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   if(chs[8]){
     drawSectionHeader("七","DFM 開孔建議");
     const dfmData=scopedDfmTable(S);
-    const dRows=dfmData.map(d=>[d.group,d.padDim,d.apDim,String(d.thk),f(d.ar,2),f(d.asp,2),d.st==="na"?"無法判定":d.geomAssumed?"待確認":d.st==="ok"?"正常":d.st==="warn"?"注意":"風險",`${f(d.tmax,0)} µm`]);
-    drawTable(["群組","焊墊 mm","開孔 mm","厚度","AR","寬厚比","判定","最大厚度"],dRows,[30,26,26,18,18,18,18,28]);
+    const dRows=dfmData.map(d=>[d.group,d.sizeKinds>1?`${d.padDim}（共${d.sizeKinds}種）`:d.padDim,d.apDim,String(d.thk),f(d.ar,2),f(d.asp,2),d.st==="na"?"無法判定":d.geomAssumed?"待確認":d.st==="ok"?"正常":d.st==="warn"?"注意":"風險",`${f(d.tmax,0)} µm`]);
+    drawTable(["群組","代表焊墊 mm","代表開孔 mm","厚度","AR","寬厚比","判定","最大厚度"],dRows,[30,26,26,18,18,18,18,28]);
   }
 
   // 9. 資料範圍揭露：排除筆數照實際範圍與缺值計算（以前硬寫 0 筆／無格式錯誤欄位，與實際不符）

@@ -581,7 +581,18 @@ export function shareDisclosureOf(run, aoi, scope) {
   if (scope && scope.comp) out.push(`目前選了元件${part ? ` ${part.label}` : ""}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   else if (scope && scope.group && scope.group !== "ALL") out.push(`目前選了群組 ${scope.group}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   out.push("鋼板檔本身不隨連結分享");
+  // F07：分享是建立當下的快照，不是即時連結；之後更新不反映、舊連結不自動失效，建立前先揭露
+  out.push("連結是建立當下的快照，之後資料或規格更新不會反映到此連結；要分享新內容需重新建立連結，舊連結不會自動失效，需自行撤銷");
   return out;
+}
+
+/** 開啟分享連結時的快照揭露（F07）：內容是建立當下的副本，不是即時資料。
+ *  created 來自分享內容（別人給的）：不合理的值（非有限、過舊、未來）一律寫建立時間未記錄，不照單全收。 */
+export function shareSnapshotNoteOf(d, now = Date.now()) {
+  const created = d && typeof d === "object" ? Number(d.created) : NaN;
+  const ok = Number.isFinite(created) && created > Date.UTC(2000, 0, 1) && created <= now + 86400_000;
+  const when = ok ? `建立於 ${new Date(created).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}（Asia/Taipei）` : "建立時間未記錄";
+  return `這是分享連結的快照內容（${when}），不是即時資料：分享後來源資料或規格若有更新，不會反映在這裡；需要最新內容請向分享者索取新連結。`;
 }
 
 /* ---------- 3D 錫膏模擬：資料由 render/sim3d-view.mjs 產生（互動檢視、快照與 PDF 同一份），畫面在 sim3d.tsx ---------- */

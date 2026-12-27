@@ -2,6 +2,7 @@
 import { PENDING_VERIFY_LABEL } from "../../lib/windows-parity.mjs";
 import { tP, welch, wipeScan, geomAssumed, areaRatio, aspectRatio, maxThkForAR, msaCheck } from "./advanced.mjs";
 import { f } from "./analyze.mjs";
+import { fmtP } from "./num-fmt.mjs";
 import { mean, pearson, padReps } from "./stats-base.mjs";
 import { hasAnySpec, fmtSpecSpan, specTgtFallback } from "../domain/scope.mjs";
 import { padThk } from "../domain/state.mjs";
@@ -48,9 +49,9 @@ function detectStrokeAlign(C){
         observed:`${SK.label[0]}比${SK.label[1]}${t.ma-t.mb>0?"高":"低"} ${f(Math.abs(t.ma-t.mb),2)} ${u(k)}`,
         limit:`校準後 p < ${f(aB,5)}（M=${mShape.length} 項目門檻）`,
         z:`Welch t = ${f(t.t,2)}；迴歸 t = ${calS&&isFinite(calS.t)?f(-calS.t,2):"—"}`,   // strokeCalP 以 cls=1 為指標，取負號使方向與 Welch（cls0 − cls1）一致
-        p:`名目 p = ${f(t.p,4)}；校正後 p = ${f(pCal,4)}`,
+        p:`名目 p ${fmtP(t.p)}；校正後 p ${fmtP(pCal)}`,
         facts:[
-          `${nb} 片板的板平均（全部焊墊），扣除 4 片移動平均趨勢後，${SK.label[0]} ${n0} 片 vs ${SK.label[1]} ${n1} 片，Welch t：${SK.label[0]}比${SK.label[1]}${t.ma-t.mb>0?"高":"低"} ${f(Math.abs(t.ma-t.mb),2)} ${u(k)}（名目 p = ${f(t.p,4)}，校正後 p = ${f(pCal,4)}，Bonferroni 門檻 α = ${f(aB,4)}）`,
+          `${nb} 片板的板平均（全部焊墊），扣除 4 片移動平均趨勢後，${SK.label[0]} ${n0} 片 vs ${SK.label[1]} ${n1} 片，Welch t：${SK.label[0]}比${SK.label[1]}${t.ma-t.mb>0?"高":"低"} ${f(Math.abs(t.ma-t.mb),2)} ${u(k)}（名目 p ${fmtP(t.p)}，校正後 p ${fmtP(pCal)}，Bonferroni 門檻 α = ${f(aB,5)}，效應量 Cohen's d = ${isFinite(t.d)?f(t.d,2):(t.d>0?"∞":"−∞")}）`,
           SK.fromField?"行程方向取自資料欄位":"資料沒有刮刀方向欄，依板序奇偶推定；請在匯入時對應方向欄或在「錫膏印刷規格設定」指定印刷方式"
         ],
         cause:"前後刮刀壓力、角度或磨耗不一致",conf:SK.fromField?"中":"低",action:ACT.stroke,ev:evBars(`刮刀方向平均${lab(k)}`,SK.label,[mean(bm.filter((_,i)=>SK.cls[i]===0)),mean(bm.filter((_,i)=>SK.cls[i]===1))],[],u(k)),go:{tab:"adv",metric:k,group:"ALL"}})}
@@ -61,8 +62,8 @@ function detectStrokeAlign(C){
       boards:"全部板",subboard:subOf(R),group:topList(groups,10),refdes:"全部元件",pads:`全部焊墊（${nPads} 個）`,
       observed:`每多印 1 片變化 ${sgn(sl)}${f(sl,2)} ${u(k)}（r = ${f(r,2)}）`,
       limit:`校準後 p < ${f(aB,5)}（每 ${N} 片週期）`,
-      z:`r = ${f(r,2)}`,p:`名目 p = ${f(p0!=null?p0:pBonf/N,4)}；校正後 p = ${f(pWipe,4)}`,
-      facts:[`扣除長期趨勢後（全部板／全部焊墊），每多印 1 片變化 ${sgn(sl)}${f(sl,2)} ${u(k)}，r = ${f(r,2)}（名目 p = ${f(p0!=null?p0:pBonf/N,4)}，校正後 p = ${f(pWipe,4)}，參數式自助法 B = ${CAL_B} 校準 ${N} 種擦拭起點）`,`擦拭間隔依「錫膏印刷規格設定」（目前每 ${N} 片）；推定擦拭後第 1 片為 ${boards[ph]}${ph?"（前 "+ph+" 片屬上一個週期）":""}，請對照印刷機擦拭紀錄`],
+      z:`r = ${f(r,2)}`,p:`名目 p ${fmtP(p0!=null?p0:pBonf/N)}；校正後 p ${fmtP(pWipe)}`,
+      facts:[`扣除長期趨勢後（全部板／全部焊墊），每多印 1 片變化 ${sgn(sl)}${f(sl,2)} ${u(k)}，r = ${f(r,2)}（名目 p ${fmtP(p0!=null?p0:pBonf/N)}，校正後 p ${fmtP(pWipe)}，參數式自助法 B = ${CAL_B} 校準 ${N} 種擦拭起點）`,`擦拭間隔依「錫膏印刷規格設定」（目前每 ${N} 片）；推定擦拭後第 1 片為 ${boards[ph]}${ph?"（前 "+ph+" 片屬上一個週期）":""}，請對照印刷機擦拭紀錄`],
       cause:k==="area"&&sl>0?"鋼板底面殘錫逐片累積使錫膏外擴（連錫風險上升）；可縮短擦拭間隔或改濕擦／真空擦":"孔壁殘留逐片累積影響脫模",conf:"中",action:ACT.wipe,ev:evBars(`擦拭後第 n 片平均${lab(k)}`,Array.from({length:N},(_,i)=>`第 ${i+1} 片`),Array.from({length:N},(_,i)=>{const v=bm.filter((_,j)=>pos[j]===i);return v.length?mean(v):NaN}),[],u(k)),go:{tab:"adv",metric:k,group:"ALL"}})}
 
   // 7. 對位：平移 / 旋轉 / 伸縮

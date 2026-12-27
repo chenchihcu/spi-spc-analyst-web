@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -330,13 +330,15 @@ function computeDeepExtRaw(run, scope, pick) {
     lsl: hasLsl(vs) ? vs.lsl : null, usl: hasUsl(vs) ? vs.usl : null, tgt: vTgt,
     groups: V.arGroups.map((g) => ({ g: g.g, n: g.n, nGeo: g.nGeo, allAssumed: !!g.allAssumed, shape: g.shape, apL: g.apL, apW: g.apW, src: g.src, thk: g.thk, ar: g.ar, asp: g.asp, vol: g.vol, te: g.te, cv: g.cv, ...arGroupVerdict(g, vTgt) })),
   };
-  const orient = calcApertureOrientation(rows, m, S.sqDir === "X" ? "X" : "Y", { stencilUm: S.stencil || 120});
+  // B10：與問題偵測同一口徑——只比較同一群組內兩種方向都有的焊墊、扣除群組水準、每焊墊跨板取平均（樣本單位為焊墊）；逐列合併會偽重複且混雜群組差異，p 偏小
+  const orient = calcApertureOrientation(orientationWithinGroups(rows, m).rows, m, S.sqDir === "X" ? "X" : "Y", { stencilUm: S.stencil || 120});
+  if (orient.insufficient) orient.reason = "無同一群組內兩種開孔方向都有的焊墊（或缺少開孔長寬尺寸），無法在扣除群組差異後分析方向效應";
   const bull = calcOffsetEllipse(rows, S.specs);
   const bins = Math.max(4, Math.min(20, Number(pick.bins) || 10));
   const prof = calcBoardProfileXY(rows, m, { bins });
   // 刮刀前／後：平均與 95% 信賴區間（與現行版相同算法）
   const sk = V.stroke, ci = (arr) => (arr && arr.length ? 1.96 * sd(arr) / Math.sqrt(arr.length) : NaN);
-  const stroke = sk ? { labels: V.strokeLabel, fromField: !!V.strokeFromField, ma: sk.ma, mb: sk.mb, ea: ci(V.odd), eb: ci(V.even), t: sk.t, df: sk.df, p: sk.p, why: "" } : { labels: V.strokeLabel || [], fromField: !!V.strokeFromField, why: V.strokeWhy || "", ma: NaN, mb: NaN, ea: NaN, eb: NaN, t: NaN, df: NaN, p: NaN };
+  const stroke = sk ? { labels: V.strokeLabel, fromField: !!V.strokeFromField, ma: sk.ma, mb: sk.mb, ea: ci(V.odd), eb: ci(V.even), t: sk.t, df: sk.df, p: sk.p, d: sk.d, why: "" } : { labels: V.strokeLabel || [], fromField: !!V.strokeFromField, why: V.strokeWhy || "", ma: NaN, mb: NaN, ea: NaN, eb: NaN, t: NaN, df: NaN, p: NaN, d: NaN };
   const W = V.wipe;
   const wipe = { N: W.N, p: W.p, first: W.first, rows: W.rows.map((w) => ({ k: w.k, mean: w.mean, p: w.p })) };
   // 對位分解：每板平移、旋轉、伸縮；選定板的偏移向量
@@ -405,7 +407,7 @@ function computeDfmRaw(run) {
   const pc = A.printerCorr || calcPrinterCorrection(S.rows);
   return {
     stencil: S.stencil, step: !!(S.step && S.step.on),
-    rows: D.map((x) => ({ g: x.g, geomAssumed: !!x.geomAssumed, apDim: x.geomAssumed ? "—" : x.ap.shape === "round" ? "Ø" + fmtN(x.ap.L, 3) : fmtN(x.ap.L, 3) + "×" + fmtN(x.ap.W, 3), apSrc: x.geomAssumed ? "未提供尺寸" : x.ap.src, thk: x.thk, ar: x.ar, asp: x.asp, te: x.te, cv: x.cv, cpk: x.cpk, ppm: x.ppm, lvl: x.lvl, score: x.score, sc: { ...x.sc }, acts: x.acts.map((a) => ({ act: a.act, why: a.why, exp: a.exp })) })),
+    rows: D.map((x) => ({ g: x.g, geomAssumed: !!x.geomAssumed, apDim: x.geomAssumed ? "—" : x.ap.shape === "round" ? "Ø" + fmtN(x.ap.L, 3) : fmtN(x.ap.L, 3) + "×" + fmtN(x.ap.W, 3), apSrc: x.geomAssumed ? "未提供尺寸" : x.ap.src, sizeKinds: x.sizeKinds, wRange: x.wRange, dRange: x.dRange, thk: x.thk, ar: x.ar, asp: x.asp, te: x.te, cv: x.cv, cpk: x.cpk, ppm: x.ppm, lvl: x.lvl, score: x.score, sc: { ...x.sc }, acts: x.acts.map((a) => ({ act: a.act, why: a.why, exp: a.exp })) })),
     pads,
     pc: pc && pc.valid ? { valid: true, boards: [...pc.evaluatedBoards], damping: pc.damping, dx: pc.correction.offsetX_um, dy: pc.correction.offsetY_um, dt: pc.correction.offsetTheta_deg, clean: !!pc.stencilCleaning.triggerClean, apply: pc.actionRecommended === "APPLY_ON_NEXT_BOARD" } : { valid: false },
   };
@@ -419,7 +421,7 @@ function computeAoiRaw(run, aoi, metric, bw) {
   const m = ms.includes(metric) ? metric : ms.includes("volume") ? "volume" : ms[0];
   const ac = aoiCorr(S, aoi, m, Math.max(1, +bw || 10));
   const boardsA = [...new Set(aoi.map((a) => a.board))].slice(0, 5), boardsS = [...new Set(S.rows.map((x) => x.board))].slice(0, 5);
-  return { metric: m, metrics: ms, bw: Math.max(1, +bw || 10), aoiN: aoi.length, spec: fmtSpecSpan(S.specs[m]), sampleA: boardsA, sampleS: boardsS, ...JSON.parse(JSON.stringify({ ...ac, welch: ac.welch ? { p: ac.welch.p } : null })) };
+  return { metric: m, metrics: ms, bw: Math.max(1, +bw || 10), aoiN: aoi.length, spec: fmtSpecSpan(S.specs[m]), sampleA: boardsA, sampleS: boardsS, ...JSON.parse(JSON.stringify({ ...ac, welch: ac.welch ? { p: ac.welch.p, d: ac.welch.d } : null })) };
 }
 
 /** 印刷參數實驗（DOE）：各因子主效應、參數組合排序與雙因子交互作用，與現行版同一個 doeAnalyze() */

@@ -133,6 +133,7 @@ function buildRows(tab,map,opts={},sub=5){
     else detectedDateFmt="YMD";
   }
 
+  let badDates=0;   /* N23：日期/時刻無效（2/30、13 月、25 時…）筆數，計入 read 揭露，不靜默丟棄 */
   const parseDt=(d,t)=>{
     if(!d&&!t)return null;
     let full="";
@@ -151,6 +152,11 @@ function buildRows(tab,map,opts={},sub=5){
       else if(detectedDateFmt==="MDY"){m=dTokens[0].padStart(2,"0");day=dTokens[1].padStart(2,"0");y=dTokens[2];}
       else{y=dTokens[0];m=dTokens[1].padStart(2,"0");day=dTokens[2].padStart(2,"0");}
       isoD=`${y}-${m}-${day}`;
+      /* N23：無效日曆日（2026-02-30、2026-13-01）Date.parse 會滾動成別天或 NaN；
+         先驗證月/日（含閏年），無效直接回 NaN 由呼叫端計數揭露，不滾動、不冒充別天 */
+      const yi=parseInt(y,10),mi=parseInt(m,10),di=parseInt(day,10);
+      const dim=[31,(yi%4===0&&yi%100!==0)||yi%400===0?29:28,31,30,31,30,31,31,30,31,30,31][mi-1];
+      if(!Number.isFinite(yi)||!(mi>=1&&mi<=12)||!(di>=1&&di<=dim))return NaN;
     }
     let cleanT=tPart.replace(/上午|am/ig,"").trim();
     const isPM=/下午|pm/i.test(tPart);
@@ -163,6 +169,9 @@ function buildRows(tab,map,opts={},sub=5){
       /* 分鐘／秒未補零（8:5、8:5:3）也要補零，否則 ISO 解析失敗走備援、改用瀏覽器時區而非 Asia/Taipei */
       for(let i=1;i<=2&&i<tTokens.length;i++){const m=tTokens[i].match(/^(\d+)(\.\d+)?$/);if(m)tTokens[i]=m[1].padStart(2,"0")+(m[2]||"");}
       cleanT=tTokens.join(":");
+      /* N23：無效時刻（25:00、08:60）同樣不滾動成別天/別時 */
+      const mi2=parseInt(tTokens[1],10),si2=tTokens.length>2?parseFloat(tTokens[2]):0;
+      if(!(h>=0&&h<=23)||!(mi2>=0&&mi2<=59)||!(si2>=0&&si2<60))return NaN;
     }
     const hasTz=/(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleanT);
     const ts=Date.parse(`${isoD}T${cleanT}${hasTz?"":"+08:00"}`);
@@ -220,15 +229,16 @@ function buildRows(tab,map,opts={},sub=5){
     if(r.height!=null&&o.heightUnit==="mm")r.height=+(r.height*1000).toFixed(2);
     if(cStrk!=null&&c[cStrk]!=null&&c[cStrk]!=="")r.stroke=String(safeId(c[cStrk]));
     const d=cDate!=null?c[cDate]:null,t=cTime!=null?c[cTime]:null;
+    let rowBadDate=false;
     if(d||t){
       const ts=parseDt(d,t);
-      if(isFinite(ts))r.ts=ts;
+      if(isFinite(ts))r.ts=ts;else{rowBadDate=true;badDates++}
     }
     let hasAnyMet=false;
     for(let j=0;j<numMets.length;j++){if(c[numMets[j]]!=null&&c[numMets[j]]!==""){hasAnyMet=true;break}}
     /* 空白或整列都不是數字（N/A、ERR）：沒有量到，不建立量測列，才不會算進不良 PPM 的分母。
        這列已計入 skippedRows，它的非數字格不再計入 unparsed，同一列不重複呈報。 */
-    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){unparsed.length=unparsedBefore;skippedRows++;continue}
+    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){unparsed.length=unparsedBefore;if(rowBadDate)badDates--;skippedRows++;continue}
     if((padId==null||padId==="")&&(pin==null||pin==="")){noPadRows++;noPadSet.add(r)}
     rawRows.push(r);
   }
@@ -381,6 +391,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
-  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict,renamedGroups}}}
+  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict,renamedGroups,badDates}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };
