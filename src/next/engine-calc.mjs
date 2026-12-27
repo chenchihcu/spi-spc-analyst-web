@@ -392,7 +392,7 @@ function computeDoeRaw(run, resp) {
   if (!D) return { resp: r, resps, none: true };
   const fl = (k) => (FACT[k] ? FACT[k].label : k), fu = (k) => (FACT[k] ? FACT[k].unit : "");
   return {
-    resp: r, resps, none: false, n: D.n, respLabel: RESP[r].label, facs: D.facs.map((k) => ({ k, label: fl(k), unit: fu(k) })),
+    resp: r, resps, none: false, n: D.n, inconsistent: (D.inconsistent || []).map((x) => ({ board: x.board, factor: fl(x.factor), values: [...x.values] })), respLabel: RESP[r].label, facs: D.facs.map((k) => ({ k, label: fl(k), unit: fu(k) })),
     eff: D.eff.map((e) => ({ k: e.k, label: fl(e.k), unit: fu(e.k), lv: [...e.lv], means: [...e.means], se: [...(e.se||[])], effect: e.effect, p: e.p })),
     combos: D.combos.map((c) => ({ fv: D.facs.map((k) => `${fl(k)} ${c.fv[k]} ${fu(k)}`).join("、"), n: c.n, vol: c.vol, cv: c.cv, def: c.def })),
     inter: !D.interaction || D.interaction.insufficient ? { insufficient: true, reason: (D.interaction && D.interaction.reason) || "有效因子不足 2 個，無法繪製雙因子交互作用圖" }

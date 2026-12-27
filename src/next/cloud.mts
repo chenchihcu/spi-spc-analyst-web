@@ -208,7 +208,7 @@ export async function recordLifecycle(fetchFn: FetchFn, id: string): Promise<str
 /** 分享連結：建立（gzip 後上傳，上限 4 MB）、撤銷、列出自己建立的（與現行版 /api/share 相同） */
 export const SHARE_MAX = 4 * 1048576;
 export interface ShareMade { id: string; url: string; expires: number; kb: number }
-export interface ShareItem { id: string; name: string; created: number; exp: number; bytes: number; revoked: boolean }
+export interface ShareItem { id: string; name: string; created: number; exp: number; bytes: number; revoked: boolean; legacy?: boolean }
 
 export async function createShare(fetchFn: FetchFn, pack: unknown, name: string, origin: string): Promise<ShareMade> {
   const body = await gzipBytes(new TextEncoder().encode(JSON.stringify(pack)));
@@ -222,10 +222,13 @@ export async function revokeShare(fetchFn: FetchFn, id: string): Promise<void> {
   await apiJson(fetchFn, "/api/share?id=" + encodeURIComponent(id), { method: "DELETE" });
 }
 
-export async function myShares(fetchFn: FetchFn): Promise<ShareItem[]> {
-  const j = await apiJson(fetchFn, "/api/share?mine=1");
+export async function myShares(fetchFn: FetchFn, cursor?: string | null): Promise<{ items: ShareItem[]; nextCursor: string | null }> {
+  const j = await apiJson(fetchFn, "/api/share?mine=1" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
   const list = Array.isArray(j.shares) ? (j.shares as Record<string, unknown>[]) : [];
-  return list.map((x) => ({ id: str(x.id), name: str(x.name), created: Number(x.created) || 0, exp: Number(x.exp) || 0, bytes: Number(x.bytes) || 0, revoked: Boolean(x.revoked_at) }));
+  return {
+    items: list.map((x) => ({ id: str(x.id), name: str(x.name), created: Number(x.created) || 0, exp: Number(x.exp) || 0, bytes: Number(x.bytes) || 0, revoked: Boolean(x.revoked_at), legacy: Boolean(x.legacy) })),
+    nextCursor: typeof j.nextCursor === "string" ? j.nextCursor : null,
+  };
 }
 
 export { UPLOAD_MAX_GZ };

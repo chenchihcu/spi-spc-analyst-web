@@ -135,7 +135,7 @@ function CorrCard(props: { rel: RelationsView }) {
           </table>
         </div>
       )}
-      <p className="legend">皮爾森相關係數 r，−1 到 1</p>
+      <p className="legend">皮爾森相關係數 r，−1 到 1{corr.zeroVar && corr.zeroVar.length ? `；${corr.zeroVar.join("、")} 零變異無法計算相關係數（格內「—」）` : ""}</p>
     </div>
   );
 }

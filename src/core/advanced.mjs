@@ -9,7 +9,10 @@ import { padThk, specOfGroup } from "../domain/state.mjs";
 /** 正規化不完全 Beta I_x(a,b)（參數順序沿用舊呼叫端 ibeta(a,b,x)；實作共用 lib/special-fns.mjs） */
 function ibeta(a,b,x){return betaInc(x,a,b)}
 const tP=(t,df)=>!isFinite(t)||df<=0?NaN:ibeta(df/2,.5,df/(df+t*t));   // 雙尾 p
-function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),va=sd(a)**2/a.length,vb=sd(b)**2/b.length,t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df)}}
+function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),va=sd(a)**2/a.length,vb=sd(b)**2/b.length;
+  // B15：兩組皆零變異時 t/df 退化——均值不同是極端顯著 p=0、相同 p=1，揭露零變異，不回 NaN 掩蓋偏移
+  if(va+vb===0)return{ma,mb,t:ma===mb?0:(ma>mb?Infinity:-Infinity),df:NaN,p:ma===mb?1:0,note:"組內零變異"};
+  const t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df)}}
 function specFor(r,m,st){if(m==="height"&&st.heightUnit==="unknown")return null;if(m==="height"&&st.step&&st.step.on){const t=padThk(r,st),h=stepHpct(st,r.group);return{lsl:stepHLim(t,h.lo),usl:stepHLim(t,h.hi),tgt:t}}return specOfGroup(st,r.group,m)}
 /* 鋼板檔開孔（板面圖檔錫膏層，docs/spec-gerber-layout-rfc.md）：st.aperture.file 以 compKeyOf（子板＋位號）為鍵，值為 [L, W, 形狀碼, 面積 mm², 周長 mm]；
    只收同一零件全部開孔尺寸相同者，所以不需腳位順序 */
@@ -21,15 +24,18 @@ function aperture(r,st){if(r.apL!=null&&r.apW!=null)return{L:r.apL,W:r.apW,shape
   const g=(st.aperture&&st.aperture.groups&&st.aperture.groups[r.group])||{},shape=g.shape&&g.shape!=="pad"?g.shape:r.shape;
   if(g.L>0&&(g.W>0||shape==="round"))return{L:g.L,W:shape==="round"?g.L:g.W,shape,src:"指定尺寸"};
   const k=1-(g.red||0)/100;return{L:r.w*k,W:(shape==="round"?r.w:r.d)*k,shape,src:g.red?"縮減 "+g.red+"%":"同焊墊"}}
-function areaRatio(r,st){const a=aperture(r,st),T=padThk(r,st)/1000;return a.perim>0?a.area/(a.perim*T):a.shape==="round"?a.L/(4*T):(a.L*a.W)/(2*(a.L+a.W)*T)}
-function aspectRatio(r,st){const a=aperture(r,st);return Math.min(a.L,a.W)/(padThk(r,st)/1000)}
-function maxThkForAR(r,st,ar=0.66){const a=aperture(r,st);return(a.perim>0?a.area/(a.perim*ar):a.shape==="round"?a.L/(4*ar):(a.L*a.W)/(2*(a.L+a.W)*ar))*1000}
+/* B16：厚度/開孔非正有限值（0、負、NaN、Infinity）一律回 NaN（顯示「—」、不參與判定），不產出 Infinity/負的假幾何值 */
+const posFin=v=>typeof v==="number"&&isFinite(v)&&v>0;
+function geomOk(a,T){return posFin(T)&&posFin(a.L)&&posFin(a.W)&&(a.perim==null||(posFin(a.perim)&&posFin(a.area)))}
+function areaRatio(r,st){const a=aperture(r,st),T=padThk(r,st)/1000;if(!geomOk(a,T))return NaN;return a.perim>0?a.area/(a.perim*T):a.shape==="round"?a.L/(4*T):(a.L*a.W)/(2*(a.L+a.W)*T)}
+function aspectRatio(r,st){const a=aperture(r,st),T=padThk(r,st)/1000;if(!geomOk(a,T))return NaN;return Math.min(a.L,a.W)/T}
+function maxThkForAR(r,st,ar=0.66){const a=aperture(r,st);if(!geomOk(a,1)||!posFin(ar))return NaN;return(a.perim>0?a.area/(a.perim*ar):a.shape==="round"?a.L/(4*ar):(a.L*a.W)/(2*(a.L+a.W)*ar))*1000}
 /* 開孔幾何是否只是 0.7 mm 預設估算：估算值不可拿來判定面積比合格或不合格 */
 function geomAssumed(r,st){
   if(!r.dimAssumed)return false;
   // CSV 開孔與群組指定尺寸是真實值；「同焊墊」「縮減 N%」仍建立在 0.7 mm 估算焊墊上
   const src=aperture(r,st).src;return src!=="CSV"&&src!=="指定尺寸"&&src!=="鋼板檔"}
-function apVolNL(r,st){const a=aperture(r,st),T=padThk(r,st)/1000;return(a.area>0?a.area:a.shape==="round"?Math.PI*a.L*a.L/4:a.L*a.W)*T*1000}
+function apVolNL(r,st){const a=aperture(r,st),T=padThk(r,st)/1000;if(!geomOk(a,T))return NaN;return(a.area>0?a.area:a.shape==="round"?Math.PI*a.L*a.L/4:a.L*a.W)*T*1000}
 function solve3(M,b){const A=M.map((r,i)=>[...r,b[i]]);for(let i=0;i<3;i++){let p=i;for(let k=i+1;k<3;k++)if(Math.abs(A[k][i])>Math.abs(A[p][i]))p=k;[A[i],A[p]]=[A[p],A[i]];if(Math.abs(A[i][i])<1e-12)return null;
   for(let k=0;k<3;k++)if(k!==i){const f=A[k][i]/A[i][i];for(let j=i;j<4;j++)A[k][j]-=f*A[i][j]}}return A.map((r,i)=>r[3]/r[i])}
 /* 對位分解：dx = tx − θ·v + ex·u ； dy = ty + θ·u + ey·v（u,v 為相對板中心 mm；θ、e 單位 µm/mm） */
@@ -61,8 +67,13 @@ function wipeScan(v,N){let best=null;const n=v.length;if(n<4)return null;
 /* 量測一致性：體積 ≈ 面積 × 高度 ÷ 鋼板厚度。若每個焊墊的比值都幾乎正好 1，代表機台的體積是由面積×高度算出來的，
    三者並非獨立量測，相關係數必然接近 1，不能拿來佐證量測可信度。否則以「扣除群組平均後」的殘差相關判斷，
    避免不同元件尺寸差異把相關係數撐高 */
-function msaCheck(rows,st){const hv=rows.filter(r=>r.height!=null&&r.area!=null&&r.volume!=null&&r.area>0&&r.height>0);if(hv.length<30)return null;
-  const pred=hv.map(r=>r.area*r.height/padThk(r,st)),ratio0=hv.map((r,i)=>r.volume/pred[i]),ratio=ratio0.every(isFinite)?Float64Array.from(ratio0).sort():ratio0.sort((a,b)=>a-b),med=quant(ratio,.5),spread=(quant(ratio,.95)-quant(ratio,.05))/med;
+function msaCheck(rows,st){const hv=rows.filter(r=>r.height!=null&&r.area!=null&&r.volume!=null&&r.area>0&&r.height>0&&posFin(padThk(r,st)));if(hv.length<30)return null;
+  const pred=hv.map(r=>r.area*r.height/padThk(r,st)),ratio0=hv.map((r,i)=>r.volume/pred[i]);
+  // B16：比值中位數非正/非有限（體積異常）不得 derived 判定，標 invalid 揭露
+  if(!ratio0.every(isFinite))return{n:hv.length,derived:false,invalid:true,med:NaN,spread:NaN,r:NaN,rW:NaN,note:"體積/面積/高度比值異常，無法判定量測一致性"};
+  const ratio=Float64Array.from(ratio0).sort(),med=quant(ratio,.5);
+  if(!(med>0))return{n:hv.length,derived:false,invalid:true,med,spread:NaN,r:NaN,rW:NaN,note:"體積/面積/高度比值中位數非正值，無法判定量測一致性"};
+  const spread=(quant(ratio,.95)-quant(ratio,.05))/med;
   const derived=spread<.02; /* 比值幾乎固定（不論是否為 1：鋼板厚度輸入不同時比值會偏離 1）＝體積由面積×高度算出 */
   const gm=new Map();hv.forEach((r,i)=>{let g=gm.get(r.group);if(!g)gm.set(r.group,g={p:0,v:0,n:0});g.p+=pred[i];g.v+=r.volume;g.n++});
   const rp=hv.map((r,i)=>{const g=gm.get(r.group);return pred[i]-g.p/g.n}),rv=hv.map(r=>{const g=gm.get(r.group);return r.volume-g.v/g.n});
@@ -75,8 +86,10 @@ function advAnalyze(st,A){const m=A.m,G=st.rows.filter(scopeFilter(st));
   const tp={};for(const r of G)if(r.volume!=null)(tp[r.pad]=tp[r.pad]||{pad:r.pad,group:r.group,r,v:[]}).v.push(r.volume);
   const arPads=Object.values(tp).map(p=>{const a=aperture(p.r,st);return{pad:p.pad,group:p.group,ar:areaRatio(p.r,st),asp:aspectRatio(p.r,st),tmax:maxThkForAR(p.r,st),vol:apVolNL(p.r,st),ap:a,te:mean(p.v),cv:sd(p.v)/mean(p.v)*100,thk:padThk(p.r,st),assumed:geomAssumed(p.r,st),apL:a.L,apW:a.W}});
   /* 開孔幾何只是 0.7 mm 估算的焊墊（geomAssumed）不計入面積比、寬厚比、最大厚度與開孔體積，與 detectIssues 同一規則；全群組皆為估算時為 NaN（顯示「—」） */
-  const arGroups=[...new Set(arPads.map(p=>p.group))].map(g=>{const ps=arPads.filter(p=>p.group===g),gs=ps.filter(p=>!p.assumed),geo=gs.length>0,gm=k=>geo?mean(gs.map(p=>p[k])):NaN;
-    return{g,n:ps.length,nGeo:gs.length,ar:gm("ar"),arMin:geo?Math.min(...gs.map(p=>p.ar)):NaN,asp:gm("asp"),tmax:geo?Math.min(...gs.map(p=>p.tmax)):NaN,vol:gm("vol"),
+  const arGroups=[...new Set(arPads.map(p=>p.group))].map(g=>{const ps=arPads.filter(p=>p.group===g),gs=ps.filter(p=>!p.assumed),geo=gs.length>0,
+    // B16：異常幾何（NaN）不進平均/最小值，另計 nInvalidGeo 揭露；全異常時 NaN 顯示「—」
+    fin=k=>gs.map(p=>p[k]).filter(isFinite),gm=k=>{const v=fin(k);return v.length?mean(v):NaN},gmin=k=>{const v=fin(k);return v.length?Math.min(...v):NaN};
+    return{g,n:ps.length,nGeo:gs.length,nInvalidGeo:gs.filter(p=>!isFinite(p.ar)).length,ar:gm("ar"),arMin:gmin("ar"),asp:gm("asp"),tmax:gmin("tmax"),vol:gm("vol"),
     te:mean(ps.map(p=>p.te)),cv:mean(ps.map(p=>p.cv)),thk:[...new Set(ps.map(p=>p.thk))].join("/"),src:geo?[...new Set(gs.map(p=>p.ap.src))].join("、"):"未提供尺寸",apL:gm("apL"),apW:gm("apW"),shape:(geo?gs:ps)[0].ap.shape,assumed:ps.some(p=>p.assumed),allAssumed:!geo}});
   // 對位
   const GB=new Map();for(const r of G){let l=GB.get(r.board);if(!l)GB.set(r.board,l=[]);l.push(r)}
@@ -92,6 +105,8 @@ function advAnalyze(st,A){const m=A.m,G=st.rows.filter(scopeFilter(st));
   // 相關矩陣
   const ms=st.metrics.filter(k=>G.some(r=>r[k]!=null)),cr=G.filter(r=>ms.every(k=>r[k]!=null));
   const corr=ms.map(a=>ms.map(b=>a===b?1:pearson(cr.map(r=>r[a]),cr.map(r=>r[b]))));
-  return{padCpk,arPads,arGroups,align,stroke,odd,even,strokeLabel:SK.label,strokeFromField:SK.fromField,strokeWhy:SK.insufficient?SK.why:null,wipe:{N,rows:wipe,r:wr,p:wp,slope:ws,ph,first},corr:{ms,m:corr,n:cr.length}};
+  // B16：零變異欄的相關係數是 NaN，標出欄名供畫面揭露「零變異無法計算」，不留空白格誤讀
+  const zeroVar=ms.filter(k=>cr.length<3||!(sd(cr.map(r=>r[k]))>0));
+  return{padCpk,arPads,arGroups,align,stroke,odd,even,strokeLabel:SK.label,strokeFromField:SK.fromField,strokeWhy:SK.insufficient?SK.why:null,wipe:{N,rows:wipe,r:wr,p:wp,slope:ws,ph,first},corr:{ms,m:corr,n:cr.length,zeroVar}};
 }
 export { advAnalyze, alignFit, apVolNL, aperture, areaRatio, aspectRatio, fileAperture, geomAssumed, ibeta, maxThkForAR, msaCheck, solve3, specFor, tP, welch, wipeScan };

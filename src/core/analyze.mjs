@@ -103,7 +103,7 @@ function analyzeBase(st){
   const pads=[...new Set(rows.map(r=>r.pad))];   // I-MR 的焊墊清單；所選焊墊的 I-MR 在檢視層計算
   // P' 圖（Laney）：每板焊墊數多、板與板之間本來就有額外變異時，二項式界限會過窄；以標準化值的移動全距估計放大倍數 σz
   const totD=byBoard.reduce((s,b)=>s+b.defects,0),totN=byBoard.reduce((s,b)=>s+b.n,0),pbar=totN?totD/totN:0;
-  const pz=byBoard.map(b=>{const sg=Math.sqrt(pbar*(1-pbar)/b.n)||1e-9;return(b.p-pbar)/sg}),pmr=pz.slice(1).map((z,i)=>Math.abs(z-pz[i])),sigZ=pmr.length&&pbar>0&&pbar<1?mean(pmr)/1.128:1;
+  const pz=byBoard.map(b=>{const sg=Math.sqrt(pbar*(1-pbar)/b.n)||1e-9;return(b.p-pbar)/sg}),pmr=pz.slice(1).map((z,i)=>Math.abs(z-pz[i])),sigZraw=pmr.length&&pbar>0&&pbar<1?mean(pmr)/1.128:1,sigZ=Math.max(1,sigZraw); // B3：Laney σz 下限 1，只放寬不收窄，避免 σz<1 製造假 OOC
   const pc={cl:pbar,sigZ,pts:byBoard.map(b=>{const sg=(Math.sqrt(pbar*(1-pbar)/b.n)||1e-9)*(sigZ||1);return{lab:b.board,v:b.p,ucl:Math.min(1,pbar+3*sg),lcl:Math.max(0,pbar-3*sg),z:(b.p-pbar)/sg}})};
   // EWMA（λ=0.2, L=3）與 CUSUM（k=0.5σx̄, h=5σx̄），以每板平均為輸入
   // σ 取自板平均的移動全距（三向管制圖法），避免每板上百焊墊時界限過窄
