@@ -24,6 +24,7 @@
     "verify:ui:core": "node tools/ui-gate-run.mjs --only G0,G1,G2,G3,G5 --all-flows",
     "verify:ui:baseline": "node tools/ui-gate-run.mjs --init-baseline",
     "verify:ui:ci": "node tools/ui-gate-ci.mjs",
+    "verify:gate": "node tools/verify-gate.mjs",
     "pr:merge-check": "node tools/pr-merge-sync.mjs --check-json",
     "pr:merge-sync": "node tools/pr-merge-sync.mjs --sync",
     "lint": "eslint ."
