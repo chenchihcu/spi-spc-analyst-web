@@ -1,6 +1,7 @@
 /* 展示層：第 4 層「關聯分析」——相關矩陣、變異來源與多變異圖 */
 import { useState } from "react";
 import type { MetricSummary } from "../app/overview.mts";
+import { factorResult } from "../app/relations.mts";
 import type { RelationsView } from "../app/relations.mts";
 import type { IssueExt, DeepExt } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
@@ -54,7 +55,7 @@ export function RelationsPage(props: { big: boolean; rel: RelationsView; metrics
                   <th scope="row">{f.name}</th>
                   <td className="wrap">{f.reason ?? f.detail}</td>
                   <td className="num">{fmtP(f.p)}</td>
-                  <td>{f.reason ? <span className="mute">無法比較</span> : f.p < 0.05 ? <span className="badge">差異顯著（p &lt; 0.05）</span> : <span className="mute">未達顯著</span>}</td>
+                  <td className="wrap"><FactorResult f={f} /></td>
                 </tr>
               ))}
             </tbody>
@@ -141,6 +142,11 @@ function CorrCard(props: { rel: RelationsView }) {
 }
 
 /** 板面位置有顯著差異、同時元件群組間差異也明顯時，位置效應多半是「哪種元件放在哪裡」造成的，提醒讀者改看單一群組 */
+function FactorResult(props: { f: RelationsView["factors"][number] }) {
+  const r = factorResult(props.f);
+  return <span className={r.tone === "sig" ? "badge" : r.tone === "small" ? undefined : "mute"}>{r.text}</span>;
+}
+
 function posConfound(rel: RelationsView) {
   const pos = rel.factors.filter((f) => f.key.startsWith("pos") && !f.reason && f.p < 0.05);
   const g = (rel.variance.layers ?? []).find((l) => l.label.startsWith("元件群組"));
