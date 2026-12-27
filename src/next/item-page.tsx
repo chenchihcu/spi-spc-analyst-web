@@ -195,6 +195,10 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
+  // 橫軸至少 ±3.6；筆數多時最外側的點超過 3.6，範圍跟著放大，點才不會畫到框外
+  const zMax = Math.max(3.6, ...zs.filter(Number.isFinite).map((z) => Math.abs(z) + 0.1)), zl = zMax - 0.1;
+  // 參考線只畫到資料的上下範圍，斜率大時兩端才不會穿出框外
+  const vf = vs.filter(Number.isFinite), sdOk = nm.sd > 0, zA = sdOk ? Math.max(-zl, (Math.min(...vf) - nm.mean) / nm.sd) : -zl, zB = sdOk ? Math.min(zl, (Math.max(...vf) - nm.mean) / nm.sd) : zl;
   const valid = x.cacp.pts.filter((p) => !p.zeroVar && p.cp != null);
   const yMax = x.cacp.softYMax || 3.5;
   const xLim = Math.min(150, Math.ceil(Math.max(40, ...valid.map((p) => Math.abs(p.ca))) / 10) * 10);
@@ -211,7 +215,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
               ? "元件群組混合，常態性不具意義；請選單一群組"
               : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${fmtPEq(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${fmtPEq(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
           </p>
-          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[zA, nm.mean + zA * nm.sd, zB, nm.mean + zB * nm.sd]} xRange={[-zMax, zMax]} testid="qq-chart" />
         </div>
         {props.nonNormal}
         <div className="card" data-testid="box">
