@@ -19,7 +19,10 @@ function rowsOf(tbody) {
   return [...tbody.querySelectorAll("tr")].map((tr) => {
     const c = [...tr.children];
     const ap = c[5].childNodes[0].textContent;
-    return [c[0], c[1]].map((x) => norm(x.textContent)).concat([norm(ap)], [c[6], c[7], c[8], c[9], c[10]].map((x) => norm(x.textContent)));
+    // D15 揭露（共 k 種尺寸與範圍）是批次6新增顯示，不在舊版凍結結果內；凍結比對只比代表尺寸，揭露另在下方斷言
+    const size = c[1].cloneNode(true);
+    size.querySelectorAll(".mute").forEach((e) => e.remove());
+    return [norm(c[0].textContent), norm(size.textContent)].concat([norm(ap)], [c[6], c[7], c[8], c[9], c[10]].map((x) => norm(x.textContent)));
   });
 }
 function setVal(w, input, v, kind = "HTMLInputElement") {
@@ -46,6 +49,7 @@ test("鋼板設定：開孔表、改厚度、改群組開孔、階梯鋼板、�
 
     const same = (key, what) => assert.deepEqual(rowsOf(table()), frozen[key], what);
     same("base", "開孔表＝凍結結果");
+    assert.match(norm(table().querySelector("tr").children[1].textContent), /共 2 種尺寸寬 0\.400–1\.500、深 0\.400–1\.500/, "D15：U1 群組揭露共 2 種尺寸與寬深範圍");
     assert.ok(table().querySelectorAll("tr").length >= 2);
 
     // 改鋼板厚度

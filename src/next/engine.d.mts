@@ -115,6 +115,9 @@ export interface ApertureRow {
   thk: string;
   st: "na" | "ok" | "warn" | "ng";
   tip: string;
+  sizeKinds: number;
+  wRange: [number, number];
+  dRange: [number, number];
 }
 export interface StencilView {
   stencil: number;
@@ -172,7 +175,7 @@ export function computeRelations(run: Run, scope: Scope, pick: { metric: string 
 export function compsOf(run: Run, group: string): { key: string; label: string }[];
 export function compLabel(run: Run, key: string | null): string;
 export function computeCompare(runA: Run, runB: Run, metric: string): CompareView;
-export interface AcfResult { insufficient: boolean; reason?: string; n: number; maxLag?: number; ci95?: number; acf: number[]; pacf: number[]; lbQ?: number; lbP?: number; sigLags: number[] }
+export interface AcfResult { insufficient: boolean; reason?: string; n: number; totalN?: number; missingN?: number; pairCounts?: number[]; maxLag?: number; ci95?: number; acf: number[]; pacf: number[]; lbQ?: number; lbP?: number; sigLags: number[] }
 export interface T2Point { board: string; T2: number; ucl: number; isNew: boolean; ooc: boolean }
 export interface T2Result { rejected: boolean; reason: string; p: number; m: number; uclPhase1: number; uclPhase2: number; pts: T2Point[] }
 export interface ControlExt { acf: AcfResult; t2: T2Result; dims: string[] }
@@ -231,14 +234,14 @@ export interface DeepExt {
     groups: { g: string; n: number; nGeo: number; allAssumed: boolean; shape: string; apL: number; apW: number; src: string; thk: string | number; ar: number; asp: number; vol: number; te: number; cv: number; st: string; txt: string }[] };
   orient: { insufficient?: boolean; reason?: string; singleAxisOnly?: boolean; message?: string; dimSource?: string; sqDir?: string; diff?: number; p?: number; cohenD?: number; parallel?: OrientStat; perpendicular?: OrientStat; square?: OrientStat | null };
   bull: { insufficient?: boolean; reason?: string; n?: number; sampled?: boolean; shownCount?: number; specBox?: { x0: number; y0: number; x1: number; y1: number } | null; scatter?: { x: number; y: number; s?: string }[];
-    overall?: { mx: number; my: number; ellipse: { x: number; y: number }[] } | null;
-    strokeSplit?: { valid: boolean; backlashUm?: number; p?: number | null; fwd?: { mx: number; my: number; ellipse: { x: number; y: number }[] }; rev?: { mx: number; my: number; ellipse: { x: number; y: number }[] } } | null };
+    overall?: { mx: number; my: number; singular?: boolean; singularReason?: string | null; ellipse: { x: number; y: number }[] } | null;
+    strokeSplit?: { valid: boolean; backlashUm?: number; p?: number | null; fwd?: { mx: number; my: number; singular?: boolean; singularReason?: string | null; ellipse: { x: number; y: number }[] }; rev?: { mx: number; my: number; singular?: boolean; singularReason?: string | null; ellipse: { x: number; y: number }[] } } | null };
   prof: { insufficient?: boolean; message?: string; coordLevel?: string; hasStroke?: boolean; xAxis?: ProfAxis; yAxis?: ProfAxis };
   stroke: { labels: string[]; fromField: boolean; why: string; ma: number; mb: number; ea: number; eb: number; t: number; df: number; p: number };
   wipe: { N: number; p: number; first: string; rows: { k: number; mean: number; p: number }[] };
   align: { rows: { board: string; tx: number; ty: number; thDeg: number; ex: number; ey: number; resid: number; noCoords: boolean; xc: number; yc: number; tags: string[] }[]; board: string | null; vec: { x: number; y: number; dx: number; dy: number; bad: boolean }[] };
-  lisa: { valid: false; reason: string } | { valid: true; moranI: number; zScore: number; pPerm: number | null; sig: boolean; comp: boolean; counts: { HH: number; LL: number; LH: number; HL: number; NS: number }; pts: { x: number; y: number; quad: string; pad: string }[] };
-  morph: { has: boolean; nBm: number; nPk: number; minBm: number; maxPk: number; avgCp: number; avgCv: number; bad: { board: string; pad: string; group: string; bm: number | null; pk: number | null; cp: number | null; cv: number | null }[] };
+  lisa: { valid: false; reason: string } | { valid: true; moranI: number; zScore: number; pPerm: number | null; sig: boolean; comp: boolean; sampled: boolean; sampledN: number; totalN: number; counts: { HH: number; LL: number; LH: number; HL: number; NS: number }; pts: { x: number; y: number; quad: string; pad: string }[] };
+  morph: { has: boolean; nBm: number; nPk: number; thr: { bm: number; pk: number }; minBm: number; maxPk: number; avgCp: number; avgCv: number; bad: { board: string; pad: string; group: string; bm: number | null; pk: number | null; cp: number | null; cv: number | null }[] };
   pause: { applicable: boolean; reason?: string; has: boolean; /** 首片平均體積下降 %；沒有體積資料時為 null */ drop?: number | null; action?: string; events: { prev: string; post: string; min: number }[] };
   rel: { kind: string; empty: { sub: string; msg: string } } | { kind: "specScatter"; sub: string; msg: string; ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; empty?: undefined }
     | { kind: "parallel" | "radar"; sub: string; msg: string; dims: string[]; dimLabels: string[]; series: { label: string; bad: boolean; raw: number[]; data: number[] }[]; empty?: undefined };

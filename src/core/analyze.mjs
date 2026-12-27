@@ -249,9 +249,13 @@ function analyzeBase(st){
   const spatialOf=()=>{if(saMemo)return saMemo;
   let spatialAutocorr = { valid: false, reason: "有效座標數不足（需 ≥10）", coordLevel };
   if (coordN >= 10) {
-    const { pts } = buildSpatialPoints(null, m, coordFiltered);
+    const { pts, sampled, sampledN, totalN } = buildSpatialPoints(null, m, coordFiltered);
     spatialAutocorr = calcMoranAndLISA(pts, 6);
     spatialAutocorr.coordLevel = coordLevel;
+    // B9：抽樣揭露以建點階段的總數為準（Moran 只看到抽樣後 pts）
+    spatialAutocorr.sampled = sampled || spatialAutocorr.sampled;
+    spatialAutocorr.sampledN = spatialAutocorr.n ?? sampledN;
+    spatialAutocorr.totalN = totalN;
   }
   return saMemo=spatialAutocorr};
 

@@ -170,6 +170,7 @@ export function stencilView(run) {
     cfg: { ...R.c },
     ap: R.noGeo ? null : { shape: R.a.shape, L: R.a.L, W: R.a.W, src: R.a.src },
     arMin: R.arMin, arMax: Math.max(...R.ars), asp: R.asp, tmax: R.tmax, thk: R.thk, st: R.st, tip: R.tip,
+    sizeKinds: R.sizeKinds, wRange: R.wRange, dRange: R.dRange,
   }));
   const geo = run.cfg.geometryPads && run.cfg.geometryPads.length ? computePadCoverage(run.cfg.geometryPads, [...new Set(run.rows.map((r) => r.pad))]) : null;
   const step = st.step || { on: false, zones: [] };
@@ -459,10 +460,10 @@ export function renameRun(run, name) {
 /** 回合比較的 Markdown（與現行版「試產回合比較報告」同一份內容） */
 function compareMd(runA, runB, metric) {
   const full = { group: "ALL", comp: null, from: 1, to: 0 };
-  setScope(runA, full, {});
-  const sa = { ...S }, FA = issuesOf(sa.rows);
-  setScope(runB, full, {});
-  const sb = { ...S }, FB = issuesOf(sb.rows);
+  const sigA = setScope(runA, full, {}).sig;
+  const sa = { ...S }, FA = issuesOf(sa.rows, sigA, sa);
+  const sigB = setScope(runB, full, {}).sig;
+  const sb = { ...S }, FB = issuesOf(sb.rows, sigB, sb);
   const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
   return XP.compareMdFile({ ra: runA, rb: runB, R: compareRuns(sa, sb, m), FA, FB }, m);
 }
@@ -487,10 +488,10 @@ export async function exportFile(run, scope, kind, opts = {}) {
   S.ai = aiEntry ? `${aiStamp}\n\n${aiEntry.text}` : (typeof opts.ai === "string" ? opts.ai : "");
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
-  const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
+  const { rows, sig } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
   S.runPart = (opts.src && opts.src.part) || ""; // 規格料號與這筆紀錄的料號不同時，匯出檔要寫明
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
   // 現行版一定有目前的板（預設最差板）：PDF 的 3D 快照與 3D 快照檔都畫這一片
   const bs = S.A.boards || [];
   S.board = opts.board && bs.includes(opts.board) ? opts.board : S.A.worst ? S.A.worst.board : bs[0] || null;
@@ -610,9 +611,9 @@ export async function loadThree() {
 export { createViewer, diag3D };
 /* ---------- AI 診斷：請求、串流與去識別化沿用現行版 ui/ai.mjs（aiAnalyzeStream，同一份程式） ---------- */
 function prepAi(run, scope, metric) {
-  const { rows } = setScope(run, scope, { metric });
+  const { rows, sig } = setScope(run, scope, { metric });
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
 }
 /** 目前的 AI 設定（服務商與模型，存在瀏覽器，與現行版共用） */
 export function aiSetup() {

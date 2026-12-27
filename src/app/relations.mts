@@ -1,5 +1,5 @@
 /* 應用層：第 4 層「相互關係」用的資料，回答「失效模式和哪些因素有關」。
-   量測項目相關矩陣、變異來源分解、分層比較（刮刀方向、擦拭週期、板面 X／Y 位置）、多變異圖、交叉驗證。
+   量測項目相關矩陣、平方和佔比（非變異成分）、分層比較（刮刀方向、擦拭週期、板面 X／Y 位置）、多變異圖、交叉驗證。
    數字全部取自統計核心：advAnalyze()（相關矩陣、刮刀、擦拭）、calcVarianceComponents()、calcMultiVari()、
    calcBoardProfileXY() 與 analyze() 的交叉驗證（xv）；呼叫方式與現行版「深入分析」相同。這裡只整理成畫面要的形狀。 */
 import { advAnalyze } from "../core/advanced.mjs";

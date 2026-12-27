@@ -95,7 +95,7 @@ test("圖表可讀性：越界點標紅、參考線標名稱、結論文字與�
     step(d, "4 ").click();
     const fac = await until(() => q("factors"), "分層比較");
     const posSig = [...fac.querySelectorAll("tr[data-factor^=pos]")].some((tr) => tr.textContent.includes("差異顯著"));
-    if (posSig) assert.match(txt(q("pos-confound")), /元件群組間占總變異 [\d.]+ %/);
+    if (posSig) assert.match(txt(q("pos-confound")), /元件群組間占總平方和 [\d.]+ %/);
 
     // 雷達圖：圖例逐條標色，並有白話結論
     const kindSel = [...d.querySelectorAll("label")].find((l) => l.textContent.trim().startsWith("圖型")).querySelector("select");
