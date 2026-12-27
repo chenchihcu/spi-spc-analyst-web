@@ -193,7 +193,7 @@ test("預覽頁：載入 → 填製程資料 → 1 總覽 → 2 單項分析 →
     assert.match(head.textContent, /^\d+ 個焦點問題：嚴重 \d+、警示 \d+、資訊 \d+，依據 \d+ 項統計證據（其中嚴重 \d+）$/);
     const nProb = Number(head.textContent.match(/^(\d+)/)[1]);
     assert.equal(document.querySelectorAll(".problems li").length, nProb);
-    assert.equal(document.querySelectorAll(".heat tbody tr").length, 6);
+    assert.equal(document.querySelectorAll(".heat tbody tr").length, 5, "高度與高度 % 數字相同，併成一列");
     assert.ok(document.querySelectorAll(".pareto li").length > 0);
     const full = head.textContent;
 

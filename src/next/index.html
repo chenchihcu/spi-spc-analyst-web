@@ -121,10 +121,12 @@ thead th{font-size:var(--fs-ui);color:var(--mute);font-weight:var(--fw-bold)}
 .pareto .bar{display:block;height:14px;background:var(--acc);border-radius:2px}
 .pareto .pval{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
 .problems{list-style:none;margin:0;padding:0}
-.problems li{display:grid;grid-template-columns:14px auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.concl{display:grid;gap:4px}.concl p{margin:0}
+.problems li{display:grid;grid-template-columns:14px auto minmax(0,1fr);gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
 .dot.ng{background:var(--bad)}.dot.warn{background:var(--warn)}
 .ptitle{overflow:hidden;text-overflow:ellipsis}
+.evid{grid-column:2/-1;font-size:var(--fs-body)}.evid summary{cursor:pointer;color:var(--acc)}.evid .scroll{max-height:320px;overflow:auto;margin-top:6px}.evid td{vertical-align:top}.evid .dot{display:inline-block}.evid .evt{white-space:normal;min-width:240px}.evid .evt .mute{display:block}
 .link{border:0;background:none;color:var(--acc);cursor:pointer;padding:0}
 .later .lede{margin:0;color:var(--mute)}
 .later ul{margin:6px 0;padding-left:1.2em}
@@ -262,7 +264,7 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 /* 手機與窄平板：頁籤獨立一列、可左右捲，不和右上按鈕擠在同一列 */
 @media(max-width:1023px){.top{gap:6px 12px;padding:10px 14px}.site{margin-left:auto;gap:8px}.order{order:1;flex:1 0 100%}.step.side{margin-left:0}}
 /* 直向手機：元件群組改用分析範圍列的「元件群組」選單，不在每頁最上方列出全部群組 */
-@media(max-width:760px){.side-nav{padding:10px}.tree .leaves{display:none}.problems li>.link{grid-column:2/-1;justify-self:start}.runs li{flex-wrap:wrap}.runs li>.link{flex:1 0 100%}.runs .btn{white-space:nowrap}}
+@media(max-width:760px){.side-nav{padding:10px}.tree .leaves{display:none}.runs li{flex-wrap:wrap}.runs li>.link{flex:1 0 100%}.runs .btn{white-space:nowrap}}
 /* 報告的交叉驗證：直向手機改成一項一段，判定與依據不必左右捲就看得到 */
 @media screen and (max-width:760px){.report-doc .checks thead{display:none}.report-doc .checks tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}.report-doc .checks :is(th,td){display:block;border:0;padding:1px 0;min-width:0;white-space:normal}}
 .exp-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}

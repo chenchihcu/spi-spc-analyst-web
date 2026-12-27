@@ -3,6 +3,7 @@ import { useRef, useState, useEffect, useMemo } from "react";
 import type { PointerEvent as RPointerEvent, KeyboardEvent as RKeyboardEvent } from "react";
 import type { MetricSummary } from "../app/overview.mts";
 import type { DetailView, MapPoint } from "../app/detail.mts";
+import { mapFill } from "../app/detail.mts";
 import type { LayoutInfo, IssueExt, StatsList, Run, Scope, LayoutShape } from "./engine.mjs";
 import { layoutShapes } from "./engine.mjs";
 import { StatsCards } from "./deep.tsx";
@@ -264,7 +265,7 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
       </div>
     );
   }
-  const fill = (p: MapPoint) => (p.t < 0 ? `color-mix(in srgb, var(--lo) ${Math.round(-p.t * 100)}%, var(--panel))` : `color-mix(in srgb, var(--hi) ${Math.round(p.t * 100)}%, var(--panel))`);
+  const fill = (p: MapPoint) => mapFill(p.t);
   const sel = d.pad ? d.pad.key : null;
   const nBad = points.filter((p) => p.bad).length;
   // 失效模式篩選（標準 I7）：其他位置淡化，留著看相對位置

@@ -144,6 +144,7 @@ export function FmCard(props: { fm: FailureMode[] }) {
               </ul>
             </details>
           ))}
+          {act.some((m) => m.evidence.some((e) => e.ref.length)) && <p className="mute small">#編號是「1 總覽」焦點問題的證據編號；範圍選全部元件時列得最完整</p>}
           <p className="mute small" data-testid="fm-rest">
             {none.length ? `未見跡象：${none.map((m) => m.name.split("（")[0]).join("、")}` : ""}
             {lack.length ? `${none.length ? "；" : ""}資料不足：${lack.map((m) => `${m.name.split("（")[0]}（${m.need}）`).join("、")}` : ""}
@@ -278,7 +279,8 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
               </tbody>
             </table>
           </div>
-          {x.boxTotal > 25 && <p className="mute small">只列前 25 層（共 {x.boxTotal} 層）</p>}
+          {x.boxBySpec && <p className="mute small">{x.boxTotal > x.box.length ? `列出 Ppk 最低的 ${x.box.length} 層（共 ${x.boxTotal} 層），由低到高` : "依 Ppk 由低到高排列"}</p>}
+          {!x.boxBySpec && x.boxTotal > x.box.length && <p className="mute small">沒有規格，依資料順序列前 {x.box.length} 層（共 {x.boxTotal} 層）</p>}
         </div>
         <div className="card" data-testid="diag-factor">
           <div className="card-head">

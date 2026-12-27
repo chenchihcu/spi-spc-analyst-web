@@ -5,6 +5,8 @@ export interface GroupCap {
   g: string;
   n: number;
   cpk: number;
+  lsl?: number | null;
+  usl?: number | null;
   cp?: number;
   pp?: number;
   ppk?: number;
