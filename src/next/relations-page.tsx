@@ -175,11 +175,12 @@ function VarianceCard(props: { rel: RelationsView }) {
             {layers.map((l, i) => (
               <li key={l.key} className={v.dominant && v.dominant.key === l.key ? "dom" : undefined}>
                 <span className={"key s" + (i % 8)} />
-                <span>{l.label}</span>
+                <span>{l.label}{l.pct < 0.5 ? "（未達 0.5%，切片較小）" : ""}</span>
                 <span className="num">{fmt(l.pct, 1)} %</span>
               </li>
             ))}
           </ul>
+          <p className="small mute">合計 100%，分項經四捨五入至小數一位，加總可能為 99.9% 或 100.1%。</p>
           {v.dominant && <p className="small">平方和佔比最大：{v.dominant.label}（{fmt(v.dominant.pct, 1)} %）。此為平方和佔比，非變異成分估計，自由度未校正，殘差層天然偏大。</p>}
         </>
       )}
@@ -266,6 +267,7 @@ function MultiVariCard(props: { rel: RelationsView }) {
         ))}
         {xLabels(boards.map((b) => x(b)), boards, 2, W - R, 6).map((l) => (
           <text key={"x" + l.i} x={l.x} y={H - 8} textAnchor="middle">
+            {l.t !== l.full && <title>{l.full}</title>}
             {l.t}
           </text>
         ))}

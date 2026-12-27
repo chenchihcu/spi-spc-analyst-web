@@ -17,7 +17,8 @@ function specFor(r,m,st){if(m==="height"&&st.heightUnit==="unknown")return null;
 /* 鋼板檔開孔（板面圖檔錫膏層，docs/spec-gerber-layout-rfc.md）：st.aperture.file 以 compKeyOf（子板＋位號）為鍵，值為 [L, W, 形狀碼, 面積 mm², 周長 mm]；
    只收同一零件全部開孔尺寸相同者，所以不需腳位順序 */
 function fileAperture(r,st){const F=st.aperture&&st.aperture.file;if(!F||r.comp==null||r.comp==="")return null;const f=F[compKeyOf(r)];
-  return f?{L:f[0],W:f[1],shape:f[2]==="c"?"round":"rect",area:f[3],perim:f[4],src:"鋼板檔"}:null}
+  /* D14：形狀碼非圓非矩形時 3D 以矩形示意，shapeSimplified 供計數揭露（面積／周長仍用原形狀真值） */
+  return f?{L:f[0],W:f[1],shape:f[2]==="c"?"round":"rect",shapeSimplified:f[2]!=null&&f[2]!=="c"&&f[2]!=="r",area:f[3],perim:f[4],src:"鋼板檔"}:null}
 /* 鋼板開孔：優先序 CSV 逐焊墊開孔尺寸 > 鋼板檔 > 群組指定尺寸 > 焊墊尺寸 ×（1 − 線性縮減%） */
 function aperture(r,st){if(r.apL!=null&&r.apW!=null)return{L:r.apL,W:r.apW,shape:r.shape==="round"&&r.apL===r.apW?"round":"rect",src:"CSV"};
   const fa=fileAperture(r,st);if(fa)return fa;

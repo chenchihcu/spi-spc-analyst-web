@@ -161,6 +161,10 @@ export function runFromFile(name: string, bytes: Uint8Array, opt?: ReadOpt & { p
 export function computeView(run: Run, scope: Scope): View;
 /** 改用背景執行緒的門檻（筆）：超過才走 Worker，以下同步 */
 export const WORKER_MIN_ROWS: number;
+/** 所有回合總列數超過門檻才進背景計算（雙回合各 15k 也算大） */
+export function isBigRuns(runs: readonly Run[]): boolean;
+/** 計算參數快取鍵：區分 NaN／Infinity／undefined／-0，頂層陣列以 idOf 識別 */
+export function calcKeyOf(args: readonly unknown[], idOf: (o: object) => number): string;
 /** 在背景執行 engine-calc 的計算函式；fallback＝背景不能用或失敗（呼叫端改同步），stale＝已取消 */
 export function calcInBackground(fn: string, runs: readonly Run[], args: readonly unknown[]): { promise: Promise<{ via: "worker"; out: unknown } | { via: "fallback" } | { via: "stale" }>; cancel: () => void };
 /** 大量資料先在背景執行緒算好問題清單進快取；回傳 cache／sync／worker／fallback／stale */
@@ -313,6 +317,8 @@ export interface Sim3dView extends Sim3dBase {
   colors: string[];
   bad: boolean[];
   bridge: boolean[];
+  /** 橋接圓圖例（三來源與門檻，門檻來自共用常數） */
+  bridgeLegend: string;
   defects: SimDefect[];
   /** [色碼, 說明] */
   legend: [string, string][];

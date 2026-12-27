@@ -92,7 +92,7 @@ export interface SimModel {
   rowsOf: Map<string, Row[]>;
   /** 板面範圍（mm）：依項目位置推估，不是板框 */
   box: { x0: number; x1: number; y0: number; y1: number };
-  count: { pads: number; measured: number; gerber: number; gerberPart: number; chip: number; grid: number; blocks: number; blockPads: number; noPos: number; sizeAssumed: number; sizeChip: number; odd: number; oddComps: number };
+  count: { pads: number; measured: number; gerber: number; gerberPart: number; chip: number; grid: number; blocks: number; blockPads: number; noPos: number; sizeAssumed: number; sizeChip: number; odd: number; oddComps: number; /** 非圓非矩形、以矩形示意的焊墊數 */ shapeSimplified: number };
   /** 檔案有沒有這些欄位 */
   has: { offset: boolean; peak: boolean; bridge: boolean };
   /** 整個檔案的體積是不是由 面積 × 高度 算出 */
@@ -102,7 +102,7 @@ export interface SimModel {
 }
 
 /** 位置與開孔由呼叫端（引擎）用既有函式解出，這裡不重寫優先順序 */
-export interface PadGeom { x: number; y: number; rot: number; L: number; W: number; round: boolean; area: number; padL: number; padW: number; padRound: boolean; pos: PosBasis; size: SizeBasis }
+export interface PadGeom { x: number; y: number; rot: number; L: number; W: number; round: boolean; area: number; padL: number; padW: number; padRound: boolean; pos: PosBasis; size: SizeBasis; /** 已知形狀非圓非矩形，3D 以矩形示意 */ shapeSimplified?: boolean }
 export interface SimDeps {
   /** 回傳焊墊幾何；"block"＝只有零件中心；null＝沒有位置 */
   geomOf(r: Row): PadGeom | "block" | null;
@@ -155,7 +155,7 @@ export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: bool
 export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
   const { derived, odd, steady } = oddPads(rows, deps.thkOf);
   const items: SimItem[] = [], index = new Map<string, number>(), byRow = new Map<Row, number>(), rowsOf = new Map<string, Row[]>();
-  const count = { pads: 0, measured: 0, gerber: 0, gerberPart: 0, chip: 0, grid: 0, blocks: 0, blockPads: 0, noPos: 0, sizeAssumed: 0, sizeChip: 0, odd: 0, oddComps: 0 };
+  const count = { pads: 0, measured: 0, gerber: 0, gerberPart: 0, chip: 0, grid: 0, blocks: 0, blockPads: 0, noPos: 0, sizeAssumed: 0, sizeChip: 0, odd: 0, oddComps: 0, shapeSimplified: 0 };
   const has = { offset: false, peak: false, bridge: false };
   let peer: SimModel["peer"] = "同封裝";
   const cids: string[] = [], none = new Set<string>(), oddComp = new Set<string>(), drift = new Set<string>();
@@ -192,6 +192,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         count.pads++;
         if (g.pos === "measured") count.measured++; else if (g.pos === "gerber") count.gerber++; else if (g.pos === "gerber-part") count.gerberPart++; else if (g.pos === "chip") count.chip++; else count.grid++;
         if (g.size === "assumed") count.sizeAssumed++; else if (g.size === "chip") count.sizeChip++;
+        if (g.shapeSimplified) count.shapeSimplified++;
       }
       index.set(id, i);
       if (k != null) { count.odd++; oddComp.add(compId(r)); if (!steady.has(id)) drift.add(compId(r)); }
@@ -414,6 +415,13 @@ export const SIZE_TEXT: Record<SizeBasis, string> = {
   assumed: "沒有尺寸，以 0.7 mm 代替",
 };
 
+/** 開孔只畫逐焊墊 rect/round、外框只畫有焊墊的零件，整顆方塊（blocks）兩者都不涵蓋；開啟時圖例要揭露，否則回空字串 */
+export function blockCoverageNote(blocks: number, aperture: boolean, outline: boolean): string {
+  if (!blocks || (!aperture && !outline)) return "";
+  const what = aperture && outline ? "鋼板開孔與零件外框" : aperture ? "鋼板開孔" : "零件外框";
+  return `${what}未涵蓋整顆方塊零件（${blocks} 顆）`;
+}
+
 /** 畫面下方的推估說明，一項一句；沒有推估時為空陣列 */
 export function simNotes(m: SimModel, missing: number): string[] {
   const c = m.count, out: string[] = [];
@@ -422,6 +430,7 @@ export function simNotes(m: SimModel, missing: number): string[] {
   if (c.gerberPart) out.push(`${c.gerberPart} 個焊墊依板面圖檔的零件位置擺放，腳位順序未指定`);
   if (c.blocks) out.push(`${c.blocks} 顆零件（${c.blockPads} 個焊墊）沒有腳位座標，整顆畫成一塊，方塊大小是示意`);
   if (c.sizeAssumed) out.push(`${c.sizeAssumed} 個焊墊沒有尺寸，以 0.7 mm 代替`);
+  if (c.shapeSimplified) out.push(`${c.shapeSimplified} 個非圓非矩形焊墊以矩形示意`);
   if (c.noPos) out.push(`${c.noPos} 個焊墊沒有任何座標，未畫出`);
   if (missing) out.push(`${missing} 個位置缺高度或面積，未畫出`);
   const w = m.box.x1 - m.box.x0, d = m.box.y1 - m.box.y0;

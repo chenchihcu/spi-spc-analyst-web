@@ -383,7 +383,11 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     });
     assert.equal(d.querySelectorAll("[data-testid=doe-combos] tbody tr").length, D.combos.length);
     assert.match(txt(q("doe-best")), new RegExp(`體積 ${fmt(D.combos[0].vol, 1)}%、CV ${fmt(D.combos[0].cv, 1)}%`));
-    if (D.interaction && !D.interaction.insufficient) assert.equal(d.querySelectorAll("[data-testid=doe-inter-chart]").length, D.interaction.pairs.length);
+    if (D.interaction && !D.interaction.insufficient) {
+      const interCharts = [...d.querySelectorAll('svg[data-testid^="doe-inter-chart-"]')];
+      assert.equal(interCharts.length, D.interaction.pairs.length);
+      assert.equal(new Set(interCharts.map((el) => el.dataset.testid)).size, interCharts.length, "DOE 交互圖 testid 不得重複");
+    }
   } finally {
     dom.window.close();
     ref.window.close();

@@ -6,7 +6,7 @@ import { createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } f
 import { useCalc } from "./use-calc.tsx";
 import type { Run, Scope, Sim3dTerrain, Sim3dView, SimColor, SimViewer } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
-import { SIM_STAMP } from "../app/sim3d.mts";
+import { SIM_STAMP, blockCoverageNote } from "../app/sim3d.mts";
 import type { TerrainBase, TerrainMetric } from "../app/sim3d.mts";
 import { fmt, errText } from "../app/format.mts";
 import { Defects, Extremes, PartCharts, PartStats, Profile, Readout, Seg } from "./sim3d-part.tsx";
@@ -371,7 +371,7 @@ function TerrainLegend(props: { t: Sim3dTerrain }) {
       ))}
       <span>{line(t.palette.edge)}板角線框的高度＝差 {t.step}</span>
       {n > 0 && <span>{line(t.palette.odd)}體積和面積 × 高度對不上（{n} 顆）</span>}
-      <span>一格 20 mm；柱子越高差越多，粗細是示意</span>
+      <span>一格 20 mm；柱子越高差越多，粗細是示意；最低柱高為示意，差0亦同高</span>
     </div>
   );
 }
@@ -388,7 +388,8 @@ function Legend(props: { v: Sim3dView; look: { aperture: boolean; outline: boole
       {props.near && v.use.length > 1 && c.pads > 0 && <span>{line(v.palette.edge)}中央直線是這個焊墊在各板的最低到最高</span>}
       {!props.near && c.odd > 0 && <span>{line(v.palette.odd)}體積和面積 × 高度對不上（{c.oddComps} 顆零件、{c.odd} 個焊墊）</span>}
       {props.look.aperture && <span>{line(v.palette.aperture)}鋼板開孔，厚度 {v.thk.map((t) => fmt(t, 0)).join("、")} µm</span>}
-      {v.model.has.bridge && props.look.bridge && <span>{line(v.palette.warn, true)}連錫風險</span>}
+      {blockCoverageNote(c.blocks, props.look.aperture, props.look.outline) && <span>{blockCoverageNote(c.blocks, props.look.aperture, props.look.outline)}</span>}
+      {v.model.has.bridge && props.look.bridge && <span>{line(v.palette.warn, true)}{v.bridgeLegend}</span>}
       {v.model.has.peak && <span>{sq(v.palette.peak)}拉尖高度（位置不明，畫在上方）</span>}
     </div>
   );

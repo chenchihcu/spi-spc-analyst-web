@@ -75,6 +75,8 @@ export function simView(st, A, pick, color = "judge", layout) {
     return t < 0 ? mix(P.mid, P.lo, -t) : mix(P.mid, P.hi, t);
   });
   const bridge = vals.map((v) => Boolean(v && v.rows.some((r) => (r.bridgemargin != null && r.bridgemargin < MORPH_BRIDGE_MARGIN_MIN) || (r.bridgegap != null && r.bridgegap < MORPH_BRIDGE_GAP_MIN) || cls(r).includes("BRG"))));
+  // D6：橋接圓是三來源 OR，圖例寫明三來源；門檻只引用共用常數，不另硬編一份
+  const bridgeLegend = `連錫風險（餘裕<${MORPH_BRIDGE_MARGIN_MIN}%或間距<${MORPH_BRIDGE_GAP_MIN}µm或連錫判定）`;
   // 不良清單：多片板時同一個焊墊併成一列，數值取平均，並列出幾片超出規格
   const at = new Map(), defects = [];
   for (const b of base.use) for (const r of model.rowsOf.get(b) || []) {
@@ -101,7 +103,7 @@ export function simView(st, A, pick, color = "judge", layout) {
     : color === "density" ? [[C.mid, "密度 0（附近沒有不良）"], [mix(P.mid, P.hi, 1), "密度 1（附近全是不良；0–1 為半徑 3–12 mm 內不良比例，半徑依焊墊間距自動取）"], [C.none, "無座標，密度無法計算"]]
       : [[mix(P.mid, P.lo, 1), "低於目標（偏離達規格半寬 60% 飽和）"], [C.mid, "接近目標（偏離 0）"], [mix(P.mid, P.hi, 1), "高於目標（偏離達規格半寬 60% 飽和）"]];
   if (nMissing) legend.push([C.none, `無量測值（${nMissing}）`]);
-  return { ...base, model, vals, missing, colors, bad, bridge, defects, legend, notes: simNotes(model, missing), palette: C, scope: scopeLabel(st), thk: [...new Set(model.items.map((i) => i.thk))].sort((p, q) => p - q), stencil: padThk ? st.stencil : 0 };
+  return { ...base, model, vals, missing, colors, bad, bridge, bridgeLegend, defects, legend, notes: simNotes(model, missing), palette: C, scope: scopeLabel(st), thk: [...new Set(model.items.map((i) => i.thk))].sort((p, q) => p - q), stencil: padThk ? st.stencil : 0 };
 }
 
 export const METRIC_NAME = { volume: "體積", height: "高度", area: "面積" };
@@ -116,7 +118,8 @@ export function simTerrain(st, A, pick, o, layout) {
   const colors = T.cols.map((c) => { if (c.rel == null) return C.none; const t = Math.min(1, Math.abs(c.rel) / TERRAIN_FULL); return mix(P.mid, c.rel < 0 ? P.lo : P.hi, t); });
   const ref = o.base === "peer" ? model.peer + "平均" : "規格目標", thk = [...new Set(model.comps.map((c) => c.thk))], one = thk.length === 1;
   const step = o.metric === "height" ? (one ? `${+(thk[0] * SCALE_PCT / 100).toFixed(1)} µm` : `鋼板厚度的 ${SCALE_PCT}%`) : `${SCALE_PCT} 個百分點`;
-  const legend = [[mix(P.mid, P.lo, 1), `低於${ref}`], [mix(P.mid, P.hi, 1), `高於${ref}`]];
+  // D7：正負不只靠顏色，圖例加 ▲／+ 與 ▼／− 標記
+  const legend = [[mix(P.mid, P.lo, 1), `▼ 低於${ref}（−）`], [mix(P.mid, P.hi, 1), `▲ 高於${ref}（+）`]];
   if (T.noPeer) legend.push([C.none, `${model.peer}不到 5 顆，不比較（${T.noPeer} 顆）`]);
   const notes = [], c = model.count, w = model.box.x1 - model.box.x0, d = model.box.y1 - model.box.y0;
   if (c.grid) notes.push(`${c.grid} 個焊墊沒有座標，依序排列，柱子不在實際位置`);
@@ -150,8 +153,8 @@ export async function simImage(st, A, board, { w = 1100, h = 620, exag = 20, col
     g.font = font(15);
     const sub = headLines.slice(1).flatMap((t) => wrapText(g, t, w - 32));
     const head = 14 + title.length * 26 + sub.length * 21 + 8;
-    // 圖例依量測寬度換行（C11），頁腳高度隨圖例列數調整，不溢出畫布右緣
-    const legend = legendLayout(v.legend, (t) => g.measureText(t).width, w - 32);
+    // 圖例依量測寬度換行（C11），頁腳高度隨圖例列數調整，不溢出畫布右緣；橋接圓有畫就一併說明（D6）
+    const legend = legendLayout([...v.legend, ...(v.model.has.bridge && v.bridge.some(Boolean) ? [[v.palette.warn, v.bridgeLegend]] : [])], (t) => g.measureText(t).width, w - 32);
     const legendRows = legend.length ? Math.max(...legend.map((p) => p.row)) + 1 : 0;
     const notes = v.notes.flatMap((t) => wrapText(g, t, w - 32)), foot = 12 + legendRows * 22 + notes.length * 22 + 10;
     cv.width = w; cv.height = h + head + foot;
