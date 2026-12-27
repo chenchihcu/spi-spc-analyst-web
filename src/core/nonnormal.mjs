@@ -272,7 +272,7 @@ function calcNonNormalCapability(vals, lsl, usl, mode = "auto") {
   if (!Number.isFinite(cpk)) return { valid: false, reason: "轉換後變異為 0 或規格超出分布範圍，Ppk 無法計算", ppmObs };
   return {
     valid: true,
-    ...(model.method === "Johnson" && (tLsl <= -8 || tUsl >= 8) ? { note: "Johnson 轉換在分布邊界截斷至 ±8，規格界限超出可轉換範圍，Ppk 為截斷後估計" } : {}),
+    ...(model.method === "Johnson" && ((isNumLim(lsl) && tLsl <= -8) || (isNumLim(usl) && tUsl >= 8)) ? { note: "Johnson 轉換在分布邊界截斷至 ±8，規格界限超出可轉換範圍，Ppk 為截斷後估計" } : {}),
     method: model.method,
     family: model.family || null,
     lambda: model.lambda != null ? model.lambda : null,

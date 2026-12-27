@@ -9,8 +9,7 @@ import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { parseNumInput } from "../domain/num-parse.mjs";
 import { taipeiToday } from "../app/taipei-date.mts";
 import { errText } from "../app/format.mts";
-import { useModalFocus } from "./modal-focus.ts";
-
+import { confirmDiscard, useModalFocus } from "./modal-focus.ts";
 
 const METRIC_LABELS: Record<string, string> = {
   volume: "體積 %",
@@ -23,7 +22,9 @@ const METRIC_LABELS: Record<string, string> = {
 const getFetch = () => (typeof fetch === "function" ? fetch.bind(globalThis) : null);
 
 export function UploadModal(props: { onClose: () => void; onUploaded: (rec: CloudRecord) => void }) {
-  const modalRef = useModalFocus(props.onClose);
+  /** 選過檔或改過欄位；Esc 前先詢問，上傳中不關 */
+  const touched = useRef(false);
+  const modalRef = useModalFocus(props.onClose, () => { if (!busy) confirmDiscard(touched.current, props.onClose); });
   const catalog = usePartCatalog();
   const [file, setFile] = useState<File | null>(null);
   const [part, setPart] = useState("");
@@ -119,7 +120,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
           <h2 id="h-upload-modal">上傳量測紀錄至雲端</h2>
           <button type="button" className="btn ghost" onClick={props.onClose} aria-label="關閉">關閉</button>
         </div>
-        <form onSubmit={submit} className="modal-body">
+        <form onSubmit={submit} onChange={() => { touched.current = true; }} className="modal-body">
           <label className="field">
             <span>量測檔案（CSV / XLSX）＊</span>
             <input type="file" accept=".csv,.txt,.tsv,.xlsx" onChange={onFile} />
@@ -202,7 +203,7 @@ const initRows = (): Record<string, SpecRow> => {
  * 元件群組覆寫與現行版相同：群組名稱須與量測資料的群組完全相同才會套用。
  */
 export function SpecModal(props: { initialPart: string; groupNames?: string[]; onClose: () => void; onSaved: (part: string) => void }) {
-  const modalRef = useModalFocus(props.onClose);
+  const modalRef = useModalFocus(props.onClose, () => { if (!busy) confirmDiscard(dirtyRef.current, props.onClose); });
   const [part, setPart] = useState(props.initialPart);
   const [specs, setSpecs] = useState<CloudRecord[]>([]);
   /** 只有管理者能把版本設為預設（健檢 M1）；一般使用者新增版本後由管理者設預設 */
@@ -271,12 +272,14 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
     if (!g) { setErr("請填元件群組名稱"); return; }
     if (groups[g] && groups[g][newMetric]) { setErr("這個元件群組已有此項目的覆寫"); return; }
     setErr("");
+    dirtyRef.current = true;
     setGroups({ ...groups, [g]: { ...(groups[g] || {}), [newMetric]: { ...rows[newMetric] } } });
   }
   function editOverride(g: string, k: string, q: keyof SpecRow, v: string) {
     setGroups({ ...groups, [g]: { ...groups[g], [k]: { ...groups[g][k], [q]: v } } });
   }
   function removeOverride(g: string, k: string) {
+    dirtyRef.current = true;
     const ov = { ...groups[g] };
     delete ov[k];
     const next = { ...groups };
@@ -335,6 +338,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
       });
       if (chk.error) throw new Error(chk.error);
       const bytes = new TextEncoder().encode(partSpecCanon(chk.spec));
+      dirtyRef.current = false; // 已取得要存的內容；存檔期間再改的會重新標記
       const rec = await uploadRecord(f, bytes, {
         kind: "spec",
         name: `${part.trim()}-spec.json`,
@@ -348,6 +352,7 @@ export function SpecModal(props: { initialPart: string; groupNames?: string[]; o
       setMsg(isAdmin ? `已建立規格 v${rec.ver} 並設為預設` : `已建立規格 v${rec.ver}；預設版本由管理者指定`);
       props.onSaved(part.trim());
     } catch (ex) {
+      dirtyRef.current = true;
       setErr(errText(ex));
     } finally {
       setBusy(false);
