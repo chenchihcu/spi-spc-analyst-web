@@ -76,7 +76,7 @@ test("F01 七處 aria-modal 全走共用 useModalFocus／ModalFocus", () => {
   for (const f of files) {
     const src = readFileSync(join(root, "src/next", f), "utf8");
     assert.match(src, /from "\.\/modal-focus\.ts"/, f + " 須用共用 modal 焦點管理");
-    sites += (src.match(/useModalFocus\(props\.onClose\)|<ModalFocus/g) || []).length;
+    sites += (src.match(/useModalFocus\(props\.onClose|<ModalFocus/g) || []).length;
   }
   assert.equal(sites, 7, "7 處 modal 都要套共用焦點管理");
   assert.ok(existsSync(join(root, "src/next/modal-focus.ts")), "共用 hook src/next/modal-focus.ts 存在");
