@@ -288,10 +288,10 @@ function AoiResult(props: { ac: AoiView; u: string }) {
   const thr100 = ac.thr != null && ac.thr >= 1;
   const thr = ac.thr != null && Number.isFinite(ac.thr) && !thr100 ? ac.thr : null;
   const naBin = na && na.lo != null ? `目標值所在的 ${na.lo}–${na.hi} 區間` : "";
-  const naKpi = na?.why === "rate" ? "目標值所在區間不良率過高" : na?.why === "thr100" ? "目標值附近不良率過高" : na?.why === "range" ? "目標值不在資料範圍內" : "樣本不足";
+  const naKpi = na?.why === "rate" ? "目標值所在區間不良率過高" : na?.why === "thr100" ? "目標值附近不良率過高" : na?.why === "range" ? "目標值不在圖的範圍內" : "樣本不足";
   const naText = na?.why === "rate" ? `${naBin}回焊不良率 ${fmt((na.rate ?? NaN) * 100, 1)}%，超過門檻 ${fmt((ac.thr ?? NaN) * 100, 2)}%。`
     : na?.why === "thr100" ? `目標值附近的不良率已高達 ${fmt((ac.base ?? NaN) * 100, 1)}%，算出的門檻達 100%，分不出好壞。下圖長條不判定是否超過門檻，請直接看各區間的不良率。`
-    : na?.why === "range" ? "目標值不在量測資料的範圍內。"
+    : na?.why === "range" ? "目標值所在的區間不在下圖的資料範圍內。"
     : na?.why === "n" ? `${naBin}只有 ${na.n} 筆，不到 20 筆。` : "";
   return (
     <>

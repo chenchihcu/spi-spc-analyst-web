@@ -181,6 +181,11 @@ test("AOI 窗口畫面：目標值所在的箱不良率過高時，長條是紅�
   assert.match(r.text, /沒有建議窗口：目標值所在的 100–110 區間回焊不良率 50\.0%，超過門檻 13\.64%/);
   assert.doesNotMatch(r.text + Object.values(r.bars).map((b) => b.tip).join("\n"), /窗口內|窗口外|建議窗口只供參考/);
 });
+test("AOI 窗口畫面：目標值所在的箱不在圖上時寫明原因", async () => {
+  const r = await renderAoi([{ v: 75, n: 100, ng: 50 }, { v: 95, n: 100, ng: 1 }]);
+  assert.match(r.win, /—.*目標值不在圖的範圍內/);
+  assert.match(r.text, /沒有建議窗口：目標值所在的區間不在下圖的資料範圍內/);
+});
 test("AOI 窗口畫面：門檻達 100% 時寫明分不出好壞，不說未超過門檻", async () => {
   const r = await renderAoi([{ v: 95, n: 100, ng: 50 }, { v: 105, n: 100, ng: 100 }, { v: 115, n: 100, ng: 50 }]);
   assert.match(r.text, /沒有建議窗口：目標值附近的不良率已高達 66\.7%/);
