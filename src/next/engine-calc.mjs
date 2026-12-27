@@ -183,8 +183,8 @@ function computeCapExtRaw(run, scope, pick) {
   const mixN = !!(A.mixed && A.eta2 >= 0.06);
   const normal = { mixed: mixN, adP: A.ad ? A.ad.p : NaN, adSampled: A.ad && A.ad.sampled ? A.ad.sampled : 0, adText: A.ad ? adVerdict(A.ad) : "", swW: A.sw && A.sw.valid ? A.sw.w : NaN, swP: A.sw && A.sw.valid ? A.sw.p : NaN, swReason: A.sw && !A.sw.valid ? A.sw.reason || "" : "", mean: A.gMean, sd: A.overallSd };
   // 盒鬚圖
-  const five = (lab, vals) => ({ lab, n: vals.length, min: vals[0] || 0, max: vals[vals.length - 1] || 0, med: quant(vals, 0.5) || 0, q1: quant(vals, 0.25) || 0, q3: quant(vals, 0.75) || 0, out: false });
-  let box;
+  const five = (lab, vals) => ({ lab, n: vals.length, min: vals.length ? vals[0] : NaN, max: vals.length ? vals[vals.length - 1] : NaN, med: vals.length ? quant(vals, 0.5) : NaN, q1: vals.length ? quant(vals, 0.25) : NaN, q3: vals.length ? quant(vals, 0.75) : NaN, out: false });
+  let box, boxTotal = 0;
   if (pick.boxBy === "group") {
     box = A.groups.map((g) => five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)));
   } else if (pick.boxBy === "pad") {
@@ -192,6 +192,7 @@ function computeCapExtRaw(run, scope, pick) {
     for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
     box = [];
     for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
+    boxTotal = box.length;
     box = box.slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
   // 焊墊 Ppk 排行（前 15）
@@ -206,7 +207,7 @@ function computeCapExtRaw(run, scope, pick) {
   const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn, specOfRow);
   // 滑動視窗 Ppk
   const roll = calcRollingCpkByGroup(A.rows, A.boards, m, specOfRow, pick.win || 5);
-  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
+  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, boxTotal: boxTotal || box.length, padCpk, sided, cacp, cacpUnit: unit, roll };
 }
 
 /** 非常態製程能力（只供對照，不影響其他數字）：母體與「2 單項分析」的製程能力相同。

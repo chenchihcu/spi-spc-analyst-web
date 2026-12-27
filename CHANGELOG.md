@@ -2,6 +2,14 @@
 
 版本號與更新時間（UTC+8）同步顯示於系統主頁標題右側。v1–v5 未記錄確切時間，只列日期。
 
+## v10.193.0 — 2026-12-27（稽核批次5 10 項：圖表範圍、數值穩定、匯出追溯）
+
+- A7 Bars 下界納入 −band，ACF 信賴帶下線不再被裁切。A13 滑動 Ppk 圖取消平滑與跨缺口連線，補板序與 Ppk／Pp 軸名。A14 直方圖分箱涵蓋規格範圍，空資料/單筆/全同值不再產出 NaN 箱。
+- B8 Shapiro-Wilk 超過 5000 筆或不足 3 筆回傳原因不再空白；最差群組 AD 抽樣時判定理由揭露抽樣 n。B14 Ca×Pp、滑動 Ppk、板面剖面改平移累加，大均值小變異不再 sum2 消去。B17 盒鬚圖空組不再畫假 0，焊墊盒鬚截斷 30 組時揭露總組數。
+- C8/C9 逐板與不良焊墊 CSV 新增 metric、unit、app_version、generated_at 欄，不良 CSV 量測欄名帶單位（volume_pct／height_um／area_pct／offset_x_um／offset_y_um）。C17 Chart.js／jsPDF CDN fallback 加 SRI 與 crossOrigin，雜湊與 vendor 檔一致，CDN 內容不符時拒絕載入。
+- D12 Gerber 解析警告（略過巨集、清除圖形覆蓋、負片等）在套用前逐檔呈現。N20 板序與跨午夜處理忽略 NaN／Infinity 時間戳，不再污染排序。
+- 判定門檻、時區（Asia/Taipei）、AI 成本閘門與 golden 基準未改。測試：新增 `tests/audit-batch5.test.mjs` 10 項（修前 9 紅 1 綠、修後 10 綠）。
+
 ## v10.192.0 — 2026-12-27（稽核批次4 10 項：舊結果鎖定、回合串接、判定退化、分享分頁）
 
 - F04 計算中舊結果加 inert＋pointer-events:none，不可點選跳轉，避免與新結果狀態錯位。F05 GRR 改綁 run.id（grrMap），切回合不串上一回合重複量測資料。F06/C10 AI 結論綁產生時範圍/metric/模型/時間戳記，範圍不符標「先前範圍的診斷」，匯出帶產生時戳記不用匯出當下設定。F08 紀錄搜尋/狀態/排序變更清選取，刪除確認列出待刪名單，不刪已被篩選隱藏的紀錄。

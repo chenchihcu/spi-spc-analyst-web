@@ -43,7 +43,7 @@ function fileOrder(rows) {
 /** 有量測時間就依每片板最早的時間排；沒有時間的板留在檔案裡前一片板的後面 */
 function boardOrder(rows) {
   const base = fileOrder(rows), t = new Map();
-  for (const r of rows) if (r.ts != null) { const b = String(r.board); if (!(t.get(b) <= r.ts)) t.set(b, r.ts); }
+  for (const r of rows) if (Number.isFinite(r.ts)) { const b = String(r.board); if (!(t.get(b) <= r.ts)) t.set(b, r.ts); }
   if (!t.size) return base;
   let prev = -Infinity;
   const at = base.map((b) => (prev = t.has(b) ? t.get(b) : prev));
@@ -77,11 +77,11 @@ export function orderRows(rows, metrics, group = false) {
 const DAY_MS = 86400000;
 /** 只有時間沒有日期：一天 24 小時裡最長的空檔當作一批的起點，空檔之前的時間算隔天。有調整時回傳 true（直接改 ts） */
 export function unwrapMidnight(rows) {
-  const ts = [...new Set(rows.map((r) => r.ts).filter((t) => t != null))].sort((a, b) => a - b);
+  const ts = [...new Set(rows.map((r) => r.ts).filter((t) => Number.isFinite(t)))].sort((a, b) => a - b);
   if (ts.length < 2) return false;
   let gap = DAY_MS - (ts[ts.length - 1] - ts[0]), start = 0;
   for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > gap) { gap = ts[i] - ts[i - 1]; start = i; }
   if (!start) return false;
-  for (const r of rows) if (r.ts != null && r.ts < ts[start]) r.ts += DAY_MS;
+  for (const r of rows) if (Number.isFinite(r.ts) && r.ts < ts[start]) r.ts += DAY_MS;
   return true;
 }

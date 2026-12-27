@@ -33,7 +33,7 @@ export interface LayoutInfo {
   align: { o: number; tx: number; ty: number } | null;
   [k: string]: unknown;
 }
-export interface LayoutItem { layer: string; name: string; parsed?: unknown; id?: string; sha256?: string }
+export interface LayoutItem { layer: string; name: string; parsed?: unknown; id?: string; sha256?: string; warnings?: string[] }
 export interface LayoutSummary { text: string; ids: LayoutInfo["ids"]; parts: number; pads: number; apertures: number; mixed: string[]; unresolved: { ref: string; reason: string }[]; paste: boolean; onMap: boolean }
 export interface LayoutShape { c?: [number, number, number]; q?: [number, number][] }
 /** 焊墊與板框，已換回座標檔的座標系（mm） */
@@ -97,7 +97,7 @@ export function placeRefs(id: string, exclude?: string[]): Promise<{ count: numb
 export interface TrashRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; deletedBy: string; deletedAt: number; restorableUntil: number }
 /** 已刪除、還沒滿 30 天的紀錄（只限管理者） */
 export function trashList(): Promise<{ records: TrashRecord[]; total: number }>;
-export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string }
+export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string; warnings?: string[] }
 export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
 export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;
 export function savePlacement(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }, part: string, rev: string, side: string, unit: string): Promise<DbRecord>;
@@ -185,6 +185,7 @@ export interface CapExt {
   normal: { mixed: boolean; adP: number; adSampled: number; adText: string; swW: number; swP: number; swReason: string; mean: number; sd: number };
   boxBy: string;
   box: BoxStat[];
+  boxTotal: number;
   padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };

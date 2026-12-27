@@ -210,7 +210,7 @@ function analyzeBase(st){
   const ad=andersonDarling(all);
   ad.sampled=null;
   const sk=skewKurt(all);
-  const sw=(all.length>=3&&all.length<=5000)?shapiroWilk(all):{W:NaN,p:NaN};
+  const sw=shapiroWilk(all);
   // 群組
   const groups=gList.map(g=>{const v=gRowMap.get(g);return{g,n:v.length,mean:mean(v),sd:sd(v)}});
   let eta2=NaN;if(groups.length>1){const ssb=groups.reduce((s,g)=>s+g.n*(g.mean-gMean)**2,0),sst=all.reduce((s,v)=>s+(v-gMean)**2,0);eta2=ssb/sst}

@@ -180,6 +180,6 @@ function diag3D(d){
 }
 /* three.js 只在第一次開啟 3D 時載入（約 540 KB），只用網站自帶檔：CSP 只允許本站腳本，新版也沒有一般腳本版的 CDN 檔 */
 let threeP=null;
-function loadScript(src,ms=2500){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;let done=false;const tm=setTimeout(()=>{if(done)return;done=true;s.remove();no(new Error("載入腳本逾時: "+src))},ms);s.onload=()=>{if(done)return;done=true;clearTimeout(tm);ok()};s.onerror=()=>{if(done)return;done=true;clearTimeout(tm);s.remove();no(new Error(src))};document.head.appendChild(s)})}
+function loadScript(src,ms=2500,integrity){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;if(integrity){s.integrity=integrity;s.crossOrigin="anonymous"}let done=false;const tm=setTimeout(()=>{if(done)return;done=true;s.remove();no(new Error("載入腳本逾時: "+src))},ms);s.onload=()=>{if(done)return;done=true;clearTimeout(tm);ok()};s.onerror=()=>{if(done)return;done=true;clearTimeout(tm);s.remove();no(new Error(src))};document.head.appendChild(s)})}
 function ensureThree(){if(window.THREE)return Promise.resolve();return threeP||(threeP=loadScript("vendor/three-r188.min.js",20000).catch(e=>{threeP=null;throw e}))}
 export { T, calcPadOffsetAndGeom, diag3D, ensureThree, loadScript, padAperture3D, pos3D, resolveComponentSpec };

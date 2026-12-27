@@ -6,9 +6,18 @@ import { baseOpts } from "../next/shell.mjs";
 const SORTED=new WeakMap();
 function sortedVals(rows,m){if(m==="hpct")return rows.map(r=>r[m]).sort((a,b)=>a-b);let o=SORTED.get(rows);if(!o)SORTED.set(rows,o={});return o[m]||(o[m]=rows.map(r=>r[m]).sort((a,b)=>a-b))}
 /* 直方圖分箱（Freedman–Diaconis，組數限 8–45）：能力頁與報告共用，兩邊的組距與頻數相同 */
-function histBins(A){const all=sortedVals(A.rows,A.m),n=all.length,iqr=quant(all,.75)-quant(all,.25);
-  let bw=2*iqr/Math.cbrt(n)||1;const lo=Math.min(all[0],A.hasSpec&&isNumLim(A.sp?.lsl)?A.sp.lsl:all[0]),hi=Math.max(all[n-1],A.hasSpec&&isNumLim(A.sp?.usl)?A.sp.usl:all[n-1]);let nb=Math.ceil((all[n-1]-all[0])/bw);if(nb>45){bw=(all[n-1]-all[0])/45;nb=45}if(nb<8){bw=(all[n-1]-all[0])/8||1;nb=8}
-  const bins=Array.from({length:nb},(_,i)=>({x:all[0]+bw*(i+.5),x0:all[0]+bw*i,x1:all[0]+bw*(i+1),y:0}));all.forEach(v=>{const i=Math.min(nb-1,Math.floor((v-all[0])/bw));bins[i].y++});
+function histBins(A){const all=sortedVals(A.rows,A.m).filter(Number.isFinite),n=all.length;
+  if(!n)return{n:0,bw:NaN,nb:0,lo:NaN,hi:NaN,bins:[]};
+  const iqr=quant(all,.75)-quant(all,.25);
+  const lo=Math.min(all[0],A.hasSpec&&isNumLim(A.sp?.lsl)?A.sp.lsl:all[0]),hi=Math.max(all[n-1],A.hasSpec&&isNumLim(A.sp?.usl)?A.sp.usl:all[n-1]);
+  const span=hi-lo;
+  let bw=2*iqr/Math.cbrt(n);
+  if(!(bw>0)||!Number.isFinite(bw))bw=span>0?span/8:1;
+  let nb=span>0?Math.ceil(span/bw):1;
+  if(nb>45){bw=span/45;nb=45}if(nb<8&&span>0){bw=span/8;nb=8}
+  const start=span>0?lo:all[0]-bw/2;
+  const bins=Array.from({length:nb},(_,i)=>({x:start+bw*(i+.5),x0:start+bw*i,x1:start+bw*(i+1),y:0}));
+  all.forEach(v=>{const i=Math.max(0,Math.min(nb-1,Math.floor((v-start)/bw)));bins[i].y++});
   return{n,bw,nb,lo,hi,bins}}
 function buildCaCpChartCfg(res,colors){
   const colMap={healthy:colors.ok,offCenter:colors.warn,highVar:colors.acc,both:colors.ng};
@@ -54,13 +63,13 @@ function buildRollingCpkChartCfg(res,colors){
   return{
     type:"line",
     data:{labels:labs,datasets:[
-      {label:"Ppk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0.15,spanGaps:true},
-      {label:"Pp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0.15,spanGaps:true},
+      {label:"Ppk",data:res.pts.map(p=>p.cpk),borderColor:colors.s2,borderWidth:2,pointRadius:3,tension:0,spanGaps:false},
+      {label:"Pp",data:res.pts.map(p=>p.cp),borderColor:colors.acc,borderDash:[5,3],borderWidth:1.4,pointRadius:2,tension:0,spanGaps:false},
       {label:"1.33 合格",data:labs.map(()=>1.33),borderColor:colors.ok,borderDash:[6,4],borderWidth:1.2,pointRadius:0},
       {label:"1.00 警戒",data:labs.map(()=>1.0),borderColor:colors.ng,borderDash:[6,4],borderWidth:1.2,pointRadius:0}
     ]},
     options:baseOpts({
-      scales:{y:{min:0,grid:{color:colors.grid},ticks:{color:colors.muted}}},
+      scales:{x:{title:{display:true,text:"板序（滑動視窗末板）",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}},y:{min:0,title:{display:true,text:"Ppk／Pp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}},
       plugins:{legend:{display:true,labels:{color:colors.muted,boxWidth:12}},tooltip:{callbacks:{label:i=>`${i.dataset.label}: ${i.raw==null?"—":f(i.raw,2)}`}}}
     })
   };
