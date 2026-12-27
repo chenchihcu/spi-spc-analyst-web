@@ -6,6 +6,13 @@ import { classify } from "../domain/scope.mjs";
 import { METRICS, specOfGroup } from "../domain/state.mjs";
 import { analyzePauseDecay, calcMoranAndLISA } from "./process-signs.mjs";
 
+/* 形貌門檻單一來源（B22）：問題判定、深挖風險清單、3D 橋接標記與畫面色階一律共用這組常數，
+   不得在各處另寫數字（曾出現深挖把 25/35 互換，同一焊墊一處判 ng、另一處不列風險）。 */
+export const MORPH_BRIDGE_MARGIN_MIN = 25; // 橋接餘裕 %：低於此值為橋接風險
+export const MORPH_BRIDGE_GAP_MIN = 40; // 橋接間距 µm：低於此值為橋接風險
+export const MORPH_PEAKING_MAX = 35; // 脫模拉尖 µm：高於此值超標
+const pctOf = (x, n) => { const v = n ? (x / n) * 100 : 0; return v > 0 && v < 0.1 ? "<0.1" : f(v, 1); };
+
 /* 階段 10：進階特徵 */
 function detectFeatures(C){
   const{st,R,add,fmtBoards,boards,subOf,topList,evBars,evSeries,MS,boardMeans,F,lab,groups,nb,idx}=C;
@@ -13,19 +20,19 @@ function detectFeatures(C){
   // 1. 形貌缺陷：橋接餘裕不足
   const bmRows=R.filter(r=>r.bridgemargin!=null&&isFinite(r.bridgemargin));
   if(bmRows.length){
-    const badBm=bmRows.filter(r=>r.bridgemargin<25||(r.bridgegap!=null&&r.bridgegap<40));
+    const badBm=bmRows.filter(r=>r.bridgemargin<MORPH_BRIDGE_MARGIN_MIN||(r.bridgegap!=null&&r.bridgegap<MORPH_BRIDGE_GAP_MIN));
     if(badBm.length>=3){
       const counts=new Map();for(const r of badBm)counts.set(r.board,(counts.get(r.board)||0)+1);
       const hitB=[...counts.keys()];
       add({lv:"ng",cat:"形貌缺陷",sig:{t:"morph",k:"bridgemargin",boards:hitB},
-        title:`焊墊橋接間距餘裕不足（共 ${badBm.length} 處橋接餘裕 < 25%）`,
+        title:`焊墊橋接間距餘裕不足（共 ${badBm.length} 處橋接餘裕 < ${MORPH_BRIDGE_MARGIN_MIN}%）`,
         ents:hitB.map(b=>"b:"+b),score:3.2,
         rule_id:"形貌缺陷 橋接餘裕",rule_name:"橋接安全裕度不足",metric:"橋接裕度",
         boards:fmtBoards(hitB.map(b=>boards.indexOf(b)).filter(i=>i>=0)),subboard:subOf(R),group:"ALL",refdes:"多個元件",
         pads:badBm.slice(0,5).map(r=>`${r.board}:${r.pad}(${f(r.bridgemargin,1)}%)`).join("; ")+(badBm.length>5?` 等 ${badBm.length} 處`:""),
         observed:topList(badBm.map(r=>`${r.board} ${r.pad}: 裕度 ${f(r.bridgemargin,1)}%${r.bridgegap!=null?`，間距 ${f(r.bridgegap,1)}µm`:""}`),10),
-        limit:"LSL = 25%（或間距 < 40µm）",z:"不適用",p:"不適用",
-        facts:[`全批共檢出 ${badBm.length} 處焊墊橋接安全裕度低於 25%（最窄 ${f(Math.min(...badBm.map(r=>r.bridgemargin)),1)}%）`],
+        limit:`LSL = ${MORPH_BRIDGE_MARGIN_MIN}%（或間距 < ${MORPH_BRIDGE_GAP_MIN}µm）`,z:"不適用",p:"不適用",
+        facts:[`全批共檢出 ${badBm.length} / 共 ${bmRows.length} 處（${pctOf(badBm.length,bmRows.length)}%）焊墊橋接安全裕度低於 ${MORPH_BRIDGE_MARGIN_MIN}%（最窄 ${f(Math.min(...badBm.map(r=>r.bridgemargin)),1)}%）`],
         cause:"鋼網開孔邊緣滲錫、開孔與焊墊間隙密封（Gasketing）不良、或下頂針支撐剛性不足導致印刷中下陷",conf:"高",action:"建議檢查鋼板底面清潔、更換擦拭溶劑，並在該元件下方補強頂針支撐",
         ev:evBars("各板橋接風險焊墊數",boards,boards.map(b=>counts.get(b)||0),hitB.map(b=>boards.indexOf(b)),"處"),go:{tab:"adv"}})
     }
@@ -34,19 +41,19 @@ function detectFeatures(C){
   // 2. 形貌缺陷：脫模拉尖
   const pkRows=R.filter(r=>r.peaking!=null&&isFinite(r.peaking));
   if(pkRows.length){
-    const badPk=pkRows.filter(r=>r.peaking>35);
+    const badPk=pkRows.filter(r=>r.peaking>MORPH_PEAKING_MAX);
     if(badPk.length>=3){
       const counts=new Map();for(const r of badPk)counts.set(r.board,(counts.get(r.board)||0)+1);
       const hitB=[...counts.keys()];
       add({lv:"warn",cat:"形貌缺陷",sig:{t:"morph",k:"peaking",boards:hitB},
-        title:`焊墊脫模拉尖超標（共 ${badPk.length} 處 > 35 µm）`,
+        title:`焊墊脫模拉尖超標（共 ${badPk.length} 處 > ${MORPH_PEAKING_MAX} µm）`,
         ents:hitB.map(b=>"b:"+b),score:2.4,
         rule_id:"形貌缺陷 脫模拉尖",rule_name:"脫模拉尖突起",metric:"拉尖高",
         boards:fmtBoards(hitB.map(b=>boards.indexOf(b)).filter(i=>i>=0)),subboard:subOf(R),group:"ALL",refdes:"多個元件",
         pads:badPk.slice(0,5).map(r=>`${r.board}:${r.pad}(${f(r.peaking,1)}µm)`).join("; ")+(badPk.length>5?` 等 ${badPk.length} 處`:""),
         observed:topList(badPk.map(r=>`${r.board} ${r.pad}: 拉尖 ${f(r.peaking,1)} µm`),10),
-        limit:"USL = 35 µm",z:"不適用",p:"不適用",
-        facts:[`全批共檢出 ${badPk.length} 處焊墊拉尖高度超過 35 µm（最高 ${f(Math.max(...badPk.map(r=>r.peaking)),1)} µm）`],
+        limit:`USL = ${MORPH_PEAKING_MAX} µm`,z:"不適用",p:"不適用",
+        facts:[`全批共檢出 ${badPk.length} / 共 ${pkRows.length} 處（${pctOf(badPk.length,pkRows.length)}%）焊墊拉尖高度超過 ${MORPH_PEAKING_MAX} µm（最高 ${f(Math.max(...badPk.map(r=>r.peaking)),1)} µm）`],
         cause:"鋼網脫模分離速度過快、開孔孔壁粗糙（Laser Burr 未拋光）、或錫膏溶劑過度揮發黏度上升",conf:"中",action:"調降印刷機分離速度（Separation Speed，建議 0.5~1.0 mm/s），或更換新錫膏",
         ev:evBars("各板拉尖超標焊墊數",boards,boards.map(b=>counts.get(b)||0),hitB.map(b=>boards.indexOf(b)),"處"),go:{tab:"adv"}})
     }
@@ -84,7 +91,7 @@ function detectFeatures(C){
         pads:`高錫量熱區 (HH) ${sa.counts.HH} 處，低錫量冷區 (LL) ${sa.counts.LL} 處${isComp?"（依元件中心座標）":""}`,
         observed:`全局 Moran's I = ${sa.moranI} (Z-score = ${sa.zScore} > 2.58，置換檢定 p = ${sa.pPerm})`,
         limit:"Z ≤ 2.58 或置換檢定 p ≥ 0.005（無顯著群聚）",z:String(sa.zScore),p:`置換檢定 p = ${sa.pPerm}`,
-        facts:[`${isComp?"元件（依中心座標）":"焊墊"}印刷體積在板面空間非隨機分佈：檢出 ${sa.counts.HH} 處高錫量相鄰熱區與 ${sa.counts.LL} 處低錫量相鄰冷區`],
+        facts:[`${isComp?"元件（依中心座標）":"焊墊"}印刷體積在板面空間非隨機分佈：檢出 ${sa.counts.HH} 處高錫量相鄰熱區與 ${sa.counts.LL} 處低錫量相鄰冷區${spVol.sampled?`（抽樣 ${spVol.sampledN} / 共 ${spVol.totalN} 點，群聚判定基於抽樣子集）`:""}`],
         cause:"PCB 局部壓合下陷或缺乏下頂針支撐（冷區），或載具局部鼓起/頂針過高頂起 PCB（熱區）",conf:"高",action:"對照「4 關聯分析 → 空間群聚（LISA）」，檢查冷區下方是否懸空未落頂針，或熱區頂針高度是否過高",
          ev:(()=>{const top=padPoints.slice().sort((a,b)=>Math.abs(b.val)-Math.abs(a.val)).slice(0,10);return evBars(`${isComp?"元件":"焊墊"}平均體積殘差（絕對值前 10，未依群聚分類）`,top.map(p=>p.pad),top.map(p=>p.val),[],"%")})(),go:{tab:"adv"}})
     }
@@ -106,7 +113,7 @@ function detectFeatures(C){
         ents:[],score:2.3,
         rule_id:"M-22 板序自相關",rule_name:"Ljung-Box Q 與 ACF 自相關檢定",metric:lab(k),
         boards:"全部板",subboard:subOf(R),group:"ALL",refdes:"全部元件",
-        pads:`全板板平均序列（N = ${acfRes.n} 板）`,
+        pads:`全板板平均序列（N = ${acfRes.n} 板${acfRes.missingN?`，缺板 ${acfRes.missingN} 片，lag 以板序距離計`:""}）`,
         observed:`Ljung-Box Q = ${f(acfRes.lbQ,2)}（p = ${acfRes.lbP<0.001?"<0.001":f(acfRes.lbP,4)}），r₁ = ${f(acfRes.acf[0],3)}，顯著落後期：${lagTxt}`,
         limit:`Ljung-Box p ≥ ${acfAlpha.toExponential(1)} 且無顯著週期峰`,z:"不適用",p:acfRes.lbP<0.001?"<0.001":f(acfRes.lbP,4),
         facts:[`${lab(k)}連續板平均存在顯著時間序列相依（${lagTxt}），違反標準 Shewhart 管制圖獨立性假設`],
@@ -150,7 +157,7 @@ function detectFeatures(C){
       ents:burstBoards.map(b=>"b:"+b),score:2.4,
       rule_id:"M-23 G 圖不良叢發",rule_name:"高良率幾何間隔連續叢發檢定",metric:"全指標規格",
       boards:topList(burstBoards,10),subboard:subOf(R),group:"ALL",refdes:"全部元件",
-      pads:`總焊墊 ${gcAll.totalPads}、不良 ${gcAll.defectCount}，平均間隔 ${f(gcAll.gMean,1)} 焊墊`,
+      pads:`總焊墊 ${gcAll.totalPads}、不良 ${gcAll.defectCount}，平均間隔 ${f(gcAll.gMean,1)} 焊墊（首尾刪失 ${gcAll.censoredHead}／${gcAll.censoredTail} 焊墊未計入平均間隔，不良率以全量校正）`,
       observed:`檢出 ${gcAll.burstCount} 次連續不良叢發（校正後 p = ${gcAll.burstP<0.001?"<0.001":f(gcAll.burstP,4)}）`,
       limit:"高良率（≥ 99%）下連續不良叢發校正 p ≥ 0.002",z:"不適用",p:gcAll.burstP<0.001?"<0.001":f(gcAll.burstP,4),
       facts:[`整體良率 ${f(gcAll.yieldPct,2)}% 時，不良並非隨機分散，而是在 ${topList(burstBoards,10)} 集中連續發生`],

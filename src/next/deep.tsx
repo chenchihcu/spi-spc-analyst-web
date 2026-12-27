@@ -79,8 +79,6 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
   const cls = a.pads.map((p) => (p.level === "ng" ? "bad" : p.level === "warn" ? "z-warn" : "z-ok"));
   const n = { ng: 0, warn: 0, ok: 0 } as Record<string, number>;
   for (const p of a.pads) n[p.level]++;
-  // 全部群組都沒有開孔尺寸：開孔、面積比、寬厚比、開孔體積四欄不會有數字，整欄不列；共同的原因只在上面說一次
-  const noGeo = a.groups.length > 0 && a.groups.every((g) => g.allAssumed);
   return (
     <div className="card" data-testid="ar">
       <div className="card-head">
@@ -107,18 +105,14 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
             <tr>
               <th>元件群組</th>
               <th className="num">焊墊數</th>
-              {!noGeo && <th className="num">開孔 mm</th>}
+              <th className="num">開孔 mm</th>
               <th className="num">鋼板 µm</th>
-              {!noGeo && (
-                <>
-                  <th className="num">平均 AR</th>
-                  <th className="num">寬厚比</th>
-                  <th className="num">開孔體積 nL</th>
-                </>
-              )}
+              <th className="num">平均 AR</th>
+              <th className="num">寬厚比</th>
+              <th className="num">開孔體積 nL</th>
               <th className="num">平均轉移效率</th>
               <th className="num">平均 CV</th>
-              <th>{noGeo ? "提醒" : "判讀"}</th>
+              <th>判讀</th>
             </tr>
           </thead>
           <tbody>
@@ -126,19 +120,15 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
               <tr key={g.g} data-st={g.st}>
                 <th scope="row">{g.g}</th>
                 <td className="num">{!g.allAssumed && g.nGeo < g.n ? `${g.nGeo} / ${g.n}` : g.n}</td>
-                {!noGeo && <td className="num">{g.allAssumed ? "—" : g.shape === "round" ? "Ø" + fmt(g.apL, 3) : `${fmt(g.apL, 3)}×${fmt(g.apW, 3)}`}<div className="mute small">{g.allAssumed ? "未提供尺寸" : g.src}</div></td>}
+                <td className="num">{g.allAssumed ? "—" : g.shape === "round" ? "Ø" + fmt(g.apL, 3) : `${fmt(g.apL, 3)}×${fmt(g.apW, 3)}`}<div className="mute small">{g.allAssumed ? "未提供尺寸" : g.src}</div></td>
                 <td className="num">{g.thk}</td>
-                {!noGeo && (
-                  <>
-                    <td className="num">{g.allAssumed ? "—" : fmt(g.ar, 2)}</td>
-                    <td className="num">{g.allAssumed ? "—" : fmt(g.asp, 2)}</td>
-                    <td className="num">{g.allAssumed ? "—" : fmt(g.vol, 1)}</td>
-                  </>
-                )}
+                <td className="num">{g.allAssumed ? "—" : fmt(g.ar, 2)}</td>
+                <td className="num">{g.allAssumed ? "—" : fmt(g.asp, 2)}</td>
+                <td className="num">{g.allAssumed ? "—" : fmt(g.vol, 1)}</td>
                 <td className="num">{fmt(g.te, 1)} %</td>
                 <td className="num">{fmt(g.cv, 1)} %</td>
                 <td className="wrap">
-                  {noGeo ? (g.st === "warn" ? <><span className="pill warn">注意</span> <span className="small">{g.txt.replace(/^缺焊墊／開孔尺寸，面積比無法判定；?/, "")}</span></> : <span className="mute">無</span>) : <><span className={"pill " + g.st}>{g.allAssumed ? (g.st === "warn" ? "注意" : "待確認") : PILL[g.st]}</span> <span className="small">{g.txt}</span></>}
+                  <span className={"pill " + g.st}>{g.allAssumed ? (g.st === "warn" ? "注意" : "待確認") : PILL[g.st]}</span> <span className="small">{g.txt}</span>
                 </td>
               </tr>
             ))}
@@ -176,7 +166,7 @@ function OrientCard(props: { x: DeepExt }) {
         刮刀 {o.sqDir} 軸 · 0°−90° = {(o.diff ?? 0) >= 0 ? "+" : ""}
         {fmt(o.diff, 2)} {u} · p = {fmtP(o.p)} · d = {fmt(o.cohenD, 2)}
       </p>
-      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} tip={(i) => `${items[i].lab}：平均 ${fmt(items[i].st.mean, 2)} ${u}，95% 信賴區間 ${fmt(items[i].st.mean - items[i].st.ciHalf, 2)}–${fmt(items[i].st.mean + items[i].st.ciHalf, 2)} ${u}`} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" />
+      <Boxes labels={items.map((i) => i.lab)} q={items.map((i) => [i.st.mean - i.st.ciHalf, i.st.mean - i.st.ciHalf, i.st.mean, i.st.mean + i.st.ciHalf, i.st.mean + i.st.ciHalf])} tip={(i) => `${items[i].lab}：平均 ${fmt(items[i].st.mean, 2)} ${u}，95% 信賴區間 ${fmt(items[i].st.mean - items[i].st.ciHalf, 2)}–${fmt(items[i].st.mean + items[i].st.ciHalf, 2)} ${u}`} yTitle={u} label="開孔方向平均與 95% 信賴區間" testid="orient-chart" table={{ head: ["", "平均", "95% 信賴區間"], rows: items.map((i) => [i.lab, fmt(i.st.mean, 2), `${fmt(i.st.mean - i.st.ciHalf, 2)}–${fmt(i.st.mean + i.st.ciHalf, 2)}`]) }} />
       <Legend>框為平均 ± 95% 信賴區間，中線為平均（{u}）</Legend>
     </div>
   );
@@ -220,9 +210,10 @@ function BullCard(props: { x: DeepExt }) {
       <p className="small" data-testid="bull-summary">
         {split ? `前、後行程的質心相差 ${fmt(split.backlashUm, 1)} µm（p = ${fmtP(split.p)}${split.p != null && Number.isFinite(split.p) ? (split.p < 0.05 ? "，有顯著差異" : "，差異不顯著") : ""}）` : b.overall ? `質心 (${fmt(b.overall.mx, 1)}, ${fmt(b.overall.my, 1)}) µm` : ""}
         {shown.length < b.scatter.length ? ` · 散點顯示 ${shown.length} / ${b.scatter.length} 點，橢圓為全量計算` : ""}
+        {(split ? [split.fwd, split.rev] : [b.overall]).some((e) => e && e.singular) ? " · 偏移共線，橢圓無法繪製" : ""}
       </p>
       <Scatter xs={shown.map((p) => p.x)} ys={shown.map((p) => p.y)} cls={split ? shown.map((p) => (p.s === "R" ? "dot2" : "dot")) : undefined} xRange={[-lim, lim]} yRange={[-lim, lim]} paths={paths} marks={marks} xLabel="X 偏移 (µm)" yLabel="Y 偏移 (µm)" label="二維偏移靶心圖" testid="bull-chart" />
-      <Legend>{split ? "藍：前行程 · 橘：後行程 · 曲線為 95% 信賴橢圓 · ✕ 為質心 · 紅虛線為規格框" : "曲線為 95% 信賴橢圓 · ✕ 為質心 · 紅虛線為規格框"}</Legend>
+      <Legend>{split ? "藍：前行程 · 橘：後行程 · 曲線為 95% 預測橢圓（約涵蓋 95% 焊墊）· ✕ 為質心 · 紅虛線為規格框" : "曲線為 95% 預測橢圓（約涵蓋 95% 焊墊）· ✕ 為質心 · 紅虛線為規格框"}</Legend>
     </div>
   );
 }
@@ -296,7 +287,7 @@ function StrokeCard(props: { x: DeepExt }) {
           <p className="small" data-testid="stroke-summary">
             <span className={"pill " + (s.p < 0.05 ? "warn" : "ok")}>{s.p < 0.05 ? "有顯著差異" : "無顯著差異"}</span> 差值 {fmt(s.ma - s.mb, 2)} {METRICS[m] ? METRICS[m].unit : ""}，t = {fmt(s.t, 2)}，df = {fmt(s.df, 1)}，p = {fmtP(s.p)}
           </p>
-          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} yTitle={METRICS[m] ? METRICS[m].unit : undefined} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" />
+          <Boxes labels={s.labels} q={[[s.ma - s.ea, s.ma - s.ea, s.ma, s.ma + s.ea, s.ma + s.ea], [s.mb - s.eb, s.mb - s.eb, s.mb, s.mb + s.eb, s.mb + s.eb]]} tip={(i) => (i === 0 ? `${s.labels[0]}：平均 ${fmt(s.ma, 2)}，95% 信賴區間 ${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}` : `${s.labels[1]}：平均 ${fmt(s.mb, 2)}，95% 信賴區間 ${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`)} yTitle={METRICS[m] ? METRICS[m].unit : undefined} label="刮刀前後行程平均與 95% 信賴區間" testid="stroke-chart" table={{ head: ["", "平均", "95% 信賴區間"], rows: [[s.labels[0], fmt(s.ma, 2), `${fmt(s.ma - s.ea, 2)}–${fmt(s.ma + s.ea, 2)}`], [s.labels[1], fmt(s.mb, 2), `${fmt(s.mb - s.eb, 2)}–${fmt(s.mb + s.eb, 2)}`]] }} />
           <Legend>框為平均 ± 95% 信賴區間，中線為平均</Legend>
         </>
       ) : (
@@ -418,7 +409,7 @@ function LisaCard(props: { x: DeepExt; onPad?: OnPad }) {
       </div>
       <p className="small" data-testid="lisa-summary">
         <span className={"pill " + (l.sig ? "warn" : "ok")}>{l.sig ? `顯著空間群聚 (Z=${l.zScore})` : "空間隨機無群聚"}</span> Moran's I = {l.moranI} · Z = {l.zScore}
-        {l.pPerm != null ? ` · 置換 p = ${l.pPerm}` : ""} · 熱點 {l.counts.HH} 處 · 冷點 {l.counts.LL} 處 · 空間離群 {l.counts.LH + l.counts.HL} 處
+        {l.pPerm != null ? ` · 置換 p = ${l.pPerm}` : ""} · 熱點 {l.counts.HH} 處 · 冷點 {l.counts.LL} 處 · 空間離群 {l.counts.LH + l.counts.HL} 處{l.sampled ? ` · 抽樣 ${l.sampledN} / 共 ${l.totalN} 點（群聚判定基於抽樣子集）` : ""}
       </p>
       <Scatter xs={l.pts.map((p) => p.x)} ys={l.pts.map((p) => p.y)} cls={l.pts.map((p) => "q-" + p.quad.toLowerCase())} xLabel="X (mm)" yLabel="Y (mm)" label="LISA 空間群聚圖" testid="lisa-chart" ids={l.pts.map((p) => `${p.pad} · ${p.quad === "NS" ? "不顯著" : p.quad}`)} onPoint={props.onPad ? (i) => l.pts[i].pad && props.onPad!(null, l.pts[i].pad) : undefined} pointHint="點一下看這個位置的板面位置與數值" />
       <Legend>紅：熱點（高值群聚）· 藍：冷點（低值群聚）· 橘：空間離群 · 灰：不顯著。各點雙尾 p &lt; 0.05，未做多重比較校正，只標示位置{l.sig ? "" : "；整體未達顯著，標示點可能為隨機變異"}</Legend>
@@ -502,8 +493,8 @@ function MorphCard(props: { x: DeepExt }) {
       ) : (
         <>
           <div className="chips" data-testid="morph-kpi">
-            <span className={"pill " + tone(m.minBm < 25, m.minBm < 35)}>最小橋接餘裕 {Number.isFinite(m.minBm) ? fmt(m.minBm, 1) + " %" : "—"}</span>
-            <span className={"pill " + tone(m.maxPk > 35, m.maxPk > 25)}>最大脫模拉尖 {Number.isFinite(m.maxPk) ? fmt(m.maxPk, 1) + " µm" : "—"}</span>
+            <span className={"pill " + tone(m.minBm < m.thr.bm, false)}>最小橋接餘裕 {Number.isFinite(m.minBm) ? fmt(m.minBm, 1) + " %" : "—"}</span>
+            <span className={"pill " + tone(m.maxPk > m.thr.pk, false)}>最大脫模拉尖 {Number.isFinite(m.maxPk) ? fmt(m.maxPk, 1) + " µm" : "—"}</span>
             <span className="pill ok">平均共面性 {Number.isFinite(m.avgCp) ? fmt(m.avgCp, 1) + " µm" : "—"}</span>
             <span className={"pill " + (m.avgCv < 80 ? "warn" : "ok")}>平均覆蓋率 {Number.isFinite(m.avgCv) ? fmt(m.avgCv, 1) + " %" : "—"}</span>
           </div>
@@ -532,7 +523,7 @@ function MorphCard(props: { x: DeepExt }) {
                       <td className="num">{fmt(r.pk, 1)}</td>
                       <td className="num">{fmt(r.cp, 1)}</td>
                       <td className="num">{fmt(r.cv, 1)}</td>
-                      <td>{(r.bm != null && r.bm < 25) || (r.pk != null && r.pk > 35) ? <span className="pill ng">高風險</span> : <span className="pill warn">注意</span>}</td>
+                      <td>{(r.bm != null && r.bm < m.thr.bm) || (r.pk != null && r.pk > m.thr.pk) ? <span className="pill ng">高風險</span> : <span className="pill warn">注意</span>}</td>
                     </tr>
                   ))}
                 </tbody>

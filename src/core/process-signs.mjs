@@ -70,7 +70,7 @@ function analyzePauseDecay(rows, pauseThresholdMin = 15) {
 function calcMoranAndLISA(points, k = 6) {
   let validPts = (points || []).filter(p => p && isFinite(p.x) && isFinite(p.y) && isFinite(p.val));
   const n0 = validPts.length;
-  if (n0 < 10) return { valid: false, reason: "有效座標焊墊數需 ≥ 10" };
+  if (n0 < 10) return { valid: false, reason: "有效座標焊墊數需 ≥ 10", sampled: false, sampledN: n0, totalN: n0 };
   if (n0 > 500) {
     const step = Math.ceil(n0 / 500);
     validPts = validPts.filter((_, i) => i % step === 0);
@@ -80,7 +80,7 @@ function calcMoranAndLISA(points, k = 6) {
   const vals = validPts.map(p => p.val);
   const m = mean(vals);
   const s2 = vals.reduce((sum, v) => sum + (v - m) ** 2, 0) / n;
-  if (s2 <= 1e-12) return { valid: false, reason: "數值變異為零" };
+  if (s2 <= 1e-12) return { valid: false, reason: "數值變異為零", sampled: n < n0, sampledN: n, totalN: n0 };
 
   const neighbors = [];
   const targetK = Math.min(k, n - 1);
@@ -235,6 +235,9 @@ function calcMoranAndLISA(points, k = 6) {
   return {
     valid: true,
     n,
+    sampled: n < n0,
+    sampledN: n,
+    totalN: n0,
     moranI: +moranI.toFixed(4),
     expectedI: +expectedI.toFixed(4),
     zScore: +zScore.toFixed(2),

@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -33,12 +33,33 @@ export function runFacts(run) {
 // 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
 // 只認量測列會在改設定後沿用舊問題卡（健檢 H3），所以再以回合設定（run.cfg）與高度單位的簽章區分。
 const DETECT = new WeakMap();
-const CFG_SIG = new WeakMap();
-let CUR_SIG = "";
-function detectSig(run) {
-  let s = CFG_SIG.get(run.cfg);
-  if (s == null) { s = JSON.stringify(run.cfg); CFG_SIG.set(run.cfg, s); }
-  return `${run.heightUnit || "um"}|${s}`;
+/* 簽章是 cfg 內容雜湊（B20）：每次依當下內容重算，cfg 原地修改也會反映；
+   不以物件身分快取（原地改後簽章不更新會沿用舊問題卡），也不用全域變數傳簽章
+   （跨回合交錯呼叫會取到別組的快取）——sig 由 setScope 回傳、呼叫端明確傳給 issuesOf。 */
+function cfgHash(cfg) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57, n = 0;
+  const mix = (str) => { n += str.length; for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } };
+  const seen = new Set();
+  const walk = (v) => {
+    if (v === null) { mix("null;"); return; }
+    const t = typeof v;
+    if (t === "string") { mix(`s${v.length}:`); mix(v); mix(";"); return; }
+    if (t === "number" || t === "boolean" || t === "bigint") { mix(`${t[0]}${v};`); return; } // NaN/Infinity 與 null 區分
+    if (t !== "object") return; // function/undefined/symbol：與 JSON 相同，不進簽章
+    if (seen.has(v)) throw new TypeError("cfg 含循環參照，無法計算簽章");
+    seen.add(v);
+    try {
+      if (Array.isArray(v)) { mix(`[${v.length};`); for (const x of v) { if (x === undefined || typeof x === "function" || typeof x === "symbol") mix("null;"); else walk(x); } mix("];"); }
+      else { mix("{"); for (const k of Object.keys(v).sort()) { const x = v[k]; if (x === undefined || typeof x === "function" || typeof x === "symbol") continue; mix(`k${k.length}:`); mix(k); mix(":"); walk(x); } mix("};"); }
+    } finally { seen.delete(v); }
+  };
+  walk(cfg);
+  const hex = (h) => (h >>> 0).toString(16).padStart(8, "0");
+  return `${n}|${hex(h1)}${hex(h2)}`;
+}
+/** 回合設定的內容簽章（cfg 內容雜湊＋高度單位）；同內容同簽章，原地改 cfg 簽章即改變 */
+export function detectSig(run) {
+  return `${run.heightUnit || "um"}|${cfgHash(run.cfg || {})}`;
 }
 
 /** 依回合與範圍設定現行版的共用狀態 S，回傳範圍內的量測列與板序 */
@@ -55,15 +76,14 @@ export function setScope(run, scope, extra) {
   }
   Object.assign(S, clone(run.cfg), { rows, metrics: run.metrics, metric: "volume", chart: "xbars", heightUnit: run.heightUnit || "um", group: scope.group || "ALL", comp: scope.comp || null, board: null, pad: null, specSrc: run.cfg.specSrc || "sample", partSpec: run.cfg.partSpec || null, specsG: run.cfg.specsG || null, pendingVerify: false, source: run.name, sqDir: run.cfg.sqDir === "X" ? "X" : "Y", geometryPads: run.cfg.geometryPads || null, padCoverage: null, runPart: "", boardInferred: runFacts(run).inferred, boardFrom: from, boardTo: to, boardsTotal: allBoards.length, rowsTotal: run.rows.length }, extra);
   if (S.geometryPads && S.geometryPads.length) updatePadCoverageState();
-  CUR_SIG = detectSig(run);
-  return { rows, from, to, total: allBoards.length };
+  return { rows, from, to, total: allBoards.length, sig: detectSig(run) };
 }
 
 /** 依回合與範圍算出第 1 層要的全部數字。scope：{ group, comp, from, to }（板序為 1 起算、含頭尾） */
 function computeViewRaw(run, scope) {
-  const { rows, from, to, total } = setScope(run, scope, {});
+  const { rows, from, to, total, sig } = setScope(run, scope, {});
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
   const result = currentAnalysisResult();
   const overview = buildOverview(S);
   return { result, overview, boardRange: [from, to], boardsTotal: total };
@@ -87,27 +107,27 @@ function computeDetailRaw(run, scope, pick) {
   return buildDetail(analyze(S), S, pick.board || null, pick.pad || null);
 }
 
-/** 第 4 層：相關矩陣、變異來源分解、分層比較、多變異圖與交叉驗證。pick：{ metric } */
+/** 第 4 層：相關矩陣、平方和佔比、分層比較、多變異圖與交叉驗證。pick：{ metric } */
 function computeRelationsRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   return buildRelations(analyze(S), S);
 }
 
 /** 把問題清單放進快取；同一份量測列最多留 8 組設定的結果 */
-function keepIssues(rows, F) {
+function keepIssues(rows, F, sig) {
   F.rowsRef = rows;
   let bySig = DETECT.get(rows);
   if (!bySig) { bySig = new Map(); DETECT.set(rows, bySig); }
-  if (bySig.size >= 8 && !bySig.has(CUR_SIG)) bySig.delete(bySig.keys().next().value);
-  bySig.set(CUR_SIG, F);
+  if (bySig.size >= 8 && !bySig.has(sig)) bySig.delete(bySig.keys().next().value);
+  bySig.set(sig, F);
   return F;
 }
 
 /** Email 轉寄用的摘要（與「1 總覽」同一份判定與問題清單）；src：雲端紀錄的料號與批號，本機檔用製程資料的 */
 function mailFactsRaw(run, scope, src) {
-  const { rows } = setScope(run, scope, {});
+  const { rows, sig } = setScope(run, scope, {});
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
   const res = currentAnalysisResult(), F = scopedFindings(), v = res.verdict || overallVerdict(S, F);
   const narrow = scopeIsNarrow(S) || !!scopeBoardLabel(S);
   return {
@@ -117,10 +137,14 @@ function mailFactsRaw(run, scope, src) {
   };
 }
 
-/** 回合全板的問題清單（同一份量測列只算一次） */
-export function issuesOf(rows) {
+/** 回合全板的問題清單（同一份量測列＋同一 sig 只算一次）。
+ *  sig 必須由呼叫端傳入（setScope 回傳或 detectSig(run)），不讀全域，交錯呼叫不串組；
+ *  st 預設目前的 S，交錯時傳 setScope 當下擷取的狀態快照，快取未命中也用該組狀態計算。 */
+export function issuesOf(rows, sig, st = S) {
+  if (!sig || typeof sig !== "string") throw new Error("issuesOf 需要 sig（setScope 回傳的設定簽章），不得靠全域簽章");
+  if (!st || st.rows !== rows) throw new Error("issuesOf 的 st.rows 與 rows 不一致，拒絕以別組狀態計算並寫入快取");
   const bySig = DETECT.get(rows);
-  return (bySig && bySig.get(CUR_SIG)) || keepIssues(rows, detectIssues(S));
+  return (bySig && bySig.get(sig)) || keepIssues(rows, detectIssues(st), sig);
 }
 
 /* 問題偵測在背景算好後，主執行緒的匯出、3D 與 AI 也要用，所以整份帶回主執行緒的快取。
@@ -128,8 +152,8 @@ export function issuesOf(rows) {
 
 /** 背景端：重新偵測並留在背景的快取，回傳可跨執行緒複製的結果 */
 export const detectForTransfer = isolated((run, scope, onStage) => {
-  const { rows } = setScope(run, scope, {});
-  const F = keepIssues(rows, detectIssues(S, onStage));
+  const { rows, sig } = setScope(run, scope, {});
+  const F = keepIssues(rows, detectIssues(S, onStage), sig);
   const hpct = new Float64Array(rows.length);
   for (let i = 0; i < rows.length; i++) hpct[i] = rows[i].hpct === undefined ? NaN : rows[i].hpct;
   return { F: [...F], meta: F.meta || null, hpct };
@@ -137,28 +161,29 @@ export const detectForTransfer = isolated((run, scope, onStage) => {
 
 /** 主執行緒端：這個回合、範圍與設定的問題清單是否已算好 */
 export const hasIssues = isolated((run, scope) => {
-  const bySig = DETECT.get(setScope(run, scope, {}).rows);
-  return !!(bySig && bySig.has(CUR_SIG));
+  const { rows, sig } = setScope(run, scope, {});
+  const bySig = DETECT.get(rows);
+  return !!(bySig && bySig.has(sig));
 });
 
 /** 主執行緒端：收下背景算好的問題清單。hpct 為 NaN 表示同步路徑會刪掉的欄位，一併刪除 */
 export const acceptIssues = isolated((run, scope, { F, meta, hpct }) => {
-  const { rows } = setScope(run, scope, {});
+  const { rows, sig } = setScope(run, scope, {});
   for (let i = 0; i < rows.length; i++) {
     if (Number.isNaN(hpct[i])) delete rows[i].hpct;
     else rows[i].hpct = hpct[i];
   }
   F.meta = meta;
-  keepIssues(rows, F);
+  keepIssues(rows, F, sig);
 });
 
 /** 比較與報告：B 相對 A 的全板比較（compareRuns＋各自的問題清單），與現行版「試產比較」同一組函式 */
 function computeCompareRaw(runA, runB, metric) {
   const full = { group: "ALL", comp: null, from: 1, to: 0 };
-  setScope(runA, full, {});
-  const sa = { ...S }, FA = issuesOf(sa.rows);
-  setScope(runB, full, {});
-  const sb = { ...S }, FB = issuesOf(sb.rows);
+  const sigA = setScope(runA, full, {}).sig;
+  const sa = { ...S }, FA = issuesOf(sa.rows, sigA, sa);
+  const sigB = setScope(runB, full, {}).sig;
+  const sb = { ...S }, FB = issuesOf(sb.rows, sigB, sb);
   const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
   const R = compareRuns(sa, sb, m);
   return buildCompare(R, FA, FB, { nameA: runA.name, nameB: runB.name, metric: m, tgt: specTgtFallback(sa.specs.volume, 100) });
@@ -252,7 +277,7 @@ function computeIssueExtRaw(run, scope, pick) {
   const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
   // 失效模式交叉比對：全板問題清單的 meta.modes
   const full = setScope(run, { group: "ALL", comp: null, from: scope.from, to: scope.to }, { metric: pick.metric });
-  const F = issuesOf(full.rows), modes = (F.meta && F.meta.modes) || [];
+  const F = issuesOf(full.rows, full.sig), modes = (F.meta && F.meta.modes) || [];
   const ev = (e, ok) => ({ ok, kind: crossEvidenceKind({ d: e.d, txt: e.txt, st: ok ? "ok" : "na" }), d: e.d, txt: e.txt, ref: (e.ref || []).slice(0, 4) });
   const fm = modes.map((m) => ({ name: m.name, verdict: m.verdict, rules: m.rules || [], dims: m.dims || [], cause: m.cause || "", key: m.key || "", need: m.need || "", evidence: [...(m.sup || []).map((e) => ev(e, true)), ...(m.con || []).map((e) => ev(e, false))], con: (m.con || []).length }));
   // 多視角診斷（回到原本範圍）
@@ -327,7 +352,7 @@ function computeDeepExtRaw(run, scope, pick) {
   if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
   else {
     const sa = A.spatialAutocorr || { valid: false, reason: "有效座標數不足" };
-    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad, pad: String(p.pad ?? "") })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
+    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", sampled: !!sa.sampled, sampledN: sa.sampledN ?? sa.n ?? (sa.lisa || []).length, totalN: sa.totalN ?? sa.n ?? (sa.lisa || []).length, counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad, pad: String(p.pad ?? "") })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
   }
   // 形貌指標（與現行版相同：範圍內全部量測列）
   const R = S.rows;
@@ -336,7 +361,8 @@ function computeDeepExtRaw(run, scope, pick) {
   const morph = {
     has: bm.length + pk.length + cp.length + cv.length > 0, nBm: bm.length, nPk: pk.length,
     minBm: bm.length ? Math.min(...bm) : NaN, maxPk: pk.length ? Math.max(...pk) : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
-    bad: R.filter((r) => (r.bridgemargin != null && r.bridgemargin < 35) || (r.peaking != null && r.peaking > 25))
+    thr: { bm: MORPH_BRIDGE_MARGIN_MIN, pk: MORPH_PEAKING_MAX },
+    bad: R.filter((r) => (r.bridgemargin != null && r.bridgemargin < MORPH_BRIDGE_MARGIN_MIN) || (r.peaking != null && r.peaking > MORPH_PEAKING_MAX))
       .sort((a, b) => (a.bridgemargin ?? 100) - (b.bridgemargin ?? 100) || (b.peaking ?? 0) - (a.peaking ?? 0)).slice(0, 15)
       .map((r) => ({ board: r.board, pad: r.pad, group: r.group, bm: r.bridgemargin ?? null, pk: r.peaking ?? null, cp: r.coplanarity ?? null, cv: r.coverage ?? null })),
   };
@@ -369,10 +395,10 @@ export const FULL = { group: "ALL", comp: null, from: 1, to: 0 };
 
 /** 鋼板開孔修改建議（DFM）與印刷機閉環補償：全板計算，與現行版「改善與實驗 → 開孔建議」同一組函式（dfmTable、calcPrinterCorrection） */
 function computeDfmRaw(run) {
-  const { rows } = setScope(run, FULL, {});
+  const { rows, sig } = setScope(run, FULL, {});
   const A = analyze(S);
   S.A = A;
-  const F = issuesOf(rows);
+  const F = issuesOf(rows, sig);
   S.F = F;
   const D = dfmTable(S);
   const pads = F.filter((x) => x.cat === "焊墊位置").map((x) => ({ title: x.title, facts: [...x.facts] }));

@@ -1,5 +1,5 @@
 /* 應用層：第 4 層「相互關係」用的資料，回答「失效模式和哪些因素有關」。
-   量測項目相關矩陣、變異來源分解、分層比較（刮刀方向、擦拭週期、板面 X／Y 位置）、多變異圖、交叉驗證。
+   量測項目相關矩陣、平方和佔比（非變異成分）、分層比較（刮刀方向、擦拭週期、板面 X／Y 位置）、多變異圖、交叉驗證。
    數字全部取自統計核心：advAnalyze()（相關矩陣、刮刀、擦拭）、calcVarianceComponents()、calcMultiVari()、
    calcBoardProfileXY() 與 analyze() 的交叉驗證（xv）；呼叫方式與現行版「深入分析」相同。這裡只整理成畫面要的形狀。 */
 import { advAnalyze } from "../core/advanced.mjs";
@@ -16,8 +16,6 @@ export interface FactorRow {
   /** 比較的內容，例如「方向 前 97.6 vs 方向 後 95.0」 */
   detail: string;
   p: number;
-  /** 這個因素能解釋的變異比例（r²，0–1）；只有板面位置有 */
-  r2?: number;
   /** 不能比較時的原因 */
   reason: string | null;
 }
@@ -34,16 +32,6 @@ export interface RelationsView {
   /** 範圍內的元件群組數；多變異圖只畫筆數最多的前幾個時，用來告訴讀者還有幾個沒畫 */
   groupCount: number;
   checks: XvRow[];
-}
-
-/** 分層比較的結果文字。位置比的是幾千到幾十萬筆，微小差異也會 p < 0.05；能解釋的變異不到 1%（|r| < 0.1）時直說影響很小 */
-export function factorResult(f: FactorRow): { text: string; tone: "sig" | "small" | "none" } {
-  if (f.reason) return { text: "無法比較", tone: "none" };
-  if (!(f.p < 0.05)) return { text: "未達顯著", tone: "none" };
-  if (f.r2 == null) return { text: "差異顯著（p < 0.05）", tone: "sig" };
-  const pct = f.r2 * 100;
-  if (f.r2 < 0.01) return { text: `影響很小（${pct < 0.1 ? "解釋變異不到 0.1%" : `只解釋變異的 ${pct.toFixed(1)}%`}）`, tone: "small" };
-  return { text: `差異顯著（p < 0.05，解釋變異的 ${pct.toFixed(1)}%）`, tone: "sig" };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
@@ -83,7 +71,6 @@ export function buildRelations(A: Analysis, st: AnalysisState): RelationsView {
       name: `板面 ${axis} 方向位置`,
       detail: ax && !ax.degenerate ? `每 100 mm 變化 ${f1(ax.slopePer100mm)} ${unit}（${f1(ax.min)}–${f1(ax.max)} mm）` : "—",
       p: ax && !ax.degenerate ? num(ax.p) : NaN,
-      ...(ax && !ax.degenerate && Number.isFinite(num(ax.r2)) ? { r2: num(ax.r2) } : {}),
       reason: prof.insufficient ? prof.reason || "座標不足" : ax && ax.degenerate ? `${axis} 座標沒有分布` : null,
     });
   }

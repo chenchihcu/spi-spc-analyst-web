@@ -1,7 +1,6 @@
-/* 展示層：第 4 層「關聯分析」——相關矩陣、變異來源與多變異圖 */
+/* 展示層：第 4 層「關聯分析」——相關矩陣、平方和佔比與多變異圖 */
 import { useState } from "react";
 import type { MetricSummary } from "../app/overview.mts";
-import { factorResult } from "../app/relations.mts";
 import type { RelationsView } from "../app/relations.mts";
 import type { IssueExt, DeepExt } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
@@ -55,7 +54,7 @@ export function RelationsPage(props: { big: boolean; rel: RelationsView; metrics
                   <th scope="row">{f.name}</th>
                   <td className="wrap">{f.reason ?? f.detail}</td>
                   <td className="num">{fmtP(f.p)}</td>
-                  <td className="wrap"><FactorResult f={f} /></td>
+                  <td>{f.reason ? <span className="mute">無法比較</span> : f.p < 0.05 ? <span className="badge">差異顯著（p &lt; 0.05）</span> : <span className="mute">未達顯著</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -142,16 +141,11 @@ function CorrCard(props: { rel: RelationsView }) {
 }
 
 /** 板面位置有顯著差異、同時元件群組間差異也明顯時，位置效應多半是「哪種元件放在哪裡」造成的，提醒讀者改看單一群組 */
-function FactorResult(props: { f: RelationsView["factors"][number] }) {
-  const r = factorResult(props.f);
-  return <span className={r.tone === "sig" ? "badge" : r.tone === "small" ? undefined : "mute"}>{r.text}</span>;
-}
-
 function posConfound(rel: RelationsView) {
   const pos = rel.factors.filter((f) => f.key.startsWith("pos") && !f.reason && f.p < 0.05);
   const g = (rel.variance.layers ?? []).find((l) => l.label.startsWith("元件群組"));
   if (!pos.length || !g || !(g.pct >= 6)) return "";
-  return `板面位置的差異可能來自不同元件群組擺在不同位置（元件群組間占總變異 ${fmt(g.pct, 1)} %），不一定是刮刀或板面造成；下方「板面 X／Y 剖面」同理。請把分析範圍縮到單一元件群組再判斷。`;
+  return `板面位置的差異可能來自不同元件群組擺在不同位置（元件群組間占總平方和 ${fmt(g.pct, 1)} %），不一定是刮刀或板面造成；下方「板面 X／Y 剖面」同理。請把分析範圍縮到單一元件群組再判斷。`;
 }
 
 function VarianceCard(props: { rel: RelationsView }) {
@@ -160,7 +154,7 @@ function VarianceCard(props: { rel: RelationsView }) {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>變異來源分解（{props.rel.label}）</h2>
+        <h2>平方和佔比（{props.rel.label}）</h2>
       </div>
       {v.insufficient || !layers.length ? (
         <p className="mute">{v.reason || "資料不足"}</p>
@@ -180,7 +174,7 @@ function VarianceCard(props: { rel: RelationsView }) {
               </li>
             ))}
           </ul>
-          {v.dominant && <p className="small">最大來源：{v.dominant.label}</p>}
+          {v.dominant && <p className="small">平方和佔比最大：{v.dominant.label}（{fmt(v.dominant.pct, 1)} %）。此為平方和佔比，非變異成分估計，自由度未校正，殘差層天然偏大。</p>}
         </>
       )}
     </div>

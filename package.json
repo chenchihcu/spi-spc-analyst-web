@@ -1,6 +1,6 @@
 {
   "name": "spi-spc-analyst",
-  "version": "10.197.0",
+  "version": "10.198.0",
   "private": true,
   "license": "UNLICENSED",
   "description": "SPI·SPC 分析台：錫膏印刷檢測數據的問題偵測與試產分析",
@@ -24,7 +24,6 @@
     "verify:ui:core": "node tools/ui-gate-run.mjs --only G0,G1,G2,G3,G5 --all-flows",
     "verify:ui:baseline": "node tools/ui-gate-run.mjs --init-baseline",
     "verify:ui:ci": "node tools/ui-gate-ci.mjs",
-    "verify:gate": "node tools/verify-gate.mjs",
     "pr:merge-check": "node tools/pr-merge-sync.mjs --check-json",
     "pr:merge-sync": "node tools/pr-merge-sync.mjs --sync",
     "lint": "eslint ."

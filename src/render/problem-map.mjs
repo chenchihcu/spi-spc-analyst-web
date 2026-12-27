@@ -356,9 +356,9 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const uc=getExtStats("uchart",()=>calcLaneyUChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const extRows=[
-        ["G 圖（高良率間隔）",gc&&!gc.insufficient?`良率 ${f(gc.yieldPct,2)}%，平均間隔 ${f(gc.gMean,1)} 焊墊，叢發 ${gc.burstCount} 次`:"不良次數 < 2，不適用"],
+        ["G 圖（高良率間隔）",gc&&!gc.insufficient?`良率 ${f(gc.yieldPct,2)}%，平均間隔 ${f(gc.gMean,1)} 焊墊，叢發 ${gc.burstCount} 次；${gc.censorNote||""}`:"不良次數 < 2，不適用"],
         ["Laney U′ 圖",uc&&!uc.insufficient?`平均 ${f(uc.uBarPer1k,2)} 缺點／千焊墊，過度離散 σz = ${f(uc.sigmaZ,2)}`:"無有效板序資料"],
-        ["板序 ACF 獨立性",acf&&!acf.insufficient?`r₁ = ${f(acf.acf[0],3)}，Ljung-Box Q = ${f(acf.lbQ,2)}（p = ${acf.lbP<0.001?"<0.001":f(acf.lbP,3)}）`:"板數不足 6 片，不適用"]
+        ["板序 ACF 獨立性",acf&&!acf.insufficient?`r₁ = ${f(acf.acf[0],3)}，Ljung-Box Q = ${f(acf.lbQ,2)}（p = ${acf.lbP<0.001?"<0.001":f(acf.lbP,3)}）${acf.missingN?`；缺板 ${acf.missingN} 片，lag 以板序距離計`:""}`:"板數不足 6 片，不適用"]
       ];
       drawTable(["擴充管制診斷","統計摘要"],extRows,[46,136]);
     }catch(e){missing("擴充管制診斷",e)}
@@ -470,12 +470,12 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const cfg=buildVarianceChartCfg(vc,printPal2);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,204,imgExtra);
         checkBreak(44);
-        printText(`變異數分解（${METRICS[A.m].label} · 主導：${vc.dominant.label} ${f(vc.dominant.pct,1)}%）`,14,curY,{size:8});
+        printText(`平方和佔比（${METRICS[A.m].label} · 佔比最大：${vc.dominant.label} ${f(vc.dominant.pct,1)}% · 非變異成分估計，自由度未校正）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,imgFmt,14,curY,182,34);
         curY+=38;
       }
-    }catch(e){missing("變異數分解圖",e)}
+    }catch(e){missing("平方和佔比圖",e)}
     try{
       const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
       if(offE&&!offE.insufficient){
@@ -483,7 +483,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         const bkInfo=offE.strokeSplit&&offE.strokeSplit.valid?` · 前／後背隙 ${f(offE.strokeSplit.backlashUm,1)} µm`:"";
-        printText(`二維偏移靶心圖與 95% 信賴橢圓（n=${offE.n}${bkInfo}）`,14,curY,{size:8});
+        printText(`二維偏移靶心圖與 95% 預測橢圓（約涵蓋 95% 焊墊，n=${offE.n}${bkInfo}${offE.overall&&offE.overall.singular?" · 偏移共線，橢圓無法繪製":""}）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
@@ -580,7 +580,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     curY+=5;
     printText("4. 擴充統計模型：G 圖採 Benneyan 幾何分布精確界線；Laney U′ 圖以 σz 修正板間過度離散；板序自相關以 Ljung-Box Q 檢定；四象限採規格中點準度 Ca 與精密度 Cp 滿足 Cpk = Cp(1 − |Ca|/100)。",14,curY,{size:8.5});
     curY+=5;
-    printText("5. 變異、空間與 DOE 進階模型：變異數分解採群組去中心後之巢狀平方和分解；二維偏移採 95% 信賴橢圓（χ²₂=5.991）與雙變量 Hotelling T² 檢定行程背隙；板面 X／Y 剖面僅於具備實體座標時計算；開孔方向效應以 Welch t 檢定與 Cohen's d 比較 0° 與 90°；DOE 交互作用採雙因子變異數分析（2-Way ANOVA F 檢定，缺格子或無重複樣本時僅供視覺判讀）。",14,curY,{size:8.5});
+    printText("5. 變異、空間與 DOE 進階模型：平方和佔比採群組去中心後之巢狀平方和分解（非變異成分估計，自由度未校正）；二維偏移採 95% 預測橢圓（約涵蓋 95% 焊墊，χ²₂=5.991，未除 n）與雙變量 Hotelling T² 檢定行程背隙；板面 X／Y 剖面僅於具備實體座標時計算；開孔方向效應以 Welch t 檢定與 Cohen's d 比較 0° 與 90°；DOE 交互作用採雙因子變異數分析（2-Way ANOVA F 檢定，缺格子或無重複樣本時僅供視覺判讀）。",14,curY,{size:8.5});
     curY+=5;
     if(missingGlyphs.size>0){
       printText(`6. 缺字檢核紀錄（已自動轉換為向量／點陣圖形嵌入，未產生豆腐塊）：${[...missingGlyphs].join("、")}`,14,curY,{size:8.5,color:[180,80,20]});

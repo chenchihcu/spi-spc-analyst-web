@@ -8,6 +8,8 @@ export interface VarianceComponents {
   n?: number;
   layers?: VarianceLayer[];
   dominant?: VarianceLayer | null;
+  /** B11：pct 為平方和佔比，非變異成分估計 */
+  basis?: string;
 }
 export function calcVarianceComponents(rows: Row[], metric: string): VarianceComponents;
 
@@ -23,7 +25,7 @@ export interface MultiVari {
 }
 export function calcMultiVari(rows: Row[], metric: string, boardOrder: string[], maxBoards?: number): MultiVari;
 
-export interface ProfileAxis { degenerate: boolean; min: number; max: number; span: number; slopePer100mm: number; p: number; r2?: number }
+export interface ProfileAxis { degenerate: boolean; min: number; max: number; span: number; slopePer100mm: number; p: number }
 export interface BoardProfile { insufficient: boolean; reason?: string; n?: number; coordLevel?: string; xAxis?: ProfileAxis; yAxis?: ProfileAxis }
 export function calcBoardProfileXY(rows: Row[], metric: string, opts?: { bins?: number }): BoardProfile;
 export function _extTwoTailTP(tAbs: number, df: number): number;
