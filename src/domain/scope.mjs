@@ -69,7 +69,8 @@ function classify(r,sp,st){if(st&&st.specsG&&st.specsG[r.group])sp=st.specsG[r.g
 function specClassify(r,sp,st){const d=[];let hl=sp&&sp.height?sp.height.lsl:null,hu=sp&&sp.height?sp.height.usl:null;
   if(st&&st.step&&st.step.on&&r.height!=null){const t=padThk(r,st),h=stepHpct(st,r.group);hl=stepHLim(t,h.lo);hu=stepHLim(t,h.hi)}
   if(r.volume!=null&&sp&&sp.volume){if(hasLsl(sp.volume)&&r.volume<sp.volume.lsl)d.push("INS");else if(hasUsl(sp.volume)&&r.volume>sp.volume.usl)d.push("EXC")}
-  if(r.area!=null&&sp&&sp.area&&hasUsl(sp.area)&&r.area>sp.area.usl)d.push("BRG");
+  /* B2：面積雙邊判定與能力計算（雙邊 ppm/Cpk）一致；<LSL 報 LOWA、>USL 報 BRG，不放寬任一邊 */
+  if(r.area!=null&&sp&&sp.area){if(hasLsl(sp.area)&&r.area<sp.area.lsl)d.push("LOWA");else if(hasUsl(sp.area)&&r.area>sp.area.usl)d.push("BRG")}
   if((!st||st.heightUnit!=="unknown")&&r.height!=null){if(isNumLim(hl)&&r.height<hl)d.push("LOWH");else if(isNumLim(hu)&&r.height>hu)d.push("HIH")}
   if(sp&&((sp.offx&&r.offx!=null&&((hasLsl(sp.offx)&&r.offx<sp.offx.lsl)||(hasUsl(sp.offx)&&r.offx>sp.offx.usl)))||(sp.offy&&r.offy!=null&&((hasLsl(sp.offy)&&r.offy<sp.offy.lsl)||(hasUsl(sp.offy)&&r.offy>sp.offy.usl)))))d.push("OFF");
   return d}
@@ -83,7 +84,7 @@ function diagRowClass(r,st){
   const metrics=["volume","height","area","offx","offy"],clean={...r};let eligible=0,missing=0;
   if(!specReady(st))return{codes:[],eligible:false,missing:0,noSpec:true};
   for(const m of metrics){
-    const sp=specFor(r,m,st),valid=sp&&(m==="area"?hasUsl(sp):hasAnySpec(sp));
+    const sp=specFor(r,m,st),valid=sp&&hasAnySpec(sp);
     if(!diagNumber(r[m])){clean[m]=null;if(valid)missing++}else if(valid)eligible++;
   }
   return{codes:eligible?classify(clean,st.specs,st):[],eligible:eligible>0,missing,noSpec:eligible===0&&missing===0};

@@ -25,9 +25,9 @@ function buildCaCpChartCfg(res,colors){
   return{
     type:"scatter",
     data:{datasets:[
-      {label:"分組",data:valid.map(p=>({x:Math.max(-xLim,Math.min(xLim,p.ca)),y:Math.min(yMax,p.cp),meta:p})),
+      {label:"分組（▲＝超限夾邊界）",data:valid.map(p=>({x:Math.max(-xLim,Math.min(xLim,p.ca)),y:Math.min(yMax,p.cp),meta:{...p,clippedX:Math.abs(p.ca)>xLim,clippedY:p.cp>yMax},clamped:Math.abs(p.ca)>xLim||p.cp>yMax})),
         pointRadius:valid.map(p=>Math.max(4,Math.min(10,3+Math.log10(Math.max(10,p.n))*2))),
-        pointStyle:valid.map(p=>p.capped?"triangle":"circle"),
+        pointStyle:valid.map(p=>(p.capped||Math.abs(p.ca)>xLim||p.cp>yMax)?"triangle":"circle"),
         backgroundColor:valid.map(p=>colMap[p.zone]||colors.s2),
         borderColor:valid.map(p=>colMap[p.zone]||colors.s2)},
       {type:"line",label:"Ppk = 1.33 等值線",data:isoPts,borderColor:colors.ok,borderDash:[6,4],borderWidth:1.3,pointRadius:0,tension:0},
@@ -40,10 +40,10 @@ function buildCaCpChartCfg(res,colors){
         x:{min:-xLim,max:xLim,title:{display:true,text:"準度偏移 Ca (%)",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}},
         y:{min:0,max:yMax,title:{display:true,text:"精密度 Pp",color:colors.muted},grid:{color:colors.grid},ticks:{color:colors.muted}}
       },
-      plugins:{legend:{display:false},tooltip:{filter:i=>i.datasetIndex===0,callbacks:{label:i=>{
+      plugins:{legend:{display:true,labels:{color:colors.muted,boxWidth:12,usePointStyle:true}},subtitle:{display:true,text:"▲ 為超限夾在邊界的點（實際 Ca／Pp 見提示）；門檻線見圖例",color:colors.muted},tooltip:{filter:i=>i.datasetIndex===0,callbacks:{label:i=>{
         const p=i.raw&&i.raw.meta;if(!p)return"";
         const zLbl={healthy:"健康製程",offCenter:"偏心可調回",highVar:"變異過大",both:"雙重失控"}[p.zone]||"";
-        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Pp ${f(p.cp,2)}${p.capped?"（超過軟上限）":""} · Ppk ${f(p.cpk,2)} · ${zLbl}`;
+        return`${p.key} (n=${p.n}) · Ca ${f(p.ca,1)}% · Pp ${f(p.cp,2)}${p.capped||i.raw.clamped?"（超限：點夾在圖邊界，實際值見左）":""} · Ppk ${f(p.cpk,2)} · ${zLbl}`;
       }}}}
     })
   };

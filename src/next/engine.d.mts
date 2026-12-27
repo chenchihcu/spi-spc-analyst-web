@@ -265,9 +265,9 @@ export function computeAoi(run: Run, aoi: AoiRow[], metric: string, bw: number):
 export interface DoeView {
   resp: string; resps: [string, string][]; none: boolean; n?: number; respLabel?: string;
   facs?: { k: string; label: string; unit: string }[];
-  eff?: { k: string; label: string; unit: string; lv: number[]; means: number[]; effect: number; p: number }[];
+  eff?: { k: string; label: string; unit: string; lv: number[]; means: number[]; se?: (number | null)[]; effect: number; p: number }[];
   combos?: { fv: string; n: number; vol: number; cv: number; def: number }[];
-  inter?: { insufficient: true; reason: string } | { insufficient: false; pairs: { a: string; ua: string; b: string; ub: string; levelsA: number[]; series: { levelB: number; means: (number | null)[] }[]; F: number; p: number; significant: boolean; noTestReason: string }[] };
+  inter?: { insufficient: true; reason: string } | { insufficient: false; pairs: { a: string; ua: string; b: string; ub: string; levelsA: number[]; series: { levelB: number; means: (number | null)[]; se?: (number | null)[] }[]; F: number; p: number; significant: boolean; noTestReason: string }[] };
 }
 export function computeDoe(run: Run, resp: string): DoeView;
 export function doeSampleRun(): Run;

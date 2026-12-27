@@ -6,6 +6,8 @@ import type { AuditEntry, DbRecord, PageRecord, PlaceRef, TrashRecord } from "./
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement, trashList } from "./engine.mjs";
 import { cellText, errText } from "../app/format.mts";
+import { useModalFocus } from "./modal-focus.ts";
+
 
 type Tab = "spi" | "place" | "layout" | "trash" | "audit";
 const TABS: [Tab, string][] = [
@@ -27,6 +29,7 @@ const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12:
 const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存", unarchive_place: "解除封存", restore: "救回", purge: "滿期永久刪除" };
 
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
+  const modalRef = useModalFocus(props.onClose);
   const db = recordsDb();
   const [tab, setTab] = useState<Tab>(props.initialTab || "spi");
   /** 目前分頁已載入的紀錄（伺服器分頁，新到舊）；null＝讀取中 */
@@ -174,7 +177,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
   const canUse = db.mode === "cloud";
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-records-modal">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-records-modal">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-records-modal">記錄庫</h2>

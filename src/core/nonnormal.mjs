@@ -20,6 +20,8 @@ function fitBoxCox(vals) {
   const n = sorted.length;
   if (n < 10) return { valid: false, reason: "樣本數不足 10" };
   if (sorted[0] <= 0) return { valid: false, reason: "Box-Cox 需所有數據 > 0" };
+  // B5：全同值轉換後 sd 只剩浮點誤差（~1e-13），會算出天文數字 cpk 冒充能力
+  if (sorted[0] === sorted[n - 1]) return { valid: false, reason: "資料全同值（變異為 0），Box-Cox 無法計算" };
 
   let sumLog = 0;
   for (let i = 0; i < n; i++) sumLog += Math.log(sorted[i]);
@@ -171,6 +173,9 @@ function fitIsoPercentile(vals, lsl, usl) {
   const sorted = Float64Array.from(vals.filter(v => v != null && isFinite(v))).sort();
   const n = sorted.length;
   if (n < 10) return { valid: false, reason: `樣本數不足（需 ≥10，目前 n=${n}）` };
+  // B5：規格本身無效/缺失先擋，否則會被當單邊算出有限 ppk 或 valid:true 帶 NaN
+  if (isNumLim(lsl) && isNumLim(usl) && !(usl > lsl)) return { valid: false, reason: "規格界限無效（LSL ≥ USL），無法計算能力" };
+  if (!isNumLim(lsl) && !isNumLim(usl)) return { valid: false, reason: "無規格界限，無法計算能力" };
 
   const x00135 = quant(sorted, 0.00135);
   const x50 = quant(sorted, 0.50);
@@ -194,6 +199,8 @@ function fitIsoPercentile(vals, lsl, usl) {
   const nBelow = sorted.filter(v => isNumLim(lsl) && v < lsl).length;
   const nAbove = sorted.filter(v => isNumLim(usl) && v > usl).length;
   const ppmObs = (nBelow + nAbove) / n * 1e6;
+  // B5：退化分布（百分位距為 0）ppk 非有限，不得 valid:true 亮假能力
+  if (!Number.isFinite(ppk)) return { valid: false, reason: "分布退化（百分位距為 0），Ppk 無法計算", ppmObs };
 
   return {
     valid: true,
@@ -209,6 +216,8 @@ function fitIsoPercentile(vals, lsl, usl) {
 
 // 綜合非常態製程能力計算器
 function calcNonNormalCapability(vals, lsl, usl, mode = "auto") {
+  if (isNumLim(lsl) && isNumLim(usl) && !(usl > lsl)) return { valid: false, reason: "規格界限無效（LSL ≥ USL），無法計算能力" };
+  if (!isNumLim(lsl) && !isNumLim(usl)) return { valid: false, reason: "無規格界限，無法計算能力" };
   const clean = vals.filter(v => v != null && isFinite(v));
   if (clean.length < 10) return { valid: false, reason: `樣本數不足（需 ≥10，目前 n=${clean.length}）` };
 
@@ -260,8 +269,10 @@ function calcNonNormalCapability(vals, lsl, usl, mode = "auto") {
   const nAbove = clean.filter(v => isNumLim(usl) && v > usl).length;
   const ppmObs = (nBelow + nAbove) / clean.length * 1e6;
 
+  if (!Number.isFinite(cpk)) return { valid: false, reason: "轉換後變異為 0 或規格超出分布範圍，Ppk 無法計算", ppmObs };
   return {
     valid: true,
+    ...(model.method === "Johnson" && (tLsl <= -8 || tUsl >= 8) ? { note: "Johnson 轉換在分布邊界截斷至 ±8，規格界限超出可轉換範圍，Ppk 為截斷後估計" } : {}),
     method: model.method,
     family: model.family || null,
     lambda: model.lambda != null ? model.lambda : null,

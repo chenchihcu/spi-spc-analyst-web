@@ -24,6 +24,8 @@ import {
 } from "./engine.mjs";
 import { AdminUsersSection } from "./admin-users.tsx";
 import { keyBadge, keyStatus, usageBars } from "../app/ai-settings.mts";
+import { useModalFocus } from "./modal-focus.ts";
+
 import type { Bar, Usage } from "../app/ai-settings.mts";
 
 /** 上限範圍與現行版 snapshotAiInputsToCfg 相同 */
@@ -65,6 +67,7 @@ export function SettingsModal(props: {
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const modalRef = useModalFocus(props.onClose);
   const [cfg, setCfg] = useState(() => loadAiCfg());
   const act = cfg.activeProvider || "openai";
   const prov = cfg.providers[act] || {};
@@ -188,7 +191,7 @@ export function SettingsModal(props: {
   const bars = usageBars(usage, lim, Boolean(meta.free));
 
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-settings-modal">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-settings-modal">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-settings-modal">系統與 AI 設定</h2>
