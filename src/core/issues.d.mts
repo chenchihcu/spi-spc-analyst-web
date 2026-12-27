@@ -38,7 +38,7 @@ export interface FocusedProblem {
   actions: string[];
 }
 
-export function buildFocusedProblems(F: readonly Finding[] | null | undefined): FocusedProblem[];
+export function buildFocusedProblems(F: readonly Finding[] | null | undefined, scopeGroups?: readonly string[] | null): FocusedProblem[];
 
 export interface Verdict { level: string; label: string; reasons?: string[]; [k: string]: unknown }
 export function detectIssues(st: import("../domain/state.mjs").AnalysisState): Finding[];

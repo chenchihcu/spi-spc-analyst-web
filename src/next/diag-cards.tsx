@@ -160,23 +160,7 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
   const pct = (c: DiagCell | null) => (c == null ? "" : c.rate == null ? "—" : `${fmt(c.rate * 100, 1)}%`);
   const tone = (c: DiagCell | null) => (c == null || c.rate == null ? "" : c.rate > 0.05 ? "hbad" : c.rate > 0 ? "hwarn" : "");
   const entLabel = (MATRIX_BY.find((m) => m[0] === x.matrixBy) || ["", ""])[1];
-  const boardTotals = x.boards.map((_, bi) => {
-    let bad = 0, n = 0;
-    for (const r of x.matrix) {
-      const c = r.cells[bi];
-      if (c) { bad += c.bad; n += c.n; }
-    }
-    return { bad, n, rate: n > 0 ? bad / n : null };
-  });
-  const colTotals = x.matrix.map((r) => {
-    let bad = 0, n = 0;
-    for (const c of r.cells) {
-      if (c) { bad += c.bad; n += c.n; }
-    }
-    return { bad, n, rate: n > 0 ? bad / n : null };
-  });
-  const sumBad = boardTotals.reduce((s, t) => s + t.bad, 0);
-  const sumN = boardTotals.reduce((s, t) => s + t.n, 0);
+  const moreEnts = x.entitiesTotal > x.matrix.length, moreBoards = x.boardsTotal > x.boards.length;
   return (
     <>
       <div className="card" data-testid="diag-matrix">
@@ -188,16 +172,22 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
         </div>
         <p className="mute small" data-testid="diag-matrix-sub">
           {x.boardsTotal} 板 × {x.entitiesTotal} 個{entLabel}
-          {x.boardsTotal > 40 || x.entitiesTotal > 25 ? "，只列前 40 板 × 25 個" : ""}；不良率＝不良焊墊／可判定焊墊
+          {moreEnts ? `，列出不良焊墊最多的 ${x.matrix.length} 個` : `，依不良焊墊數由多到少排列`}
+          {moreBoards ? `；板號只列前 ${x.boards.length} 片` : ""}；不良率＝不良焊墊／可判定焊墊
           {pfm ? ` · 全板不良率 ${(pfm.rate * 100).toFixed(2)}%（${pfm.totalD} / ${pfm.totalN}）` : ""}
         </p>
+        {(moreEnts || moreBoards) && (
+          <p className="small" data-testid="diag-matrix-note">
+            「全部{entLabel}」兩欄和最下面的總計，包含沒有列出的{[moreEnts ? entLabel : "", moreBoards ? "板" : ""].filter(Boolean).join("和")}。
+          </p>
+        )}
         <div className="scroll">
           <table className="dmx" aria-label={`板號與${entLabel}不良矩陣`} data-testid="pfm-tbl">
             <thead>
               <tr>
                 <th>板號</th>
-                <th className="num">不良／總數</th>
-                <th className="num">不良率</th>
+                <th className="num">全部{entLabel} 不良／總數</th>
+                <th className="num">全部{entLabel} 不良率</th>
                 {x.matrix.map((r) => (
                   <th key={r.label} scope="col" className="num">
                     {r.label}
@@ -207,7 +197,7 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
             </thead>
             <tbody>
               {x.boards.map((b, bi) => {
-                const bt = boardTotals[bi];
+                const bt = x.boardTotals[bi];
                 return (
                   <tr key={b}>
                     <th scope="row">
@@ -234,11 +224,11 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
             <tfoot>
               <tr className="sum">
                 <th scope="row">總計</th>
-                <td className="num">{sumBad}/{sumN}</td>
-                <td className="num">{sumN > 0 ? `${fmt((sumBad / sumN) * 100, 1)}%` : "—"}</td>
-                {colTotals.map((ct, i) => (
-                  <td key={x.matrix[i].label} className="num">
-                    {ct.rate == null ? "—" : `${fmt(ct.rate * 100, 1)}%`}
+                <td className="num">{x.total.bad}/{x.total.n}</td>
+                <td className="num">{x.total.rate == null ? "—" : `${fmt(x.total.rate * 100, 1)}%`}</td>
+                {x.matrix.map((r) => (
+                  <td key={r.label} className="num">
+                    {r.total.rate == null ? "—" : `${fmt(r.total.rate * 100, 1)}%`}
                   </td>
                 ))}
               </tr>

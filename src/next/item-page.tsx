@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { MetricSummary } from "../app/overview.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { ItemView, ChartKind } from "../app/item.mts";
-import { isChartKind, CHART_KINDS } from "../app/item.mts";
+import { boardList, ctlReading, isChartKind, CHART_KINDS } from "../app/item.mts";
 import type { ControlExt, IssueExt, CapExt, NonNormalView, NonNormalMode, Run, Scope, ItemPick } from "./engine.mjs";
 import type { BoardLink } from "./charts.tsx";
 import { LinkCtx, Scatter, Boxes, Legend, Bars, LineLimit, useFitWidth, niceTicks, yTickN } from "./charts.tsx";
@@ -12,7 +12,7 @@ import { textWidth } from "../app/ticks.mts";
 import { NonNormalCard } from "./nonnormal-card.tsx";
 import { useCalc } from "./use-calc.tsx";
 import { fmtPEq, fmt, fmtInt } from "../app/format.mts";
-import { ZoomBar, ChartSvg, boardList, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
+import { ZoomBar, ChartSvg, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
 import { OverlapCard, specNum, boardShare } from "./diag-cards.tsx";
 import { Tile } from "./overview-page.tsx";
 
@@ -43,7 +43,7 @@ export function ItemPage(props: {
   onBoardPad?: (board: string, pad: string) => void;
 }) {
   const { item } = props;
-  const flagged = item.main.pts.filter((p) => p.flagged).length;
+  const nOut = item.main.pts.filter((p) => p.out).length, nPat = item.main.pts.filter((p) => p.flagged && !p.out).length;
   const flagged2 = item.second ? item.second.pts.filter((p) => p.flagged).length : 0;
   // 板序連動：管制圖、滑動視窗 Ppk、T² 共用「指到的板」與「放大範圍」；板序換了（換管制圖或焊墊）就取消放大
   const boardOrder = useMemo(() => item.main.pts.map((p) => p.lab), [item.main]);
@@ -98,6 +98,11 @@ export function ItemPage(props: {
         </div>
         {item.rejected && <p className="note">無法判定：{item.reason}</p>}
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
+        {!item.rejected && item.main.pts.length > 0 && (
+          <p className="small" data-testid="ctl-reading">
+            {ctlReading(item.main, item.second)}
+          </p>
+        )}
         <ZoomBar order={boardOrder} />
         <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} rules={item.rules} brush />
         {item.second && (
@@ -116,7 +121,12 @@ export function ItemPage(props: {
               <span className="ln" /> 量測值
             </>
           )}{" "}
-          <span className="ln cl" /> 中心線 <span className="ln lim" /> 管制界限 <span className="pt" /> 判異點（{flagged} 點{flagged2 ? `；${item.second!.title.split("（")[0]}超出界限 ${flagged2} 點` : ""}）
+          <span className="ln cl" /> 中心線 <span className="ln lim" /> 管制界限 <span className="pt" /> 超出界限（{nOut} 點{flagged2 ? `；${item.second!.title.split("（")[0]}超出界限 ${flagged2} 點` : ""}）
+          {nPat > 0 && (
+            <>
+              <span className="pt pat" /> 在界限內，但排列有規律（{nPat} 點）
+            </>
+          )}
           <span className="mute">· 單位 {item.main.unit}</span>
         </p>
       </div>
