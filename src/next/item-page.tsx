@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { MetricSummary } from "../app/overview.mts";
 import { cpkBand } from "../app/overview.mts";
 import type { ItemView, ChartKind } from "../app/item.mts";
-import { isChartKind, CHART_KINDS } from "../app/item.mts";
+import { boardList, ctlReading, isChartKind, CHART_KINDS } from "../app/item.mts";
 import type { ControlExt, IssueExt, CapExt, NonNormalView, NonNormalMode, Run, Scope, ItemPick } from "./engine.mjs";
 import type { BoardLink } from "./charts.tsx";
 import { LinkCtx, Scatter, Boxes, Legend, Bars, LineLimit, useFitWidth, niceTicks, yTickN } from "./charts.tsx";
@@ -12,7 +12,7 @@ import { textWidth } from "../app/ticks.mts";
 import { NonNormalCard } from "./nonnormal-card.tsx";
 import { useCalc } from "./use-calc.tsx";
 import { fmtPEq, fmt, fmtInt } from "../app/format.mts";
-import { ZoomBar, ChartSvg, boardList, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
+import { ZoomBar, ChartSvg, AcfCard, T2Card, rollLevel } from "./control-chart.tsx";
 import { OverlapCard, specNum, boardShare } from "./diag-cards.tsx";
 import { Tile } from "./overview-page.tsx";
 
@@ -43,7 +43,7 @@ export function ItemPage(props: {
   onBoardPad?: (board: string, pad: string) => void;
 }) {
   const { item } = props;
-  const flagged = item.main.pts.filter((p) => p.flagged).length;
+  const nOut = item.main.pts.filter((p) => p.out).length, nPat = item.main.pts.filter((p) => p.flagged && !p.out).length;
   const flagged2 = item.second ? item.second.pts.filter((p) => p.flagged).length : 0;
   // 板序連動：管制圖、滑動視窗 Ppk、T² 共用「指到的板」與「放大範圍」；板序換了（換管制圖或焊墊）就取消放大
   const boardOrder = useMemo(() => item.main.pts.map((p) => p.lab), [item.main]);
@@ -98,6 +98,11 @@ export function ItemPage(props: {
         </div>
         {item.rejected && <p className="note">無法判定：{item.reason}</p>}
         {!item.rejected && item.warning && <p className="note">{item.warning}</p>}
+        {!item.rejected && item.main.pts.length > 0 && (
+          <p className="small" data-testid="ctl-reading">
+            {ctlReading(item.main, item.second)}
+          </p>
+        )}
         <ZoomBar order={boardOrder} />
         <ChartSvg panel={item.main} testid="ctl-main" onPoint={props.onBoard} rules={item.rules} brush />
         {item.second && (
@@ -116,7 +121,12 @@ export function ItemPage(props: {
               <span className="ln" /> 量測值
             </>
           )}{" "}
-          <span className="ln cl" /> 中心線 <span className="ln lim" /> 管制界限 <span className="pt" /> 判異點（{flagged} 點{flagged2 ? `；${item.second!.title.split("（")[0]}超出界限 ${flagged2} 點` : ""}）
+          <span className="ln cl" /> 中心線 <span className="ln lim" /> 管制界限 <span className="pt" /> 超出界限（{nOut} 點{flagged2 ? `；${item.second!.title.split("（")[0]}超出界限 ${flagged2} 點` : ""}）
+          {nPat > 0 && (
+            <>
+              <span className="pt pat" /> 在界限內，但排列有規律（{nPat} 點）
+            </>
+          )}
           <span className="mute">· 單位 {item.main.unit}</span>
         </p>
       </div>
@@ -175,11 +185,20 @@ const BOX_BY: readonly [string, string][] = [
 ];
 const ZONE: Record<string, [string, string]> = { healthy: ["健康", "z-ok"], offCenter: ["偏心可調回", "z-warn"], highVar: ["變異過大", "z-acc"], both: ["雙重失控", "bad"] };
 
+/** 四象限圖的 Ppk＝1.33 曲線：Pp＝1.33 ÷ (1 − |Ca|)，與點的綠色判定同一條界線 */
+const ppkCurve = (xLim: number, yMax: number) => Array.from({ length: 2 * xLim + 1 }, (_, i) => i - xLim).filter((ca) => Math.abs(ca) < 100).map((ca) => ({ x: ca, y: 1.33 / (1 - Math.abs(ca) / 100) })).filter((p) => p.y <= yMax);
+/** 名稱很多時只列前 8 個，其餘寫個數 */
+const nameList = (a: string[]) => a.slice(0, 8).join("、") + (a.length > 8 ? ` 等 ${a.length} 個` : "");
+
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk（與現行版「製程能力」頁同一組函式） */
 function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
+  // 橫軸至少 ±3.6；筆數多時最外側的點超過 3.6，範圍跟著放大，點才不會畫到框外
+  const zMax = Math.max(3.6, ...zs.filter(Number.isFinite).map((z) => Math.abs(z) + 0.1)), zl = zMax - 0.1;
+  // 參考線只畫到資料的上下範圍，斜率大時兩端才不會穿出框外
+  const vf = vs.filter(Number.isFinite), sdOk = nm.sd > 0, zA = sdOk ? Math.max(-zl, (Math.min(...vf) - nm.mean) / nm.sd) : -zl, zB = sdOk ? Math.min(zl, (Math.max(...vf) - nm.mean) / nm.sd) : zl;
   const valid = x.cacp.pts.filter((p) => !p.zeroVar && p.cp != null);
   const yMax = x.cacp.softYMax || 3.5;
   const xLim = Math.min(150, Math.ceil(Math.max(40, ...valid.map((p) => Math.abs(p.ca))) / 10) * 10);
@@ -196,7 +215,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
               ? "元件群組混合，常態性不具意義；請選單一群組"
               : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${fmtPEq(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${fmtPEq(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
           </p>
-          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[zA, nm.mean + zA * nm.sd, zB, nm.mean + zB * nm.sd]} xRange={[-zMax, zMax]} testid="qq-chart" />
         </div>
         {props.nonNormal}
         <div className="card" data-testid="box">
@@ -217,7 +236,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
           </div>
           <Boxes labels={x.box.map((b) => b.lab)} q={x.box.map((b) => [b.min, b.q1, b.med, b.q3, b.max])} hl={x.box.map((b) => b.out)} lsl={specNum(item.dist.spec, "lsl")} usl={specNum(item.dist.spec, "usl")} yTitle={`${item.label}（${item.unit}）`} label={`${item.label} 盒鬚圖`} testid="box-chart" />
           <Legend>
-            {x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : `${x.box.length} 組`}
+            {x.boxBy === "board" ? "紅框是 X̄ 圖越界的板" : x.boxBySpec ? (x.boxTotal > x.box.length ? `列出 Ppk 最低的 ${x.box.length} 組（共 ${x.boxTotal} 組），由低到高` : `${x.box.length} 組，依 Ppk 由低到高`) : x.boxTotal > x.box.length ? `沒有規格，依資料順序列前 ${x.box.length} 組（共 ${x.boxTotal} 組）` : `${x.box.length} 組`}
             {specNum(item.dist.spec, "lsl") != null || specNum(item.dist.spec, "usl") != null ? "；紅虛線是規格上下限" : ""}；單位 {item.unit}
           </Legend>
         </div>
@@ -265,7 +284,9 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
                 xs={valid.map((p) => Math.max(-xLim, Math.min(xLim, p.ca)))}
                 ys={valid.map((p) => Math.min(yMax, p.cp as number))}
                 cls={valid.map((p) => (ZONE[p.zone] || ["", "dot"])[1])}
-                names={valid.map((p) => p.key)}
+                names={valid.map((p) => p.label || p.key)}
+                ids={valid.map((p) => p.label || p.key)}
+                paths={[{ pts: ppkCurve(xLim, yMax), cls: "ref", under: true }]}
                 xLabel="準度偏移 Ca (%)"
                 yLabel="精密度 Pp"
                 label="製程能力四象限圖"
@@ -277,7 +298,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
                 yRange={[0, yMax]}
                 testid="cacp-chart"
               />
-              <Legend>綠＝健康、黃＝偏心可調回、藍＝變異過大、紅＝雙重失控；灰橫線 Pp 1.33，紅直虛線 Ca ±25%；Pp 用整體標準差計算</Legend>
+              <Legend>綠＝Ppk 1.33 以上（在灰曲線上方，可以落在 Ca ±25% 線外）；黃＝Pp 1.33 以上、Ppk 不到 1.33，偏心可調回；藍＝Pp 不到 1.33、Ca 在 ±25% 內，變異過大；紅＝Pp 不到 1.33、Ca 超出 ±25%，雙重失控；Pp 用整體標準差計算</Legend>
             </>
           )}
         </div>
@@ -311,12 +332,13 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
               </p>
               {roll.byGroup && (
                 <p className="small" data-testid="roll-group">
-                  各群組的規格不同，每個視窗取最差的群組：{[...new Set(roll.pts.map((p) => p.group).filter(Boolean))].join("、")}
-                  {roll.noSpec?.length ? `；${roll.noSpec.join("、")} 沒有雙邊規格，沒有列入` : ""}
+                  逐群組計算，每個視窗取最差的群組：{nameList([...new Set(roll.pts.flatMap((p) => p.group || []))])}
+                  {roll.noSpec?.length ? `；${nameList(roll.noSpec)} 沒有雙邊規格，沒有列入` : ""}
+                  {roll.few ? `；另有 ${roll.few} 個群組每個視窗都不到 10 筆，沒有列入` : ""}
                 </p>
               )}
               <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Ppk" label="滑動視窗 Ppk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
-              <Legend>藍線是各視窗的 Ppk（用視窗內全部資料的整體標準差計算），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
+              <Legend>藍線是各視窗的 Ppk（{roll.byGroup ? "視窗內最差群組，用該群組的整體標準差計算" : "用視窗內全部資料的整體標準差計算"}），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}
         </div>

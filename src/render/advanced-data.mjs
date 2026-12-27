@@ -1,6 +1,6 @@
 /* render/advanced-data.mjs：「製程跡象」頁的資料整理（不碰 DOM）。
    現行版畫面（advanced.mjs）與新版面（next/engine.mjs）共用同一份，兩邊的數字與判讀文字因此一定相同。 */
-import { METRICS, clsOf, f, inScopeS, matInvAndCond, relChartCollinearityReject, relChartDuplicateReason, scatterDisplayDisclosure, specTgtFallback } from "../core/core.mjs";
+import { METRICS, clsOf, f, inScopeS, matInvAndCond, relChartCollinearityReject, relChartDuplicateReason, scatterSample, specTgtFallback } from "../core/core.mjs";
 
 /** 單一焊墊的面積比判讀：ng 風險、warn 注意、ok 正常 */
 function arPadLevel(p, vTgt) {
@@ -27,15 +27,8 @@ function relChartData(st, kind) {
     if (st.heightUnit === "unknown") return { empty: { sub: "高度單位未知", msg: "來源未記錄高度單位；高度散點暫不顯示" } };
     const valid = rows.filter((r) => r.volume != null && isFinite(r.volume) && r.height != null && isFinite(r.height));
     if (!valid.length) return { empty: { sub: "無有效資料", msg: "目前篩選範圍無同時包含體積與高度的有效樣本" } };
-    const step = Math.max(1, Math.floor(valid.length / 2000));
-    const okPts = [], badPts = [], cl = clsOf(st);
-    valid.forEach((r, i) => {
-      const isBad = cl(r).length > 0;
-      if (i % step && !isBad) return;
-      (isBad ? badPts : okPts).push({ x: r.volume, y: r.height, r });
-    });
-    const disc = scatterDisplayDisclosure(valid.length, okPts.length + badPts.length);
-    return { kind, sub: "體積 × 高度", msg: disc ? disc.text : "", okPts, badPts };
+    const cl = clsOf(st), sm = scatterSample(valid, (r) => cl(r).length > 0, 2000), pt = (r) => ({ x: r.volume, y: r.height, r });
+    return { kind, sub: "體積 × 高度", msg: sm.text, okPts: sm.ok.map(pt), badPts: sm.bad.map(pt) };
   }
   const dims = ["volume", "area", "height"];
   const pts = rows.filter((r) => dims.every((k) => r[k] != null && isFinite(r[k])));

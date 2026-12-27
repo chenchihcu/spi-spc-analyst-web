@@ -33,7 +33,7 @@ export interface LayoutInfo {
   align: { o: number; tx: number; ty: number } | null;
   [k: string]: unknown;
 }
-export interface LayoutItem { layer: string; name: string; parsed?: unknown; id?: string; sha256?: string }
+export interface LayoutItem { layer: string; name: string; parsed?: unknown; id?: string; sha256?: string; warnings?: string[] }
 export interface LayoutSummary { text: string; ids: LayoutInfo["ids"]; parts: number; pads: number; apertures: number; mixed: string[]; unresolved: { ref: string; reason: string }[]; paste: boolean; onMap: boolean }
 export interface LayoutShape { c?: [number, number, number]; q?: [number, number][] }
 /** 焊墊與板框，已換回座標檔的座標系（mm） */
@@ -97,7 +97,7 @@ export function placeRefs(id: string, exclude?: string[]): Promise<{ count: numb
 export interface TrashRecord { id: string; kind: string; name: string; part: string; rev: string; side: string; lot: string; workOrder: string; measuredDate: string; deletedBy: string; deletedAt: number; restorableUntil: number }
 /** 已刪除、還沒滿 30 天的紀錄（只限管理者） */
 export function trashList(): Promise<{ records: TrashRecord[]; total: number }>;
-export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string }
+export interface GerberParse { error?: string; parsed?: { padCount: number; draws: unknown[] }; layer?: string; side?: string; info?: string; warnings?: string[] }
 export function parseGerberFile(name: string, u8: Uint8Array): GerberParse;
 export function saveLayouts(part: string, rev: string, side: string, items: { file: { name: string }; bytes: Uint8Array; parsed?: unknown; layer: string; error?: string }[]): Promise<{ saved: DbRecord[]; errs: string[] }>;
 export function savePlacement(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }, part: string, rev: string, side: string, unit: string): Promise<DbRecord>;
@@ -178,18 +178,21 @@ export interface T2Result { rejected: boolean; reason: string; p: number; m: num
 export interface ControlExt { acf: AcfResult; t2: T2Result; dims: string[] }
 export function computeControlExt(run: Run, scope: Scope, pick: { metric: string; dims: string[] }): ControlExt;
 export interface BoxStat { lab: string; n: number; min: number; max: number; med: number; q1: number; q3: number; out: boolean }
-export interface CaCpPoint { key: string; n: number; mean: number; sd: number; ca: number; cp: number | null; cpk: number | null; zone: string; zeroVar: boolean; capped: boolean }
+export interface CaCpPoint { key: string; n: number; mean: number; sd: number; ca: number; cp: number | null; cpk: number | null; zone: string; zeroVar: boolean; capped: boolean; label?: string }
 export interface CapExt {
   metric: string;
   qq: { z: number; v: number }[];
   normal: { mixed: boolean; adP: number; adSampled: number; adText: string; swW: number; swP: number; swReason: string; mean: number; sd: number };
   boxBy: string;
   box: BoxStat[];
+  boxTotal: number;
+  /** 盒子依 Ppk 由低到高排列（有規格時） */
+  boxBySpec: boolean;
   padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
-  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
+  roll: { insufficient: boolean; reason?: string; windowSize: number; downgraded?: boolean; slope: number | null; byGroup?: boolean; noSpec?: string[]; few?: number; pts: { lab: string; cp: number | null; cpk: number | null; n: number; group?: string }[] };
 }
 export function computeCapExt(run: Run, scope: Scope, pick: { metric: string; boxBy: string; win: number }): CapExt;
 export type NonNormalMode = "" | "auto" | "johnson" | "boxcox" | "iso";
@@ -204,13 +207,18 @@ export function computeNonNormal(run: Run, scope: Scope, pick: { metric: string;
 export interface FmEvidence { ok: boolean; kind: string; d: string; txt: string; ref: number[] }
 export interface FailureMode { name: string; verdict: string; rules: string[]; dims: string[]; cause: string; key: string; need: string; evidence: FmEvidence[]; con: number }
 export interface DiagCell { n: number; bad: number; rate: number | null; missing: number; noSpec: number; partial: number }
+export interface DiagTotal { n: number; bad: number; rate: number | null }
 export interface IssueExt {
   scatter: { ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; n: number; rHA: number; derived: boolean; disclosure: string };
   overlap: { both: string[]; xOnly: string[]; pOnly: string[]; metric: string };
   fm: FailureMode[];
   diag: {
-    boardsTotal: number; entitiesTotal: number; boards: string[]; matrix: { label: string; cells: (DiagCell | null)[] }[];
-    box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxTotal: number;
+    boardsTotal: number; entitiesTotal: number; boards: string[];
+    /** 列出的分組（不良焊墊數最多的前 25 個）；total 是該分組在範圍內全部板的合計 */
+    matrix: { label: string; total: DiagTotal; cells: (DiagCell | null)[] }[];
+    /** 每片板（與 boards 同序）與全部板的合計，涵蓋全部分組，不只列出的 */
+    boardTotals: DiagTotal[]; total: DiagTotal;
+    box: { label: string; n: number; boards: number; lo: number; q1: number; med: number; q3: number; hi: number; out: number }[]; boxBySpec: boolean; boxTotal: number;
     factorLabel: string; factors: { board: string; group: string; x: number; y: number; n: number }[]; factorComparable: boolean;
     missingMetric: number; missingFactor: number; missingStroke: number; missingBox: number; matrixBy: string; boxBy: string; factor: string;
   };

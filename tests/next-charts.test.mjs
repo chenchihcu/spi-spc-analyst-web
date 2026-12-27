@@ -136,9 +136,7 @@ test("第 2 批 製程能力：常態機率圖、盒鬚圖、焊墊 Cpk、分側
     // 滑動視窗 Cpk：5 板與 10 板
     for (const win of [5, 10]) {
       if (win !== 5) await pick("滑動視窗板數", win);
-      const byB = new Map();
-      for (const r of A.rows) { let l = byB.get(r.board); if (!l) byB.set(r.board, (l = [])); l.push(r.volume); }
-      const ro = hook.calcRollingCpk(A.boards.map((b) => ({ lab: b, vals: byB.get(b) || [] })), A.sp, win);
+      const ro = hook.calcRollingCpkByGroup(A.rows, A.boards, "volume", () => A.sp, win);
       const ch = await until(() => { const e = d.querySelector("[data-testid=roll-summary]"); return e && e.textContent.startsWith(`視窗 ${ro.windowSize} 板`) && e; }, "滑動 " + win);
       assert.ok(ch);
       assert.equal(Number(d.querySelector("[data-testid=roll-chart]").dataset.points), ro.pts.length);
@@ -178,10 +176,8 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
     // 4 關聯分析：散佈圖與失效模式
     btn(d, "4 關聯分析").click();
     const sc = await until(() => d.querySelector("[data-testid=scatter-ha-chart]"), "散佈圖");
-    const hv = hook.S.rows.filter((r) => r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500)), cl = hook.clsOf(st);
-    let shown = 0;
-    hv.forEach((r, i) => { if (i % step && !cl(r).length) return; shown++; });
-    assert.equal(Number(sc.dataset.points), shown, "散佈圖點數");
+    const hv = hook.S.rows.filter((r) => r.height != null && r.area != null), cl = hook.clsOf(st), sm = hook.scatterSample(hv, (r) => cl(r).length > 0, 1500);
+    assert.equal(Number(sc.dataset.points), sm.ok.length + sm.bad.length, "散佈圖點數");
     const modes = hook.S.F.meta.modes;
     const act = modes.filter((m) => ["可能", "證據矛盾", "待確認"].includes(m.verdict));
     assert.deepEqual([...d.querySelectorAll("[data-testid=fm] details.fm")].map((e) => e.dataset.verdict), Array.from(act, (m) => m.verdict), "失效模式判定（參考值的陣列來自另一個 realm，先轉成本地陣列）");
@@ -196,7 +192,7 @@ test("第 3 批 問題偵測：越界板對照、散佈圖、失效模式比對�
       const M = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: by, boxBy: "group", factor: "pressure" });
       const sub = await until(() => { const e = d.querySelector("[data-testid=diag-matrix-sub]"); return e && e.textContent.startsWith(`${M.boards.length} 板 × ${M.entities.length} 個`) && e; }, "矩陣 " + by);
       assert.ok(sub);
-      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(40, M.boards.length));
+      assert.equal(d.querySelectorAll("[data-testid=diag-matrix] tbody tr").length, Math.min(100, M.boards.length));
     }
     await pick("分層", "stroke");
     const Ms = hook.buildDiagnosticModel(st, { metric: "volume", matrixBy: "figure", boxBy: "stroke", factor: "pressure" });

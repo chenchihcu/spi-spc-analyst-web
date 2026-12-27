@@ -33,7 +33,7 @@ export function GerberCard(props: { run: Run; board: { part: string; rev: string
     const out: Pick[] = [];
     for (const f of fs) {
       const p = parseGerberFile(f.name, new Uint8Array(await f.arrayBuffer()));
-      out.push(p.error ? { name: f.name, layer: "", error: p.error } : { name: f.name, layer: p.layer || "", parsed: p.parsed });
+      out.push(p.error ? { name: f.name, layer: "", error: p.error } : { name: f.name, layer: p.layer || "", parsed: p.parsed, warnings: p.warnings || [] });
     }
     setPicks(out);
   }
@@ -102,6 +102,11 @@ export function GerberCard(props: { run: Run; board: { part: string; rev: string
               </button>
             )}
           </div>
+          {picks.some((it) => it.warnings && it.warnings.length > 0) && (
+            <ul className="small" data-testid="gerber-warnings">
+              {picks.flatMap((it) => (it.warnings || []).map((w, j) => <li key={it.name + j}>{it.name}：{w}</li>))}
+            </ul>
+          )}
           {picks.map((it, i) => (
             <div key={i} className="row">
               <span className="mono small">{it.name}</span>

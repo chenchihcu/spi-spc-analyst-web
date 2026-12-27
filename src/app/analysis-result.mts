@@ -18,6 +18,8 @@ export interface Verdict {
 export interface AnalysisResultInput {
   /** 範圍內的統計發現（窄範圍時含範圍內元件與全板層級） */
   findings: readonly Finding[];
+  /** 目前範圍內的元件群組；全部元件時不傳。焦點問題標題只點名這些群組 */
+  scopeGroups?: readonly string[] | null;
   /** 整體判定（由現有的判定函式算好傳入） */
   verdict: Verdict | null;
   /** 範圍內不良焊墊數（全部判定項目） */
@@ -71,7 +73,7 @@ export function headlineOf(r: Pick<AnalysisResult, "problemCount" | "problemLeve
 
 export function buildAnalysisResult(input: AnalysisResultInput): AnalysisResult {
   const findings = input.findings.filter((x): x is Finding => Boolean(x));
-  const problems = buildFocusedProblems(findings);
+  const problems = buildFocusedProblems(findings, input.scopeGroups);
   const base = {
     problems,
     problemCount: problems.length,

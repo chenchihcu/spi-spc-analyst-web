@@ -6,6 +6,7 @@ import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
 import { simImage } from "./sim3d-view.mjs";
 import { loadScript } from "./view3d.mjs";
+import { ctlStatus } from "../app/ctl-status.mts";
 import { APP, getExtStats, zoneCounts } from "../next/shell.mjs";
 
 /* 匯出快照（PNG、PDF）：畫目前的板 S.board；場景、圖例與「非掃描影像」標示都由 sim3d-view 產生，和互動 3D 同一份資料 */
@@ -109,7 +110,7 @@ let jspdfP=null;
 function ensureJsPdf(){
   if(window.jspdf&&window.jspdf.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
   return jspdfP||(jspdfP=loadScript("vendor/jspdf-4.2.1.umd.min.js")
-    .catch(()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"))
+    .catch(()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js", 2500, "sha512-plOdviVmws4Y3JAvbnpfKb2hVxKM1lCwsi3vmElYRj+tiDLffZ4FVUj5a8vyKJ9pIgl8JCAHEJ4D1iUKBecswg=="))
     .then(()=>{
       if(window.jspdf&&window.jspdf.jsPDF)return window.jspdf.jsPDF;
       throw new Error("jsPDF 未就緒");
@@ -320,11 +321,10 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     curY+=4;
     const mRows=["volume","hpct","area","offx","offy"].map(m=>{
       const vals=scRows.filter(r=>r[m]!=null).map(r=>r[m]);
-      const mu=vals.length?mean(vals):NaN,sp=specOfGroup(S,spGrp,m)||{},nel=(A.nelX||A.nel);
-      const isFlag=nel&&nel.flag&&nel.flag.size>0&&S.metric===m;
-      return[METRICS[m].label,f(mu,1),sp.lsl??"—",sp.usl??"—",S.metric===m&&A.stable!==null?(isFlag?"判異":"正常"):"無法判定"];
+      const mu=vals.length?mean(vals):NaN,sp=specOfGroup(S,spGrp,m)||{};
+      return[METRICS[m].label,f(mu,1),sp.lsl??"—",sp.usl??"—",ctlStatus(S,m)];
     });
-    drawTable(["量測項目","平均值 μ","LSL","USL","狀態"],mRows,[45,35,35,35,32]);
+    drawTable(["量測項目","平均值 μ","LSL","USL","狀態"],mRows,[40,30,30,30,52]);
   }
 
   // 3. 問題偵測清單
@@ -401,7 +401,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
-        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，各群組規格不同，取最差群組":""}）`,14,curY,{size:8});
+        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，逐群組計算、取最差群組":""}）`,14,curY,{size:8});
         curY+=4;
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;

@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterDisplayDisclosure, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -9,7 +9,10 @@ import { binMembers, buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
-import { specTgtFallback } from "../domain/scope.mjs";
+import { calcCpkVal, specTgtFallback } from "../domain/scope.mjs";
+
+/** 盒鬚圖的排列：Ppk 由低到高（最差的在前），算不出 Ppk 的排最後、保持資料順序 */
+const worstFirst = (a) => { const v = (b) => (Number.isFinite(b.ppk) ? b.ppk : Infinity); return [...a].sort((x, y) => { const p = v(x), q = v(y); return p === q ? 0 : p - q; }); };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -183,16 +186,18 @@ function computeCapExtRaw(run, scope, pick) {
   const mixN = !!(A.mixed && A.eta2 >= 0.06);
   const normal = { mixed: mixN, adP: A.ad ? A.ad.p : NaN, adSampled: A.ad && A.ad.sampled ? A.ad.sampled : 0, adText: A.ad ? adVerdict(A.ad) : "", swW: A.sw && A.sw.valid ? A.sw.w : NaN, swP: A.sw && A.sw.valid ? A.sw.p : NaN, swReason: A.sw && !A.sw.valid ? A.sw.reason || "" : "", mean: A.gMean, sd: A.overallSd };
   // 盒鬚圖
-  const five = (lab, vals) => ({ lab, n: vals.length, min: vals[0] || 0, max: vals[vals.length - 1] || 0, med: quant(vals, 0.5) || 0, q1: quant(vals, 0.25) || 0, q3: quant(vals, 0.75) || 0, out: false });
-  let box;
+  const five = (lab, vals) => ({ lab, n: vals.length, min: vals.length ? vals[0] : NaN, max: vals.length ? vals[vals.length - 1] : NaN, med: vals.length ? quant(vals, 0.5) : NaN, q1: vals.length ? quant(vals, 0.25) : NaN, q3: vals.length ? quant(vals, 0.75) : NaN, out: false });
+  let box, boxTotal = 0;
   if (pick.boxBy === "group") {
-    box = A.groups.map((g) => five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)));
+    box = worstFirst(A.groups.map((g) => ({ ...five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)), ppk: calcCpkVal(g.mean, g.sd, specOfGroup(S, g.g, m)) })));
   } else if (pick.boxBy === "pad") {
     const pm = new Map();
     for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
     box = [];
-    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false }); }
-    box = box.slice(0, 30);
+    const pg = new Map(A.rows.map((r) => [r.pad, r.group]));
+    for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false, ppk: calcCpkVal(mean(vals), sd(vals), specOfGroup(S, pg.get(p), m)) }); }
+    boxTotal = box.length;
+    box = worstFirst(box).slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
   // 焊墊 Ppk 排行（前 15）
   const V = advAnalyze(S, A);
@@ -204,9 +209,11 @@ function computeCapExtRaw(run, scope, pick) {
   const keyFn = S.comp ? (r) => r.pad || r.pin || "焊墊" : S.group && S.group !== "ALL" ? (r) => compKeyOf(r) : (r) => r.group;
   const unit = S.comp ? "焊墊" : S.group && S.group !== "ALL" ? "元件" : "群組";
   const cacp = calcCaCpQuadrant(A.rows, m, A.sp, keyFn, specOfRow);
+  // 依元件分組時鍵是內部字串，圖上要顯示位號
+  if (unit === "元件") cacp.pts = cacp.pts.map((p) => ({ ...p, label: compLabel(run, p.key) || p.key }));
   // 滑動視窗 Ppk
   const roll = calcRollingCpkByGroup(A.rows, A.boards, m, specOfRow, pick.win || 5);
-  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, padCpk, sided, cacp, cacpUnit: unit, roll };
+  return { metric: m, qq, normal, boxBy: pick.boxBy || "board", box, boxTotal: boxTotal || box.length, boxBySpec: box.some((b) => Number.isFinite(b.ppk)), padCpk, sided, cacp, cacpUnit: unit, roll };
 }
 
 /** 非常態製程能力（只供對照，不影響其他數字）：母體與「2 單項分析」的製程能力相同。
@@ -237,13 +244,11 @@ function computeNonNormalRaw(run, scope, pick) {
 function computeIssueExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   const A = analyze(S);
-  // 散佈圖：範圍內有高度與面積的焊墊；正常點最多約 1500 點，不良點全畫（與現行版相同）
-  const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), step = Math.max(1, Math.floor(hv.length / 1500));
+  // 散佈圖：範圍內有高度與面積的焊墊，約畫 1500 點；正常與不良同一個比例抽樣，紅點多寡才看得出實際不良率
+  const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), cl = clsOf(S);
   // okIds／badIds：與 ok／bad 同順序的 [板號, 焊墊]，供提示與點選開到該焊墊
-  const ok = [], bad = [], okIds = [], badIds = [], cl = clsOf(S);
-  hv.forEach((r, i) => { if (i % step && !cl(r).length) return; const b = cl(r).length; (b ? bad : ok).push([r.area, r.height]); (b ? badIds : okIds).push([String(r.board), String(r.pad)]); });
-  const disc = scatterDisplayDisclosure(hv.length, ok.length + bad.length);
-  const scatter = { ok, bad, okIds, badIds, n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: disc ? disc.text : "" };
+  const sm = scatterSample(hv, (r) => cl(r).length > 0, 1500), xy = (r) => [r.area, r.height], id = (r) => [String(r.board), String(r.pad)];
+  const scatter = { ok: sm.ok.map(xy), bad: sm.bad.map(xy), okIds: sm.ok.map(id), badIds: sm.bad.map(id), n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: sm.text };
   const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
   // 失效模式交叉比對：全板問題清單的 meta.modes
   const full = setScope(run, { group: "ALL", comp: null, from: scope.from, to: scope.to }, { metric: pick.metric });
@@ -253,11 +258,19 @@ function computeIssueExtRaw(run, scope, pick) {
   // 多視角診斷（回到原本範圍）
   setScope(run, scope, { metric: pick.metric });
   const M = buildDiagnosticModel(S, { metric: pick.metric, matrixBy: pick.matrixBy, boxBy: pick.boxBy, factor: pick.factor });
-  const boards = M.boards.slice(0, 40), ents = M.entities.slice(0, 25);
-  const matrix = ents.map((e) => ({ label: e.label, cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
+  // 合計一律涵蓋範圍內全部板與全部分組；列出的部分只影響看得到哪些格，不影響合計。分組依不良焊墊數由多到少（同數保持資料順序）
+  const add = (t, c) => { t.bad += c.bad; t.n += c.n; }, rated = (t) => ({ ...t, rate: t.n ? t.bad / t.n : null });
+  const total = { bad: 0, n: 0 }, byBoard = new Map(), byEnt = new Map(M.entities.map((e) => [e.key, { bad: 0, n: 0 }]));
+  for (const b of M.boards) {
+    const t = { bad: 0, n: 0 };
+    for (const c of M.cells.get(b).values()) { add(t, c); add(byEnt.get(c.key), c); }
+    add(total, t); byBoard.set(b, t);
+  }
+  const boards = M.boards.slice(0, 100), ents = [...M.entities].sort((a, b) => byEnt.get(b.key).bad - byEnt.get(a.key).bad).slice(0, 25);
+  const matrix = ents.map((e) => ({ label: e.label, total: rated(byEnt.get(e.key)), cells: boards.map((b) => { const c = M.cells.get(b) && M.cells.get(b).get(e.key); return c ? { n: c.n, bad: c.bad, rate: c.rate, missing: c.missing, noSpec: c.noSpec, partial: c.partial } : null; }) }));
   const diag = {
-    boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix,
-    box: M.box.slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length,
+    boardsTotal: M.boards.length, entitiesTotal: M.entities.length, boards, matrix, boardTotals: boards.map((b) => rated(byBoard.get(b))), total: rated(total),
+    box: worstFirst(M.box).slice(0, 25).map((b) => ({ label: b.label, n: b.n, boards: b.boards, lo: b.lo, q1: b.q1, med: b.med, q3: b.q3, hi: b.hi, out: b.out.length })), boxTotal: M.box.length, boxBySpec: M.box.some((b) => Number.isFinite(b.ppk)),
     factorLabel: FACT[M.factor] ? FACT[M.factor].label : M.factor, factors: M.factors.map((p) => ({ board: p.board, group: p.group, x: p.x, y: p.y, n: p.n })), factorComparable: M.factorComparable,
     missingMetric: M.missingMetric, missingFactor: M.missingFactor, missingStroke: M.missingStroke, missingBox: M.missingBox, matrixBy: M.by, boxBy: M.boxBy, factor: M.factor,
   };

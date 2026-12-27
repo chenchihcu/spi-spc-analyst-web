@@ -123,31 +123,40 @@ function focusDomainOf(x){
   if(t==="stroke"||t==="grad"||t==="fig"||t==="spatial"||(t==="nelson"&&s.ruleId===4))return"squeegee";
   return"spike";
 }
-function buildFocusedProblems(F){
+/* scopeGroups：目前分析範圍內的元件群組（全部元件時為 null）。範圍內發現會帶到跨群組與全板卡，群組名稱只取範圍內的，避免標題點名範圍外的群組。
+   群組順序：由單一群組卡（sig.g）的嚴重度、再由卡片 score 由高到低；跨群組卡只說「有這些群組」，分不出誰最差，排在後面。 */
+function buildFocusedProblems(F,scopeGroups=(F&&F.meta&&F.meta.scopeGroups)||null){
   if(!Array.isArray(F)||!F.length)return[];
   const byKey=new Map();
   for(const x of F){if(!x)continue;const k=focusDomainOf(x);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(x)}
   const lvRank={ng:0,warn:1,info:2};
   const isPh=v=>{const s=String(v||"").trim();return!s||s==="—"||s==="全部"||s==="全部板"||s==="全部元件"||s==="ALL"||s==="ALL（全部元件）"||s==="不適用"||/^全部/.test(s)||/^另\s*\d+\s*(?:個|項|片)/.test(s)};
   const splitTokens=v=>String(v||"").split(/\s*[;；、,，]\s*/).map(s=>s.trim()).filter(s=>!isPh(s));
+  const inScope=scopeGroups?new Set(scopeGroups.flatMap(splitTokens)):null,cut=v=>/(?:^|[;；、,，]\s*)另\s*\d+\s*個/.test(String(v||""));
   const out=[];
   for(const d of FOCUS_DOMAINS){
     const raw=byKey.get(d.key);if(!raw||!raw.length)continue;
     const members=raw.slice().sort((a,b)=>(lvRank[a.lv]??3)-(lvRank[b.lv]??3)||(a.id??0)-(b.id??0));
     const lv=members[0].lv,gSet=new Set(),bSet=new Set(),mSet=new Set(),hSet=new Set(),aSet=new Set();
-    const addG=v=>{for(const t of splitTokens(v))gSet.add(t)},addB=v=>{for(const t of splitTokens(v))bSet.add(t)};
+    const worst=new Map();let more=false;
+    const addG=v=>{if(!inScope&&cut(v))more=true;for(const t of splitTokens(v))if(!inScope||inScope.has(t))gSet.add(t)},addB=v=>{for(const t of splitTokens(v))bSet.add(t)};
     for(const m of members){
       const s=m.sig||{};
-      if(s.g)addG(s.g);if(Array.isArray(s.gs))s.gs.forEach(addG);addG(m.group);
+      if(s.g){addG(s.g);const w={r:lvRank[m.lv]??3,sc:Number.isFinite(m.score)?m.score:-Infinity,sys:s.t==="sys",metric:m.metric};
+        for(const t of splitTokens(s.g)){const o=worst.get(t);if(gSet.has(t)&&(!o||w.r<o.r||w.r===o.r&&w.sc>o.sc))worst.set(t,w)}}
+      if(Array.isArray(s.gs))s.gs.forEach(addG);addG(m.group);
       if(s.b)addB(s.b);if(Array.isArray(s.bs))s.bs.forEach(addB);if(Array.isArray(s.boards))s.boards.forEach(addB);addB(m.boards);
       const met=String(m.metric||"").trim();if(met&&met!=="—")mSet.add(met);
       const ti=String(m.title||"").trim();if(ti&&hSet.size<2)hSet.add(ti);
       const ac=String(m.action||"").trim();if(ac&&aSet.size<2)aSet.add(ac);
     }
-    const allG=[...gSet],allB=[...bSet];
+    const last={r:9,sc:-Infinity},allB=[...bSet],allG=[...gSet].map((g,i)=>({g,i,w:worst.get(g)||last})).sort((a,b)=>a.w.r-b.w.r||(b.w.sc===a.w.sc?0:b.w.sc-a.w.sc)||a.i-b.i).map(x=>x.g);
+    /* 能力領域的 sys 卡 score 由穩健 Cpk 換算，第一名就是 Cpk 最低的群組，才寫「最差」與量測項目 */
+    const w0=worst.get(allG[0]),lead=w0&&w0.sys&&Number.isFinite(w0.sc)&&w0.metric?`（${w0.metric}最差）`:"";
     const groups=allG.slice(0,6),moreGroups=Math.max(0,allG.length-6);
     const boards=allB.slice(0,6),moreBoards=Math.max(0,allB.length-6);
-    const where=allG.length>1?`${allG[0]} 等 ${allG.length} 群組`:allG.length===1?`${allG[0]} `:allB.length>1?`${allB[0]} 等 ${allB.length} 片板`:allB.length===1?`${allB[0]} `:"";
+    /* 沒有單一群組卡就分不出先後，只寫數量，不點名第一個 */
+    const least=more?"至少":"",where=allG.length>1?(w0?`${allG[0]}${lead||" "}等${least} ${allG.length} 群組`:`${least?least+" ":""}${allG.length} 個群組`):allG.length===1?`${allG[0]} `:allB.length>1?`${allB[0]} 等 ${allB.length} 片板`:allB.length===1?`${allB[0]} `:"";
     const title=`${where}${d.what} → ${d.act}`;
     const ids=members.map(m=>m.id!=null?m.id:m.no);
     out.push({key:d.key,name:d.name,title,lv,members,count:members.length,ids,groups,moreGroups,boards,moreBoards,metrics:[...mSet],highlights:[...hSet],actions:[...aSet]});

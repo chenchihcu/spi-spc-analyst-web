@@ -12,12 +12,14 @@ function issuesCsvFile() { return { filename: "spi-issues.csv", data: withScopeC
 async function issuesXlsxFile() { return { filename: "spi-issues.xlsx", data: await issuesXlsx(scopedFindings()) }; }
 function statsCsvFile() { return { filename: "spi-stats-anomalies.csv", data: statsDataCsv(S) }; }
 /** 逐板統計；src 為來源紀錄（供應商工單、委外工單），沒有時留白 */
+const CSV_META_COLS = ["metric", "unit", "app_version", "generated_at"];
+const csvMeta = () => [S.metric || "volume", METRICS[S.metric || "volume"] ? METRICS[S.metric || "volume"].unit : "", APP.ver, fmtNowUtc8()];
 function boardStatsCsvFile(src) {
   const swo = src && src.supplierWo ? src.supplierWo : "", owo = src && src.outsourceWo ? src.outsourceWo : "";
-  return { filename: "board-stats.csv", data: withScopeCsv(S, toCSV([["board", "supplier_wo", "outsource_wo", "n", "mean", "sd", "min", "q1", "median", "q3", "max", "defect_pads", "defect_rate", "spec_source"], ...S.A.byBoard.map((b) => [b.board, swo, owo, b.n, f(b.mean, 3), f(b.sd, 3), b.min, f(b.q1, 2), f(b.med, 2), f(b.q3, 2), b.max, b.defects, f(b.p, 4), specSrcText()])])) };
+  return { filename: "board-stats.csv", data: withScopeCsv(S, toCSV([["board", "supplier_wo", "outsource_wo", "n", "mean", "sd", "min", "q1", "median", "q3", "max", "defect_pads", "defect_rate", "spec_source", ...CSV_META_COLS], ...S.A.byBoard.map((b) => [b.board, swo, owo, b.n, f(b.mean, 3), f(b.sd, 3), b.min, f(b.q1, 2), f(b.med, 2), f(b.q3, 2), b.max, b.defects, f(b.p, 4), specSrcText(), ...csvMeta()])])) };
 }
 function defectPadsCsvFile() {
-  return { filename: "defect-pads.csv", data: withScopeCsv(S, toCSV([["board", "pad", "component", "group", "volume", "height", "area", "offset_x", "offset_y", "defects", "spec_source"], ...S.A.defRows.map((r) => [r.board, r.pad, r.comp, r.group, r.volume, r.height, r.area, r.offx, r.offy, r.codes.map((c) => DEFECTS[c]).join(" / "), specSrcText()])])) };
+  return { filename: "defect-pads.csv", data: withScopeCsv(S, toCSV([["board", "pad", "component", "group", "volume_pct", "height_um", "area_pct", "offset_x_um", "offset_y_um", "defects", "spec_source", ...CSV_META_COLS], ...S.A.defRows.map((r) => [r.board, r.pad, r.comp, r.group, r.volume, r.height, r.area, r.offx, r.offy, r.codes.map((c) => DEFECTS[c]).join(" / "), specSrcText(), ...csvMeta()])])) };
 }
 /** 鋼板開孔修改建議表；rows 為 dfmTable() 的結果 */
 function dfmCsvFile(rows) {

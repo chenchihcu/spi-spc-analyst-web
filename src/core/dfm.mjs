@@ -21,7 +21,7 @@ function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st
     const cls=all.map(clsF),nd=cls.filter(c=>c.length).length,ppm=nd/all.length*1e6,brg=cls.filter(c=>c.includes("BRG")).length,ins=cls.filter(c=>c.includes("INS")).length;
     const sc={ar:isFinite(ar)?Math.max(0,(.8-ar)/.14)*3:0,asp:isFinite(asp)?Math.max(0,(1.7-asp)/.2)*2:0,te:isFinite(te)?Math.abs(te-vt)/10:0,cv:isFinite(cv)?Math.max(0,(cv-8)/4):0,cpk:isFinite(cpk)?Math.max(0,1.33-cpk)*3:0,d:Math.log10(1+ppm)/2};
     const score=Object.values(sc).reduce((a,b)=>a+b,0),acts=[],pct=x=>f(x*100,0);
-    if(noGeo)acts.push({act:"於「設計」頁填寫指定 L × W",why:"缺焊墊／開孔尺寸，面積比與寬厚比無法判定",exp:"可判讀 IPC-7525 面積比與寬厚比"});
+    if(noGeo)acts.push({act:"於「載入資料 → 鋼板設定」填寫指定 L × W",why:"缺焊墊／開孔尺寸，面積比與寬厚比無法判定",exp:"可判讀 IPC-7525 面積比與寬厚比"});
     if(ar<.66){acts.push({act:`階梯減薄至 ≤ ${f(tmax,0)} µm`,why:`面積比 ${f(ar,2)} < 0.66`,exp:"面積比達 0.66 以上，脫模改善"});
       acts.push({act:`或開孔線性加大 ${pct(.66/ar-1)}%`,why:"不改鋼板厚度時的替代方案",exp:`面積比 ${f(ar,2)} → 0.66；需確認不超出焊墊與相鄰間距（連錫風險）`})}
     if(asp<1.5)acts.push({act:`開孔短邊加寬至 ≥ ${f(1.5*thk/1000,3)} mm，或減薄鋼板`,why:`寬厚比 ${f(asp,2)} < 1.5`,exp:"降低堵孔風險"});

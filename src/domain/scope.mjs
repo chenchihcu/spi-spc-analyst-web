@@ -1,7 +1,7 @@
 /* domain/scope.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { specFor } from "../core/advanced.mjs";
 import { f, hpctOf, specReady } from "../core/analyze.mjs";
-import { quant } from "../core/stats-base.mjs";
+import { mean, quant, sd } from "../core/stats-base.mjs";
 import { METRICS, S, isAllGrp, padThk } from "./state.mjs";
 /* ---------- 分析範圍：全部元件 → 元件群組 → 單一元件 ----------
    st.comp 為單一元件鍵（與元件問題地圖 partMapKey 同格式：[子板, "comp", 位號]），null 表示不限元件。
@@ -97,6 +97,8 @@ function diagRowClass(r,st){
   return{codes:eligible?classify(clean,st.specs,st):[],eligible:eligible>0,missing,noSpec:eligible===0&&missing===0};
 }
 function buildDiagnosticModel(st,selection={}){
+  /* 盒子的 Ppk 只供排序：同一盒的群組規格相同才算；界限相同的規格共用同一個物件，可直接比對 */
+  const specOf=new Map(),specBy=new Map(),boxSpec=r=>{const g=r.group;if(!specOf.has(g)){const q=specFor(r,selection.metric||st.metric,st)||null,k=q?`${q.lsl}|${q.usl}`:"";if(!specBy.has(k))specBy.set(k,q);specOf.set(g,specBy.get(k))}return specOf.get(g)};
   const metric=selection.metric||st.metric,by=selection.matrixBy||"comp",boxBy=selection.boxBy||"group",factor=selection.factor||"pressure";
   const rows=(st.rows||[]).filter(scopeFilter(st)),boards=[],entities=new Map(),cells=new Map(),boxes=new Map(),points=new Map(),details=[],boardSeen=new Set();
   let missingMetric=0,missingFactor=0,missingStroke=0,missingBox=0;
@@ -109,12 +111,12 @@ function buildDiagnosticModel(st,selection={}){
     if(v==null)missingMetric++;
     const hasBox=boxBy!=="stroke"||(r.stroke!=null&&String(r.stroke).trim()!=="");
     if(!hasBox)missingStroke++;
-    if(v!=null&&hasBox){const bk=diagEntity(r,boxBy);let b=boxes.get(bk);if(!b)boxes.set(bk,b={key:bk,label:diagLabel(r,boxBy),values:[],boards:new Set()});b.values.push(v);b.boards.add(r.board)}else missingBox++;
+    if(v!=null&&hasBox){const bk=diagEntity(r,boxBy);let b=boxes.get(bk);if(!b)boxes.set(bk,b={key:bk,label:diagLabel(r,boxBy),values:[],boards:new Set(),spec:boxSpec(r)});else if(b.spec&&b.spec!==boxSpec(r))b.spec=null;b.values.push(v);b.boards.add(r.board)}else missingBox++;
     if(!diagNumber(r[factor])||v==null||r.board==null||r.group==null||r.group===""){missingFactor++;continue}
     const pk=JSON.stringify([r.board,r.group,r[factor]]);let p=points.get(pk);if(!p)points.set(pk,p={board:r.board,group:r.group,x:r[factor],n:0,sum:0});p.n++;p.sum+=v;
   }
   for(const bm of cells.values())for(const c of bm.values())c.rate=c.n?c.bad/c.n:null;
-  const box=[...boxes.values()].map(b=>{const a=b.values.sort((x,y)=>x-y),q1=quant(a,.25),med=quant(a,.5),q3=quant(a,.75),iqr=q3-q1,low=q1-1.5*iqr,high=q3+1.5*iqr,inside=a.filter(x=>x>=low&&x<=high);return{key:b.key,label:b.label,n:a.length,boards:b.boards.size,q1,med,q3,lo:inside[0],hi:inside.at(-1),out:a.filter(x=>x<low||x>high)}});
+  const box=[...boxes.values()].map(b=>{const a=b.values.sort((x,y)=>x-y),q1=quant(a,.25),med=quant(a,.5),q3=quant(a,.75),iqr=q3-q1,low=q1-1.5*iqr,high=q3+1.5*iqr,inside=a.filter(x=>x>=low&&x<=high);return{key:b.key,label:b.label,n:a.length,boards:b.boards.size,ppk:b.spec?calcCpkVal(mean(a),sd(a),b.spec):NaN,q1,med,q3,lo:inside[0],hi:inside.at(-1),out:a.filter(x=>x<low||x>high)}});
   const factors=[...points.values()].map(p=>({...p,y:p.sum/p.n}));
   return{rows,boards,entities:[...entities.values()],cells,box,factors,details,metric,by,boxBy,factor,missingMetric,missingFactor,missingStroke,missingBox,factorComparable:new Set(factors.map(p=>p.x)).size>1};
 }

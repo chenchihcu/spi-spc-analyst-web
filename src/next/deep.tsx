@@ -79,6 +79,8 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
   const cls = a.pads.map((p) => (p.level === "ng" ? "bad" : p.level === "warn" ? "z-warn" : "z-ok"));
   const n = { ng: 0, warn: 0, ok: 0 } as Record<string, number>;
   for (const p of a.pads) n[p.level]++;
+  // 全部群組都沒有開孔尺寸：開孔、面積比、寬厚比、開孔體積四欄不會有數字，整欄不列；共同的原因只在上面說一次
+  const noGeo = a.groups.length > 0 && a.groups.every((g) => g.allAssumed);
   return (
     <div className="card" data-testid="ar">
       <div className="card-head">
@@ -105,14 +107,18 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
             <tr>
               <th>元件群組</th>
               <th className="num">焊墊數</th>
-              <th className="num">開孔 mm</th>
+              {!noGeo && <th className="num">開孔 mm</th>}
               <th className="num">鋼板 µm</th>
-              <th className="num">平均 AR</th>
-              <th className="num">寬厚比</th>
-              <th className="num">開孔體積 nL</th>
+              {!noGeo && (
+                <>
+                  <th className="num">平均 AR</th>
+                  <th className="num">寬厚比</th>
+                  <th className="num">開孔體積 nL</th>
+                </>
+              )}
               <th className="num">平均轉移效率</th>
               <th className="num">平均 CV</th>
-              <th>判讀</th>
+              <th>{noGeo ? "提醒" : "判讀"}</th>
             </tr>
           </thead>
           <tbody>
@@ -120,15 +126,19 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
               <tr key={g.g} data-st={g.st}>
                 <th scope="row">{g.g}</th>
                 <td className="num">{!g.allAssumed && g.nGeo < g.n ? `${g.nGeo} / ${g.n}` : g.n}</td>
-                <td className="num">{g.allAssumed ? "—" : g.shape === "round" ? "Ø" + fmt(g.apL, 3) : `${fmt(g.apL, 3)}×${fmt(g.apW, 3)}`}<div className="mute small">{g.allAssumed ? "未提供尺寸" : g.src}</div></td>
+                {!noGeo && <td className="num">{g.allAssumed ? "—" : g.shape === "round" ? "Ø" + fmt(g.apL, 3) : `${fmt(g.apL, 3)}×${fmt(g.apW, 3)}`}<div className="mute small">{g.allAssumed ? "未提供尺寸" : g.src}</div></td>}
                 <td className="num">{g.thk}</td>
-                <td className="num">{g.allAssumed ? "—" : fmt(g.ar, 2)}</td>
-                <td className="num">{g.allAssumed ? "—" : fmt(g.asp, 2)}</td>
-                <td className="num">{g.allAssumed ? "—" : fmt(g.vol, 1)}</td>
+                {!noGeo && (
+                  <>
+                    <td className="num">{g.allAssumed ? "—" : fmt(g.ar, 2)}</td>
+                    <td className="num">{g.allAssumed ? "—" : fmt(g.asp, 2)}</td>
+                    <td className="num">{g.allAssumed ? "—" : fmt(g.vol, 1)}</td>
+                  </>
+                )}
                 <td className="num">{fmt(g.te, 1)} %</td>
                 <td className="num">{fmt(g.cv, 1)} %</td>
                 <td className="wrap">
-                  <span className={"pill " + g.st}>{g.allAssumed ? (g.st === "warn" ? "注意" : "待確認") : PILL[g.st]}</span> <span className="small">{g.txt}</span>
+                  {noGeo ? (g.st === "warn" ? <><span className="pill warn">注意</span> <span className="small">{g.txt.replace(/^缺焊墊／開孔尺寸，面積比無法判定；?/, "")}</span></> : <span className="mute">無</span>) : <><span className={"pill " + g.st}>{g.allAssumed ? (g.st === "warn" ? "注意" : "待確認") : PILL[g.st]}</span> <span className="small">{g.txt}</span></>}
                 </td>
               </tr>
             ))}
