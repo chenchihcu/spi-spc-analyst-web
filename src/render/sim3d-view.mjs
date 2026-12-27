@@ -93,10 +93,10 @@ export function simView(st, A, pick, color = "judge", layout) {
     for (const [d, q] of sum) for (const k of Object.keys(F)) d[k] = q[k][1] ? q[k][0] / q[k][1] : null;
   }
   for (const d of defects) { d.text = [...d.codes].map((k) => DEFECTS[k] || k).join("、"); delete d.codes; }
-  // 嚴重的排前面：少錫、多錫、連錫先列，同級再依體積偏離 100% 的程度
+  // 嚴重的排前面：少錫、多錫、面積不足、連錫先列，同級再依體積偏離 100% 的程度
   defects.sort((p, q) => (multi ? q.n - p.n : 0) || q.hard - p.hard || Math.abs((q.v ?? 100) - 100) - Math.abs((p.v ?? 100) - 100));
   const nMissing = vals.filter((v) => !v).length;
-  const legend = color === "judge" && multi ? [[C.paste, "每片都在規格內"], [C.warn, "不到一半的板超出規格"], [C.bad, "一半以上的板超出規格"]] : color === "judge" ? [[C.paste, "規格內"], [C.warn, "高度或偏移超出規格"], [C.bad, "少錫、多錫或連錫風險"]]
+  const legend = color === "judge" && multi ? [[C.paste, "每片都在規格內"], [C.warn, "不到一半的板超出規格"], [C.bad, "一半以上的板超出規格"]] : color === "judge" ? [[C.paste, "規格內"], [C.warn, "高度或偏移超出規格"], [C.bad, "少錫、多錫、面積不足或過大（連錫風險）"]]
     : color === "density" ? [[C.mid, "密度 0（附近沒有不良）"], [mix(P.mid, P.hi, 1), "密度 1（附近全是不良；0–1 為半徑 3–12 mm 內不良比例，半徑依焊墊間距自動取）"], [C.none, "無座標，密度無法計算"]]
       : [[mix(P.mid, P.lo, 1), "低於目標（偏離達規格半寬 60% 飽和）"], [C.mid, "接近目標（偏離 0）"], [mix(P.mid, P.hi, 1), "高於目標（偏離達規格半寬 60% 飽和）"]];
   if (nMissing) legend.push([C.none, `無量測值（${nMissing}）`]);

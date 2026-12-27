@@ -1,7 +1,7 @@
 /* 展示層：系統與 AI 設定（AI 服務商、模型、推理強度、自訂端點、使用量上限與用量、擦拭間隔，以及管理者才看得到的帳號權限；金鑰只在伺服器，階段 1-5 拿掉 BYOK）。
    與現行版「介面與 AI 服務」設定同一份 localStorage 與同一組函式（src/ui/ai.mjs）：模型選單、模型檢查、計價基準、
    用量上限存到伺服器都呼叫現行版函式；金鑰狀態與用量進度條的判斷在 src/app/ai-settings.mts，與現行版 updateAiKeyBadge、renderAiUsageUI 相同。 */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   AI_CHECK_MODELS_BTN,
@@ -24,8 +24,7 @@ import {
 } from "./engine.mjs";
 import { AdminUsersSection } from "./admin-users.tsx";
 import { keyBadge, keyStatus, usageBars } from "../app/ai-settings.mts";
-import { useModalFocus } from "./modal-focus.ts";
-
+import { confirmDiscard, useModalFocus } from "./modal-focus.ts";
 import type { Bar, Usage } from "../app/ai-settings.mts";
 
 /** 上限範圍與現行版 snapshotAiInputsToCfg 相同 */
@@ -67,7 +66,9 @@ export function SettingsModal(props: {
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const modalRef = useModalFocus(props.onClose);
+  /** 改過設定還沒存；Esc 前先詢問 */
+  const touched = useRef(false);
+  const modalRef = useModalFocus(props.onClose, () => confirmDiscard(touched.current, props.onClose));
   const [cfg, setCfg] = useState(() => loadAiCfg());
   const act = cfg.activeProvider || "openai";
   const prov = cfg.providers[act] || {};
@@ -124,6 +125,7 @@ export function SettingsModal(props: {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    touched.current = false;
     const next = normalized();
     setCfg(next);
     saveAiCfg(next);
@@ -197,7 +199,7 @@ export function SettingsModal(props: {
           <h2 id="h-settings-modal">系統與 AI 設定</h2>
           <button type="button" className="btn ghost" onClick={props.onClose} aria-label="關閉">關閉</button>
         </div>
-        <form onSubmit={submit} className="modal-body">
+        <form onSubmit={submit} onChange={() => { touched.current = true; }} className="modal-body">
           <section className="set-sec" aria-labelledby="h-set-ai">
             <h3 id="h-set-ai">
               AI 服務與配額{" "}
