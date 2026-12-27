@@ -3,7 +3,7 @@ import { f, fmtNowUtc8 } from "../core/analyze.mjs";
 import { LVL_MAP, detectIssues, focusedProblemsMd } from "../core/issues.mjs";
 import { SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES } from "../core/stats-base.mjs";
 import { currentGroupBasis } from "./import.mjs";
-import { scopeLabel } from "./scope.mjs";
+import { scopeLabel, scopeNote } from "./scope.mjs";
 import { S } from "./state.mjs";
 import { APP_BUILT, APP_VERSION } from "../../lib/version.mjs";
 /* 匯出 CSV：文字以 = + - @ 或定位／換行字元開頭時前面加 '，避免在 Excel 開啟時被當成公式執行；純數值（含 -1.5、+3%）維持數值 */
@@ -148,7 +148,9 @@ function createZipStored(files){
 }
 function issuesXlsx(F,groupBasis=currentGroupBasis()){
   const toS=v=>v==null?"":Array.isArray(v)?v.join("; "):String(v);
+  const scope=scopeNote(S);   // 只看部分板、群組或元件時第一列寫明範圍，與 CSV 相同
   const rows = [
+    ...(scope?[["分析範圍",scope]]:[]),
     ISS_CSV_COLS,
     ...F.map(x=>[
       x.no!=null?x.no:x.id,

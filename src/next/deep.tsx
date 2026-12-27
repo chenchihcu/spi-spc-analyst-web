@@ -554,7 +554,7 @@ function PauseCard(props: { x: DeepExt }) {
       ) : (
         <>
           <p className="small" data-testid="pause-summary">
-            <span className={"pill " + ((p.drop ?? 0) > 8 ? "ng" : "warn")}>{(p.drop ?? 0) > 8 ? `首片平均體積下降 ${p.drop}%` : "未與規格比對，無法判定"}</span> 處置：{p.action}
+            <span className={"pill " + ((p.drop ?? 0) > 8 ? "ng" : "warn")}>{(p.drop ?? 0) > 8 ? `首片平均體積下降 ${p.drop}%` : p.drop == null ? "沒有體積資料，無法判定" : "未與規格比對，無法判定"}</span> 處置：{p.action}
           </p>
           <div className="scroll">
             <table aria-label="停線事件" data-testid="pause-tbl">
