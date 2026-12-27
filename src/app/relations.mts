@@ -25,7 +25,7 @@ export interface RelationsView {
   metric: string;
   label: string;
   unit: string;
-  corr: { keys: string[]; labels: string[]; m: number[][]; n: number };
+  corr: { keys: string[]; labels: string[]; m: number[][]; n: number; zeroVar: string[] };
   variance: VarianceComponents;
   factors: FactorRow[];
   multiVari: MultiVari;
@@ -79,7 +79,7 @@ export function buildRelations(A: Analysis, st: AnalysisState): RelationsView {
     metric: m,
     label: info ? info.label : m,
     unit,
-    corr: { keys: adv.corr.ms, labels: adv.corr.ms.map(label), m: adv.corr.m, n: adv.corr.n },
+    corr: { keys: adv.corr.ms, labels: adv.corr.ms.map(label), m: adv.corr.m, n: adv.corr.n, zeroVar: (adv.corr.zeroVar || []).map(label) },
     variance: calcVarianceComponents(A.rows, m),
     factors,
     multiVari: calcMultiVari(A.rows, m, A.boards, 30),

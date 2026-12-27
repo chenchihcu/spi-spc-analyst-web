@@ -13,7 +13,7 @@ export interface Advanced {
   /** 擦拭週期：各週期位置的板平均 */
   wipe: { N: number; rows: WipeRow[]; r: number; p: number; slope: number; ph: number; first: string | null };
   /** 量測項目相關矩陣（只用所有項目都有值的焊墊列） */
-  corr: { ms: string[]; m: number[][]; n: number };
+  corr: { ms: string[]; m: number[][]; n: number; zeroVar?: string[] };
   [k: string]: unknown;
 }
 export function advAnalyze(st: AnalysisState, A: Analysis): Advanced;

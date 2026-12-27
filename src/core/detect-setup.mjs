@@ -58,7 +58,7 @@ function setupDetect(st){
   const bDefMap=new Map(bDef.map(x=>[x.b,x])),dOf=b=>bDefMap.get(b)?.d||0;
   const pbar=bDef.reduce((s,x)=>s+x.d,0)/Math.max(1,bDef.reduce((s,x)=>s+x.n,0));
   // P' 圖（Laney）界限：σz 由標準化值的移動全距估計，避免每板焊墊多時大量誤報
-  const pzs=bDef.map(x=>x.n&&pbar>0&&pbar<1?(x.d/x.n-pbar)/Math.sqrt(pbar*(1-pbar)/x.n):0),pzm=pzs.slice(1).map((z,i)=>Math.abs(z-pzs[i])),sigZ=pzm.length&&pbar>0&&pbar<1?mean(pzm)/1.128||1:1;
+  const pzs=bDef.map(x=>x.n&&pbar>0&&pbar<1?(x.d/x.n-pbar)/Math.sqrt(pbar*(1-pbar)/x.n):0),pzm=pzs.slice(1).map((z,i)=>Math.abs(z-pzs[i])),sigZ=Math.max(1,pzm.length&&pbar>0&&pbar<1?mean(pzm)/1.128||1:1); // B3：Laney σz 下限 1，與 P′ 圖一致，只放寬不收窄
   const pOut=new Set(bDef.filter(x=>x.n&&x.d/x.n>pbar+3*sigZ*Math.sqrt(pbar*(1-pbar)/x.n)).map(x=>x.b));
   const bMeanCache={},bCountCache={};
   const boardMeans=k=>{if(bMeanCache[k])return bMeanCache[k];const res=new Array(nb),counts=new Array(nb);for(let bi=0;bi<nb;bi++){const bg=idx[boards[bi]]||{};let sum=0,cnt=0;for(const g of groups){const rs=bg[g];if(!rs)continue;for(let j=0;j<rs.length;j++){const val=rs[j][k];if(val!=null){sum+=val;cnt++}}}counts[bi]=cnt;res[bi]=cnt?sum/cnt:NaN}bCountCache[k]=counts;return bMeanCache[k]=res};

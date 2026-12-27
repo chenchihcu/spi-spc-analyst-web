@@ -516,8 +516,13 @@ async function checkAiModels(onStep=()=>{}){
 }
 
 /* AI 診斷報告 Markdown；runName 為試產回合名稱（沒有時用資料來源） */
-function aiMdFile(runName=S.source){
+function aiMdFile(runName=S.source,entry=null){
   if(!S.ai)return null;
+  // F06/C10：有產生時戳記就用產生時的模型/時間/範圍/項目，不取匯出當下設定
+  if(entry&&entry.text){
+    const at=new Date(entry.at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",hour12:false});
+    return{filename:"spi-ai-analysis.md",data:`# SPI·SPC AI 品質工程診斷報告（${entry.model}）\n\n- 產生時間：${at}（Asia/Taipei）\n- 產生時範圍：${entry.scopeLabel||entry.scopeKey}\n- 產生時項目：${entry.metric}\n- 試產回合：${runName}\n\n${entry.text}\n`};
+  }
   const cfg=loadAiCfg(),act=cfg.activeProvider,effM=effectiveModelOf(cfg.providers[act],act);
   return{filename:"spi-ai-analysis.md",data:`# SPI·SPC AI 品質工程診斷報告（${effM}）\n\n- 產生時間：${fmtNowUtc8()}\n- 試產回合：${runName}\n\n${S.ai}\n`};
 }
