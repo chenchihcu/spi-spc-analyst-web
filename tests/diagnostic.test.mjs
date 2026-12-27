@@ -19,7 +19,7 @@ test('跨子板相同位號分開；元件範圍、單邊面積規格與未知�
   assert.equal(C.buildDiagnosticModel(st).entities.length,3);
   st.comp=C.compKeyOf(st.rows[1]);assert.equal(C.buildDiagnosticModel(st).rows.length,1);
   const only=state([row({volume:null,height:200,area:50,offx:null,offy:null})]);only.heightUnit='unknown';only.specs.area={lsl:70,usl:null};
-  const c=[...C.buildDiagnosticModel(only).cells.get('B1').values()][0];assert.equal(c.n,0);assert.equal(c.rate,null);
+  const c=[...C.buildDiagnosticModel(only).cells.get('B1').values()][0];assert.equal(c.n,1);assert.equal(c.bad,1);assert.equal(c.rate,1);/* B2：面積只有 LSL 也可判定，50<70 報 LOWA，與能力雙邊一致 */
 });
 test('盒鬚圖用 1.5 IQR，另列板數，方向缺值不做奇偶補值；因素排除 null 和空字串',()=>{
   const rows=[1,2,3,4,100].map((v,i)=>row({board:'B'+(i+1),volume:v,stroke:i===4?null:'F',pressure:i===0?null:i===1?'':4}));

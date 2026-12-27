@@ -5,12 +5,15 @@ import type { ChangeEvent, FormEvent } from "react";
 import type { Run } from "./engine.mjs";
 import { stencilView, withAperture, withGeometry, withoutGeometry, withSqDir, withStencil, withStepOn, withZoneAdded, withZoneEdit, withZoneRemoved } from "./engine.mjs";
 import { fmt, errText } from "../app/format.mts";
+import { useModalFocus } from "./modal-focus.ts";
+
 import { ZoneDraw } from "./zone-draw.tsx";
 import { GerberCard } from "./gerber-card.tsx";
 
 const LV: Record<string, [string, string]> = { na: ["待確認", "mute"], ok: ["正常", "ok"], warn: ["注意", "warn"], ng: ["風險", "ng"] };
 
 export function StencilModal(props: { run: Run; board: { part: string; rev: string; side: string }; onChange: (r: Run) => void; onClose: () => void }) {
+  const modalRef = useModalFocus(props.onClose);
   const v = stencilView(props.run);
   const [thk, setThk] = useState(String(v.stencil));
   const [msg, setMsg] = useState("");
@@ -48,7 +51,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
   }
 
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-stencil-modal">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-stencil-modal">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-stencil-modal">鋼板設定</h2>

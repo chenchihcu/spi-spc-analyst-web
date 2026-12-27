@@ -95,7 +95,7 @@ function ArCard(props: { x: DeepExt; onPad?: OnPad }) {
           {a.single && <p className="note small" data-testid="ar-single">所有焊墊開孔與鋼板厚度相同（AR {fmt(a.pads[0].ar, 2)}），本圖只能比較各焊墊的轉移效率分布，無法看出面積比的影響。</p>}
           <Scatter xs={a.pads.map((p) => p.ar)} ys={a.pads.map((p) => p.te)} cls={cls} refXs={[0.66]} refXLabels={["AR 0.66"]} refYs={[a.lsl, a.usl].filter((v): v is number => v != null)} refYLabels={[a.lsl, a.usl].filter((v): v is number => v != null).map((v) => (v === a.lsl ? `LSL ${fmt(v, 0)}` : `USL ${fmt(v, 0)}`))} xLabel="面積比 AR" yLabel="平均轉移效率（體積 %）" label="面積比與轉移效率散佈圖" testid="ar-chart" ids={a.pads.map((p) => `${p.pad}（${p.group}）`)} onPoint={props.onPad ? (i) => props.onPad!(null, a.pads[i].pad) : undefined} pointHint="點一下看這個焊墊的板面位置與數值" />
           <Legend>
-            風險 {n.ng} 個焊墊 · 注意 {n.warn} 個 · 正常 {n.ok} 個 · 直虛線：AR 0.66（IPC-7525 建議下限） · 橫虛線：體積規格上下限
+            ▲ 風險 {n.ng} 個焊墊 · ◆ 注意 {n.warn} 個 · ● 正常 {n.ok} 個 · 直虛線：AR 0.66（IPC-7525 建議下限） · 橫虛線：體積規格上下限
           </Legend>
         </>
       )}

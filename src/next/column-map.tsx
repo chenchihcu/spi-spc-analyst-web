@@ -6,6 +6,8 @@ import { columnsOf } from "./engine.mjs";
 import { deleteProfile, profileMap, readProfiles, saveProfile } from "../app/column-profiles.mts";
 import type { ColumnProfile } from "../app/column-profiles.mts";
 import { errText } from "../app/format.mts";
+import { useModalFocus } from "./modal-focus.ts";
+
 
 const MEASURES = ["volume", "height", "area", "offx", "offy"];
 /** 常用欄位先列；其餘收在「其他欄位」 */
@@ -22,6 +24,7 @@ const store = () => (typeof localStorage === "undefined" ? null : localStorage);
 const profilesNow = () => { try { const s = store(); return s ? readProfiles(s) : []; } catch { return []; } };
 
 export function ColumnMapModal(props: { name: string; bytes: Uint8Array; current: ColumnChoice | null | undefined; why: string; onApply: (c: ColumnChoice | null) => Promise<string>; onClose: () => void }) {
+  const modalRef = useModalFocus(props.onClose);
   const { name: fileName, bytes, current } = props;
   const [info, setInfo] = useState<ColumnInfo | null>(null);
   const [map, setMap] = useState<Record<string, number>>({});
@@ -119,7 +122,7 @@ export function ColumnMapModal(props: { name: string; bytes: Uint8Array; current
   );
 
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-colmap">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-colmap">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-colmap">欄位對應</h2>
