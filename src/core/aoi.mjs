@@ -72,9 +72,15 @@ function aoiCorr(st,aoi,m,bw){
   const vs=R.map(r=>r.v),[vLo,vHi]=minMax(vs,v=>v),lo=Math.floor(vLo/bw)*bw,hi=Math.ceil(vHi/bw)*bw,bins=[];
   for(let x=lo;x<hi;x+=bw){const inb=R.filter(r=>r.v>=x&&r.v<x+bw),k=inb.filter(r=>r.ng).length;bins.push({lo:x,hi:x+bw,n:inb.length,k,rate:inb.length?k/inb.length:NaN,ci:wilson(k,inb.length)})}
   const sp=st.specs[m],tgt=specTgtFallback(sp,mean(vs)),ci=bins.findIndex(b=>tgt>=b.lo&&tgt<b.hi);
-  const cen=bins.filter((b,i)=>Math.abs(i-ci)<=1),cn=cen.reduce((s,b)=>s+b.n,0),ck=cen.reduce((s,b)=>s+b.k,0),base=cn?ck/cn:NaN,thr=Math.max(3*base,base+.005);
-  let L=ci,H=ci;while(L>0&&bins[L-1].n>=20&&bins[L-1].rate<=thr)L--;while(H<bins.length-1&&bins[H+1].n>=20&&bins[H+1].rate<=thr)H++;
+  /* 門檻只由目標值附近 3 箱推算。目標值在資料範圍外時 ci 為 -1，用它應在的箱位 tc 找相鄰箱，不從最低的箱外推；附近沒有樣本時 thr 為 NaN（無法計算） */
+  const tc=ci>=0?ci:Math.floor((tgt-lo)/bw),cen=bins.filter((b,i)=>Math.abs(i-tc)<=1),cn=cen.reduce((s,b)=>s+b.n,0),ck=cen.reduce((s,b)=>s+b.k,0),base=cn?ck/cn:NaN,thr=Math.max(3*base,base+.005);
+  /* 建議窗口：從目標值所在的箱往兩側延伸，每一箱（含目標值那一箱）都要至少 20 筆且不良率不超過門檻。
+     目標值那一箱不合格就沒有窗口，winNA 記原因：thr 門檻算不出來、range 目標值在資料範圍外、n 樣本不足、thr100 門檻達 100% 分不出好壞、rate 不良率超過門檻 */
+  const okBin=b=>b.n>=20&&b.rate<=thr,cb=bins[ci];
+  const why=!isFinite(thr)?"thr":!cb?"range":cb.n<20?"n":thr>=1?"thr100":!okBin(cb)?"rate":null;
+  const winNA=!why?null:cb?{why,lo:cb.lo,hi:cb.hi,n:cb.n,rate:cb.rate}:{why};
+  let L=ci,H=ci;if(!why){while(L>0&&okBin(bins[L-1]))L--;while(H<bins.length-1&&okBin(bins[H+1]))H++}
   const ngv=R.filter(r=>r.ng).map(r=>r.v),okv=R.filter(r=>!r.ng).map(r=>r.v),inSpec=sp&&hasAnySpec(sp)?R.filter(r=>r.ng&&(!hasLsl(sp)||r.v>=sp.lsl)&&(!hasUsl(sp)||r.v<=sp.usl)).length:NaN;
-  return{compOnlyNG,ngUnmatched,aoiUnknown,n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length,bins,base,thr,win:ci>=0?[bins[L].lo,bins[H].hi]:null,nNG:ngv.length,ngMean:ngv.length?mean(ngv):NaN,okMean:okv.length?mean(okv):NaN,escape:ngv.length?inSpec/ngv.length:NaN,codes,welch:welch(ngv,okv)}}
+  return{compOnlyNG,ngUnmatched,aoiUnknown,n:R.length,matched:boardsMatched,boardsAOI,boardsMatched,padsMatched,spiPadsInMatchedBoards,aoiCount:aoi.length,bins,base,thr,win:why?null:[bins[L].lo,bins[H].hi],winNA,nNG:ngv.length,ngMean:ngv.length?mean(ngv):NaN,okMean:okv.length?mean(okv):NaN,escape:ngv.length?inSpec/ngv.length:NaN,codes,welch:welch(ngv,okv)}}
 
 export { aoiCorr, normPadKey, parseAOI, sampleAOI };

@@ -360,7 +360,7 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     const aoi = hook.parseAOI(hook.sampleAOI(hook.S)), ac = hook.aoiCorr(hook.S, aoi, "volume", 10);
     assert.equal(txt(q("aoi-state")), `已載入 ${aoi.length.toLocaleString("zh-Hant")} 筆（AOI ${ac.boardsAOI} 片板）· 對上 SPI：${ac.boardsMatched} 片板、${ac.padsMatched} 個焊墊`);
     assert.equal(Number(q("aoi-chart").dataset.bars), ac.bins.length);
-    assert.match(txt(q("aoi-win")), new RegExp(ac.win ? `${ac.win[0]}–${ac.win[1]}` : "樣本不足"));
+    assert.match(txt(q("aoi-win")), new RegExp(ac.win ? `${ac.win[0]}–${ac.win[1]}` : "—"));
     assert.match(txt(q("aoi-fact")), new RegExp(`平均 ${fmt(ac.ngMean, 1)} .*良品 ${fmt(ac.okMean, 1)}`));
 
     // GR&R 範例：公差取回合的體積規格
@@ -536,7 +536,7 @@ test("第 5c 批 3D 錫膏模擬：先看全部板的地形，單片時預設最
     assert.deepEqual([...list].sort(), [...bad].map((r) => r.pad).sort(), "本板不良焊墊與參考值相同");
     assert.equal(q("sim3d-def-n").textContent, `${board} · ${bad.length} 處`);
     assert.match(d.querySelector("#view3d").textContent, /高度放大 20 倍/);
-    for (const t of ["規格內", "高度或偏移超出規格", "少錫、多錫或連錫風險"]) assert.ok(q("sim3d-legend").textContent.includes(t), "圖例：" + t);
+    for (const t of ["規格內", "高度或偏移超出規格", "少錫、多錫、面積不足或過大（連錫風險）"]) assert.ok(q("sim3d-legend").textContent.includes(t), "圖例：" + t);
     // 點清單第一個（最嚴重）的焊墊：讀值與量測列相同；頂面形狀沒有資料要寫明
     const first = bad.find((r) => r.pad === list[0]), hard = (r) => codes(r).some((c) => ["INS", "EXC", "BRG"].includes(c)), off = (r) => Math.abs(r.volume - 100);
     for (const r of bad) assert.ok(hard(first) > hard(r) || (hard(first) === hard(r) && off(first) >= off(r)), "嚴重的排前面");

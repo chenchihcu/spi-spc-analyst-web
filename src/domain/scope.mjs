@@ -40,6 +40,13 @@ function scopeLabel(st){const p=scopePart(st);
     :isAllGrp(st.group)?"全部元件":`元件群組 ${st.group}`;
   const board=scopeBoardLabel(st);
   return board?`${base}，${board}`:base}
+/* 匯出檔開頭的分析範圍（CSV 與 Excel 共用）：全部元件且全部板時回 ""，不加註 */
+function scopeNote(st){return scopeIsNarrow(st)||scopeBoardLabel(st)?scopeLabel(st):""}
+/* 報告「資料範圍揭露」的筆數（PDF 與 Markdown 共用）：總筆數用板序切片前的 rowsTotal，納入＝範圍內且該項目有量測值（A.rows） */
+function scopeCounts(st,A,metricLabel){const total=st.rowsTotal??st.rows.length,inScope=st.rows.filter(scopeFilter(st)).length,used=A.rows.length,reasons=[];
+  if(total-inScope)reasons.push(`不在分析範圍（板序／群組／元件） ${total-inScope} 筆`);
+  if(inScope-used)reasons.push(`範圍內 ${inScope-used} 筆無「${metricLabel}」量測值`);
+  return{total,used,excluded:total-used,reasons}}
 /* 範圍失效（換回合、重新匯入、改群組）時退回較寬的範圍，不報錯 */
 function normalizeScope(st){if(!st.comp)return false;const p=scopePart(st);
   if(!p||(!isAllGrp(st.group)&&!p.groups.includes(st.group))){st.comp=null;return true}return false}
@@ -69,7 +76,8 @@ function classify(r,sp,st){if(st&&st.specsG&&st.specsG[r.group])sp=st.specsG[r.g
 function specClassify(r,sp,st){const d=[];let hl=sp&&sp.height?sp.height.lsl:null,hu=sp&&sp.height?sp.height.usl:null;
   if(st&&st.step&&st.step.on&&r.height!=null){const t=padThk(r,st),h=stepHpct(st,r.group);hl=stepHLim(t,h.lo);hu=stepHLim(t,h.hi)}
   if(r.volume!=null&&sp&&sp.volume){if(hasLsl(sp.volume)&&r.volume<sp.volume.lsl)d.push("INS");else if(hasUsl(sp.volume)&&r.volume>sp.volume.usl)d.push("EXC")}
-  if(r.area!=null&&sp&&sp.area&&hasUsl(sp.area)&&r.area>sp.area.usl)d.push("BRG");
+  /* B2：面積雙邊判定與能力計算（雙邊 ppm/Cpk）一致；<LSL 報 LOWA、>USL 報 BRG，不放寬任一邊 */
+  if(r.area!=null&&sp&&sp.area){if(hasLsl(sp.area)&&r.area<sp.area.lsl)d.push("LOWA");else if(hasUsl(sp.area)&&r.area>sp.area.usl)d.push("BRG")}
   if((!st||st.heightUnit!=="unknown")&&r.height!=null){if(isNumLim(hl)&&r.height<hl)d.push("LOWH");else if(isNumLim(hu)&&r.height>hu)d.push("HIH")}
   if(sp&&((sp.offx&&r.offx!=null&&((hasLsl(sp.offx)&&r.offx<sp.offx.lsl)||(hasUsl(sp.offx)&&r.offx>sp.offx.usl)))||(sp.offy&&r.offy!=null&&((hasLsl(sp.offy)&&r.offy<sp.offy.lsl)||(hasUsl(sp.offy)&&r.offy>sp.offy.usl)))))d.push("OFF");
   return d}
@@ -83,7 +91,7 @@ function diagRowClass(r,st){
   const metrics=["volume","height","area","offx","offy"],clean={...r};let eligible=0,missing=0;
   if(!specReady(st))return{codes:[],eligible:false,missing:0,noSpec:true};
   for(const m of metrics){
-    const sp=specFor(r,m,st),valid=sp&&(m==="area"?hasUsl(sp):hasAnySpec(sp));
+    const sp=specFor(r,m,st),valid=sp&&hasAnySpec(sp);
     if(!diagNumber(r[m])){clean[m]=null;if(valid)missing++}else if(valid)eligible++;
   }
   return{codes:eligible?classify(clean,st.specs,st):[],eligible:eligible>0,missing,noSpec:eligible===0&&missing===0};
@@ -129,4 +137,4 @@ function diagnosticMatch(r,selection={}){
   return(!s.boards.length||s.boards.includes(r.board))&&(!s.parts.length?s.groups.length===0||s.groups.includes(r.group):s.parts.includes(compKeyOf(r)));
 }
 
-export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeBoardLabel, scopeFilter, scopeIsNarrow, scopeLabel, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };
+export { SCOPE_BOARD_CARDS, SCOPE_BOARD_NOTE, SCOPE_FN, SCOPE_PANELS, SCOPE_PARTS, buildDiagnosticModel, calcCpkVal, classify, compKeyOf, compKeyParse, diagEntity, diagLabel, diagNumber, diagRowClass, diagValue, diagnosticMatch, diagnosticSource, fmtLimVal, fmtSpecSpan, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, inScopeS, isNumLim, normalizeScope, scopeBoardLabel, scopeCounts, scopeFilter, scopeIsNarrow, scopeLabel, scopeNote, scopePart, scopeParts, scopeSpecGroup, specClassify, specTgtFallback, stepHLim, stepHpct };

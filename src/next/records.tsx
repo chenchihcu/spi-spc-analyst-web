@@ -6,6 +6,7 @@ import type { AuditEntry, DbRecord, PageRecord, PlaceRef, TrashRecord } from "./
 import { PartPick, refreshPartCatalog, usePartCatalog } from "./part-pick.tsx";
 import { LAYOUT_LAYER_NAME, correctionCandidates, downloadRecord, parseGerberFile, placeRefs, recordCounts, recordsDb, recordsPage, saveLayouts, savePlacement, trashList } from "./engine.mjs";
 import { cellText, errText } from "../app/format.mts";
+import { confirmDiscard, useModalFocus } from "./modal-focus.ts";
 
 type Tab = "spi" | "place" | "layout" | "trash" | "audit";
 const TABS: [Tab, string][] = [
@@ -27,6 +28,14 @@ const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12:
 const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存", unarchive_place: "解除封存", restore: "救回", purge: "滿期永久刪除" };
 
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
+  /** 改過還沒儲存：編輯框、座標檔／板面圖檔的登錄表單，兩者分開記 */
+  const dlgTouched = useRef(false), regTouched = useRef(false);
+  // Esc 一次只關一層：先關刪除確認、再關編輯框，最後才關記錄庫
+  const modalRef = useModalFocus(props.onClose, () => {
+    if (delWarn) return setDelWarn(null);
+    if (dialog) return confirmDiscard(dlgTouched.current, () => setDialog(null));
+    confirmDiscard(regTouched.current, props.onClose);
+  });
   const db = recordsDb();
   const [tab, setTab] = useState<Tab>(props.initialTab || "spi");
   /** 目前分頁已載入的紀錄（伺服器分頁，新到舊）；null＝讀取中 */
@@ -51,6 +60,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
   /** 刪除的座標檔仍被量測引用時，第二段確認：列出引用，按「仍要刪除」才送出 */
   const [delWarn, setDelWarn] = useState<null | { ids: string[]; items: { place: DbRecord; count: number | null; refs: PlaceRef[] }[] }>(null);
 
+  useEffect(() => { dlgTouched.current = false; }, [dialog]);
   // 關鍵字停止輸入 300 ms 後才查詢；1 個字不送（伺服器至少 2 個字）
   useEffect(() => {
     const t = setTimeout(() => setQd(q.trim().length >= 2 ? q.trim() : ""), 300);
@@ -174,7 +184,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
   const canUse = db.mode === "cloud";
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-records-modal">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-records-modal">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-records-modal">記錄庫</h2>
@@ -183,7 +193,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
         <div className="modal-body">
           <div className="charts" role="tablist" aria-label="記錄類型">
             {TABS.map(([k, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { setTab(k); setSel(new Set()); setDelWarn(null); setMsg(""); setPlaceFilter(null); if (k !== "spi" && sort === "measured") setSort(""); }}>
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={"btn" + (tab === k ? " primary" : "")} onClick={() => { regTouched.current = false; setTab(k); setSel(new Set()); setDelWarn(null); setMsg(""); setPlaceFilter(null); if (k !== "spi" && sort === "measured") setSort(""); }}>
                 {label}
                 {k !== "audit" && k !== "trash" && counts ? ` ${counts[k] || 0}` : ""}
               </button>
@@ -221,8 +231,10 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                   <button type="button" className="btn ghost" onClick={() => setPlaceFilter(null)}>看全部量測</button>
                 </p>
               )}
-              {tab === "place" && canUse && db.isAdmin && <PlaceRegister onSaved={(r) => act(`已存入座標檔 ${r.part} ${r.rev}（${sideTxt(r.side)}）`, async () => {})} />}
-              {tab === "layout" && canUse && <LayoutRegister onSaved={(n) => act(`已存入 ${n} 份板面圖檔`, async () => {})} />}
+              <div style={{ display: "contents" }} onChange={() => { regTouched.current = true; }}>
+              {tab === "place" && canUse && db.isAdmin && <PlaceRegister onSaved={(r) => { regTouched.current = false; act(`已存入座標檔 ${r.part} ${r.rev}（${sideTxt(r.side)}）`, async () => {}); }} />}
+              {tab === "layout" && canUse && <LayoutRegister onSaved={(n) => { regTouched.current = false; act(`已存入 ${n} 份板面圖檔`, async () => {}); }} />}
+              </div>
               {q.trim().length === 1 && <p className="mute small">關鍵字請輸入至少 2 個字</p>}
               {all !== null && total != null && shown.length > 0 && (
                 <p className="mute small" data-testid="rec-count">
@@ -361,6 +373,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
             </>
           )}
           {dialog && (
+            <div style={{ display: "contents" }} onChange={() => { dlgTouched.current = true; }}>
             <RecDialog
               mode={dialog.mode}
               rec={dialog.rec}
@@ -371,6 +384,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
                 act(label, fn);
               }}
             />
+            </div>
           )}
         </div>
       </div>

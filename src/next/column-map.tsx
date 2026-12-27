@@ -1,11 +1,12 @@
 /* 展示層：手動欄位對應（本機量測檔）。左邊是系統要的欄位，右邊選檔案裡的哪一欄，旁邊列出那一欄的前幾個值。
    套用後用同一份檔案重新讀取，換算與自動辨識走同一條路。 */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnChoice, ColumnInfo, ColumnOpts } from "./engine.mjs";
 import { columnsOf } from "./engine.mjs";
 import { deleteProfile, profileMap, readProfiles, saveProfile } from "../app/column-profiles.mts";
 import type { ColumnProfile } from "../app/column-profiles.mts";
 import { errText } from "../app/format.mts";
+import { confirmDiscard, useModalFocus } from "./modal-focus.ts";
 
 const MEASURES = ["volume", "height", "area", "offx", "offy"];
 /** 常用欄位先列；其餘收在「其他欄位」 */
@@ -22,6 +23,9 @@ const store = () => (typeof localStorage === "undefined" ? null : localStorage);
 const profilesNow = () => { try { const s = store(); return s ? readProfiles(s) : []; } catch { return []; } };
 
 export function ColumnMapModal(props: { name: string; bytes: Uint8Array; current: ColumnChoice | null | undefined; why: string; onApply: (c: ColumnChoice | null) => Promise<string>; onClose: () => void }) {
+  /** 改過對應；Esc 前先詢問，讀取中不關 */
+  const touched = useRef(false);
+  const modalRef = useModalFocus(props.onClose, () => { if (!busy) confirmDiscard(touched.current, props.onClose); });
   const { name: fileName, bytes, current } = props;
   const [info, setInfo] = useState<ColumnInfo | null>(null);
   const [map, setMap] = useState<Record<string, number>>({});
@@ -119,13 +123,13 @@ export function ColumnMapModal(props: { name: string; bytes: Uint8Array; current
   );
 
   return (
-    <div className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-colmap">
+    <div ref={modalRef} className="modal-bg" role="dialog" aria-modal="true" aria-labelledby="h-colmap">
       <div className="modal wide">
         <div className="modal-head">
           <h2 id="h-colmap">欄位對應</h2>
           <button type="button" className="btn ghost" onClick={props.onClose} aria-label="關閉">關閉</button>
         </div>
-        <div className="modal-body" data-testid="column-map">
+        <div className="modal-body" data-testid="column-map" onChange={() => { touched.current = true; }}>
           <p className="mute small">{props.name}</p>
           {props.why && <p className="note">{props.why}</p>}
           {info && info.wide ? (
@@ -137,7 +141,7 @@ export function ColumnMapModal(props: { name: string; bytes: Uint8Array; current
                   <span className="small">這份檔案可以用已存的對應：</span>
                   {usable.map(({ p, m }) => (
                     <span key={p.name} className="row">
-                      <button type="button" className="btn sm" onClick={() => { setMap(m || {}); setOpts({ ...info.opts, ...p.opts }); setMsg(`已帶入「${p.name}」，按「套用並重新讀取」才生效`); }}>{p.name}</button>
+                      <button type="button" className="btn sm" onClick={() => { touched.current = true; setMap(m || {}); setOpts({ ...info.opts, ...p.opts }); setMsg(`已帶入「${p.name}」，按「套用並重新讀取」才生效`); }}>{p.name}</button>
                       <button type="button" className="link small" onClick={() => { const s = store(); if (s) setSaved(deleteProfile(s, p.name)); }} aria-label={`刪除已存的對應 ${p.name}`}>刪除</button>
                     </span>
                   ))}
