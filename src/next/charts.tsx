@@ -119,6 +119,33 @@ function YAxis(props: { lo: number; hi: number; y: (v: number) => number; x0: nu
 /** 參考線種類（C3）：lim＝越過即判異或不合格（紅虛線），ref＝中心線、目標、零線、其他門檻（灰實線） */
 export type RefKind = "lim" | "ref";
 
+/** 圖表資料表（A4）：SVG 只有一句 aria-label，讀屏與鍵盤使用者讀不到逐點數值；
+    每張圖下方附摺疊表，數值與圖上同一份資料。第一欄為列名（scope=row），其餘欄右對齊 */
+export interface ChartTableData { head: string[]; rows: string[][] }
+function ChartTable(props: { label: string; testid?: string; table: ChartTableData }) {
+  if (!props.table.rows.length) return null;
+  return (
+    <details className="small chart-table" data-testid={props.testid ? props.testid + "-table" : undefined}>
+      <summary>圖表資料表</summary>
+      <div className="scroll">
+        <table aria-label={props.label + " 資料表"}>
+          <thead>
+            <tr>{props.table.head.map((c, i) => <th key={i} scope="col" className={i ? "num" : undefined}>{c}</th>)}</tr>
+          </thead>
+          <tbody>
+            {props.table.rows.map((row, i) => (
+              <tr key={i}>
+                <th scope="row">{row[0]}</th>
+                {row.slice(1).map((c, j) => <td key={j} className="num mono">{c}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 /** 參考線名稱的基線位置：寫在線上方；線太靠近上緣時改寫在線下方，避免被切掉 */
 const refLabelY = (y: number, top?: number) => (top != null && y - 4 < top + 10 ? y + 14 : y - 4);
 
@@ -375,8 +402,9 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
   );
 }
 
-/** 盒鬚圖：每組五數（最小、Q1、中位、Q3、最大）；可加上下規格線 */
-export function Boxes(props: { labels: string[]; q: [number, number, number, number, number][]; hl?: boolean[]; lsl?: number | null; usl?: number | null; label: string; testid?: string; yTitle?: string; tip?: (i: number) => string }) {
+/** 盒鬚圖：每組五數（最小、Q1、中位、Q3、最大）；可加上下規格線。
+    table：資料表內容覆寫（借用盒形畫平均±信賴區間時，五數表頭會誤標，呼叫端須傳正確表頭與列） */
+export function Boxes(props: { labels: string[]; q: [number, number, number, number, number][]; hl?: boolean[]; lsl?: number | null; usl?: number | null; label: string; testid?: string; yTitle?: string; tip?: (i: number) => string; table?: ChartTableData }) {
   const [svgRef, W] = useFitWidth();
   const H = CHART_H, L0 = L + (props.yTitle ? YT : 0);
   const all = props.q.flat().filter(Number.isFinite).concat([props.lsl, props.usl].filter((v): v is number => v != null && Number.isFinite(v)));
@@ -384,7 +412,9 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
   if (!all.length) { lo = 0; hi = 1; }
   const pad = (hi - lo) * 0.08 || 1;
   const y = scale(lo - pad, hi + pad, T, H - B), n = props.q.length, slot = (W - L0 - R) / Math.max(1, n);
+  const table = props.table || { head: ["", "最小", "Q1", "中位", "Q3", "最大"], rows: props.q.map((q, i) => [props.labels[i] || "", ...q.map((v) => (Number.isFinite(v) ? fmt(v, 1) : "無資料"))]) };
   return (
+    <>
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-boxes={n} data-red={(props.hl || []).filter(Boolean).length} data-w={W}>
       <YAxis lo={lo - pad} hi={hi + pad} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
       {props.q.map(([mn, q1, md, q3, mx], i) => {
@@ -403,6 +433,8 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
       {props.lsl != null && Number.isFinite(props.lsl) && <RefLabel y={y(props.lsl)} x1={W - R} top={T} text={`LSL ${fmt(props.lsl, 1)}`} />}
       {props.usl != null && Number.isFinite(props.usl) && <RefLabel y={y(props.usl)} x1={W - R} top={T} text={`USL ${fmt(props.usl, 1)}`} />}
     </svg>
+    <ChartTable label={props.label} testid={props.testid} table={table} />
+    </>
   );
 }
 
@@ -492,7 +524,10 @@ export function Lines(props: { labels: string[]; yRange?: [number, number]; dire
   const ok = (v: number | null): v is number => v != null && Number.isFinite(v);
   const path = (vs: (number | null)[]) => vs.map((v, i) => (ok(v) ? `${i && ok(vs[i - 1]) ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "")).join("");
   const r0 = nodeR(n);
+  const dg = props.digits ?? 2;
+  const table = { head: ["", ...props.series.map((s) => s.name)], rows: props.labels.map((lab, i) => [lab, ...props.series.map((s) => { const v = s.values[i], e = s.err && s.err[i]; return ok(v) ? fmt(v, dg) + (e != null && Number.isFinite(e) ? ` ± ${fmt(e, dg)}` : "") : "無資料"; })]) };
   return (
+    <>
     <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={n} data-series={props.series.length} data-w={W}>
       <YAxis lo={lo} hi={hi} y={y} x0={L0} x1={W - R} h={H - T - B} title={props.yTitle} />
       {props.series.map((s, k) => (
@@ -505,6 +540,8 @@ export function Lines(props: { labels: string[]; yRange?: [number, number]; dire
       ))}
       <XTicks xs={props.labels.map((_, i) => x(i))} labels={props.labels} w={W} y={H - B + 16} maxChars={7} />
     </svg>
+    <ChartTable label={props.label} testid={props.testid} table={table} />
+    </>
   );
 }
 
@@ -534,6 +571,36 @@ export function Vectors(props: { pts: { x: number; y: number; dx: number; dy: nu
       {props.pts.map((p, i) => arrow(p.x, p.y, p.dx, p.dy, p.bad ? "vbad" : "vec", "a" + i))}
       {props.main && arrow(props.main.x, props.main.y, props.main.dx, props.main.dy, "vmain", "main")}
     </svg>
+  );
+}
+
+/** Parallel brush 的數字輸入替代（A4）：拖曳刷選的鍵盤等價操作。
+    離開欄位或按 Enter 套用；兩欄都空＝清除該軸，只填一邊時另一邊補 0／100 並顯示出來；
+    下限大於上限自動對調，超出 0–100 夾回範圍，非數字回復原值 */
+function BrushNum(props: { axis: string; range?: [number, number]; onApply: (r: [number, number] | null) => void }) {
+  const init: [string, string] = props.range ? [String(Math.round(props.range[0])), String(Math.round(props.range[1]))] : ["", ""];
+  const [lo, setLo] = useState(init[0]);
+  const [hi, setHi] = useState(init[1]);
+  const commit = () => {
+    if (lo.trim() === "" && hi.trim() === "") { if (props.range) props.onApply(null); return; }
+    const a = lo.trim() === "" ? 0 : Number(lo), b = hi.trim() === "" ? 100 : Number(hi);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) { setLo(init[0]); setHi(init[1]); return; }
+    const clamp = (v: number) => Math.max(0, Math.min(100, v));
+    props.onApply([clamp(Math.min(a, b)), clamp(Math.max(a, b))]);
+  };
+  const field = (v: string, set: (s: string) => void, which: string) => (
+    <input
+      type="number" className="num-in" min={0} max={100} step={1} value={v}
+      aria-label={`${props.axis} 篩選${which} %`}
+      onChange={(e) => set(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+    />
+  );
+  return (
+    <span className="brush-num">
+      {props.axis} {field(lo, setLo, "下限")}–{field(hi, setHi, "上限")} %
+    </span>
   );
 }
 
@@ -569,6 +636,8 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
   const nPass = props.series.filter(pass).length;
   const order = [...props.series].sort((a, b) => Number(pass(a)) - Number(pass(b)) || Number(a.bad) - Number(b.bad));
   const keep = props.series.filter(pass);
+  const setAxis = (i: number, r: [number, number] | null) => { const nb = { ...brush }; if (r) nb[i] = r; else delete nb[i]; setBrush(nb); };
+  const table = { head: ["", ...props.axes], rows: props.series.map((s) => [s.label, ...props.axes.map((_, i) => (Number.isFinite(s.data[i]) ? fmt(s.data[i], 1) + "%" : "無資料"))]) };
   return (
     <>
       <svg ref={svgRef} className="svgc par" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-red={props.series.filter((s) => s.bad).length} data-pass={nPass} data-w={W} onPointerMove={(e) => { const dg = dragRef.current; if (dg) put({ ...dg, b: toY(e.clientY) }); }} onPointerUp={endDrag} onPointerCancel={() => put(null)}>
@@ -622,9 +691,18 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
             </button>
           </>
         ) : (
-          <span className="mute">各軸 100%＝基準（規格目標）、0%＝零；在任一軸上直向拖曳，可只看落在那段範圍的線</span>
+          <span className="mute">各軸 100%＝基準（規格目標）、0%＝零；在任一軸上直向拖曳，或以數字篩選，可只看落在那段範圍的線</span>
         )}
       </p>
+      <details className="small" data-testid={props.testid ? props.testid + "-brush-num" : undefined}>
+        <summary>以數字篩選</summary>
+        <p className="zoombar small">
+          {props.axes.map((a, i) => (
+            <BrushNum key={a + (brush[i] ? `-${brush[i][0]}-${brush[i][1]}` : "")} axis={a} range={brush[i]} onApply={(r) => setAxis(i, r)} />
+          ))}
+        </p>
+      </details>
+      <ChartTable label={props.label} testid={props.testid} table={table} />
     </>
   );
 }

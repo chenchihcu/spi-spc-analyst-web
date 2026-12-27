@@ -36,11 +36,13 @@ function buildSpatialPoints(rows,metricKey,preRows){
   }
   let pts=[];
   for(const p of ptMap.values())pts.push({pad:p.pad,x:p.x,y:p.y,val:p.resSum/p.cnt});
+  // B9：超過 500 點系統性抽樣，必須揭露抽樣數/總數，群聚判定不得假裝全量
+  const totalN=pts.length;
   if(pts.length>500){
     const step=Math.ceil(pts.length/500);
     pts=pts.filter((_,idx)=>idx%step===0);
   }
-  return{coordRows,coordLevel,pts};
+  return{coordRows,coordLevel,pts,sampled:pts.length<totalN,sampledN:pts.length,totalN};
 }
 const HIGH_DENSITY_3D_THRESHOLD=2500;
 function densityColor(d){

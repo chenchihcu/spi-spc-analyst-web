@@ -8,6 +8,8 @@ export interface VarianceComponents {
   n?: number;
   layers?: VarianceLayer[];
   dominant?: VarianceLayer | null;
+  /** B11：pct 為平方和佔比，非變異成分估計 */
+  basis?: string;
 }
 export function calcVarianceComponents(rows: Row[], metric: string): VarianceComponents;
 

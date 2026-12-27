@@ -6,7 +6,7 @@ function buildVarianceChartCfg(vc,pal){
   return{
     type:"bar",
     data:{
-      labels:["變異佔比"],
+      labels:["平方和佔比"],
       datasets:vc.layers.map(l=>({
         label:`${l.label} ${f(l.pct,1)}%`,
         data:[Number(l.pct.toFixed(2))],
@@ -54,17 +54,17 @@ function buildOffsetBullseyeCfg(oRes,pal){
     datasets.push({label:"前行程散點",data:fwdPts,backgroundColor:pal.s1+"40",pointRadius:2,order:4});
     datasets.push({label:"後行程散點",data:revPts,backgroundColor:pal.warn+"40",pointRadius:2,order:4});
     if(oRes.strokeSplit.fwd&&oRes.strokeSplit.fwd.ellipse.length){
-      datasets.push({label:"前行程 95% 橢圓",type:"line",data:oRes.strokeSplit.fwd.ellipse,borderColor:pal.s1,borderWidth:1.8,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"前行程 95% 預測橢圓",type:"line",data:oRes.strokeSplit.fwd.ellipse,borderColor:pal.s1,borderWidth:1.8,pointRadius:0,fill:false,order:2});
     }
     if(oRes.strokeSplit.rev&&oRes.strokeSplit.rev.ellipse.length){
-      datasets.push({label:"後行程 95% 橢圓",type:"line",data:oRes.strokeSplit.rev.ellipse,borderColor:pal.warn,borderWidth:1.8,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"後行程 95% 預測橢圓",type:"line",data:oRes.strokeSplit.rev.ellipse,borderColor:pal.warn,borderWidth:1.8,pointRadius:0,fill:false,order:2});
     }
     datasets.push({label:"前行程質心",data:[{x:oRes.strokeSplit.fwd.mx,y:oRes.strokeSplit.fwd.my}],backgroundColor:pal.s1,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});
     datasets.push({label:"後行程質心",data:[{x:oRes.strokeSplit.rev.mx,y:oRes.strokeSplit.rev.my}],backgroundColor:pal.warn,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});
   }else{
     datasets.push({label:"偏移散點",data:oRes.scatter,backgroundColor:pal.s1+"44",pointRadius:2,order:4});
     if(oRes.overall&&oRes.overall.ellipse.length){
-      datasets.push({label:"95% 信賴橢圓",type:"line",data:oRes.overall.ellipse,borderColor:pal.s1,borderWidth:2,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"95% 預測橢圓（約涵蓋 95% 焊墊）",type:"line",data:oRes.overall.ellipse,borderColor:pal.s1,borderWidth:2,pointRadius:0,fill:false,order:2});
     }
     if(oRes.overall){
       datasets.push({label:"整體質心",data:[{x:oRes.overall.mx,y:oRes.overall.my}],backgroundColor:pal.ng,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});

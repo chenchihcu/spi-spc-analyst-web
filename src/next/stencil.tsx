@@ -85,7 +85,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               <thead>
                 <tr>
                   <th>元件群組</th>
-                  <th className="num">焊墊尺寸 mm</th>
+                  <th className="num">代表焊墊尺寸 mm</th>
                   <th>開孔形狀</th>
                   <th>線性縮減 %</th>
                   <th>指定 L × W mm</th>
@@ -104,7 +104,16 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
                   return (
                     <tr key={R.g}>
                       <th scope="row">{R.g}</th>
-                      <td className="num mono">{R.pad ? (R.pad.shape === "round" ? "Ø" + fmt(R.pad.w, 2) : fmt(R.pad.w, 2) + " × " + fmt(R.pad.d, 2)) : "未提供"}</td>
+                      <td className="num mono">
+                        {R.pad ? (R.pad.shape === "round" ? "Ø" + fmt(R.pad.w, 2) : fmt(R.pad.w, 2) + " × " + fmt(R.pad.d, 2)) : "未提供"}
+                        {R.pad && R.sizeKinds > 1 && (
+                          <div className="mute small">
+                            共 {R.sizeKinds} 種尺寸
+                            <br />
+                            寬 {fmt(R.wRange[0], 3)}–{fmt(R.wRange[1], 3)}、深 {fmt(R.dRange[0], 3)}–{fmt(R.dRange[1], 3)}
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <select value={String(R.cfg.shape || "pad")} onChange={(e) => set("shape", e.target.value)} aria-label={R.g + " 開孔形狀"}>
                           <option value="pad">同焊墊</option>

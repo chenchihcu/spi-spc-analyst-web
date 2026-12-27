@@ -46,7 +46,7 @@ export function AcfCard(props: { ext: ControlExt; label: string }) {
       ) : (
         <>
           <p className="small" data-testid="acf-summary">
-            {a.n} 片板，Ljung-Box Q＝{fmt(a.lbQ ?? NaN, 2)}（p {a.lbP != null && a.lbP < 0.001 ? "< 0.001" : `＝${fmt(a.lbP ?? NaN, 3)}`}）。
+            {a.n} 片板{a.missingN ? `（缺板 ${a.missingN} 片，lag 以板序距離計，未壓縮）` : ""}，Ljung-Box Q＝{fmt(a.lbQ ?? NaN, 2)}（p {a.lbP != null && a.lbP < 0.001 ? "< 0.001" : `＝${fmt(a.lbP ?? NaN, 3)}`}）。
             {acfVerdict(a.lbP, a.sigLags)}
           </p>
           <h3 className="sub">ACF</h3>
