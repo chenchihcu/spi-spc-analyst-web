@@ -358,7 +358,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   // 4. 管制圖
   if(chs[4]){
     drawSectionHeader("三","統計製程管制圖");
-    printPara(`製程穩定性：${stabilityText(A)}；本圖固定為 X̄ 圖（每板平均，項目：${metricLbl(A)}），不隨畫面所選管制圖種類變動。與管制狀態判定同一張圖；界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3)}）。`,14,{size:8});
+    printPara(`製程穩定性：${stabilityText(A)}；本圖固定為 X̄ 圖（每板平均，項目：${metricLbl(A)}），不隨畫面所選管制圖種類變動。與管制狀態判定同一張圖；界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3,S)}）。`,14,{size:8});
     curY+=1;
     try{
       const ctrlUrl=repCtrlUrl(A,imgExtra);

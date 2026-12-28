@@ -4,6 +4,7 @@ import type { KeyboardEvent as RKeyboardEvent, ReactNode, RefObject } from "reac
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { scatterXTicks, textWidth, tickPlan, tickShown, xLabels } from "../app/ticks.mts";
 import { fmt } from "../app/format.mts";
+import { CHART_POINT_CAP, CHART_TABLE_CAP, PARALLEL_CAP, downsampleNote, sampleIndices } from "../app/downsample.mts";
 export { tickPlan, tickShown, xLabels };
 
 /** 同一頁板序圖的連動（第 2 層：管制圖、滑動視窗 Ppk、T²）：指到的板號（各圖畫同一條垂直參考線）
@@ -127,18 +128,25 @@ export type RefKind = "lim" | "ref";
 /** 圖表資料表（A4）：SVG 只有一句 aria-label，讀屏與鍵盤使用者讀不到逐點數值；
     每張圖下方附摺疊表，數值與圖上同一份資料。第一欄為列名（scope=row），其餘欄右對齊 */
 export interface ChartTableData { head: string[]; rows: string[][] }
+/** A11 降採樣揭露：原始/顯示數量寫在圖下，不默默丟資料 */
+function SampleNote(props: { total: number; shown: number; unit: string; testid?: string }) {
+  const note = downsampleNote(props.total, props.shown, props.unit);
+  return note ? <p className="mute small" data-testid={props.testid ? props.testid + "-sample" : undefined}>{note}，不良/標記點全留</p> : null;
+}
 function ChartTable(props: { label: string; testid?: string; table: ChartTableData }) {
   if (!props.table.rows.length) return null;
+  // A11：資料表同樣是 DOM，列數有上限並揭露（完整數值仍在統計/匯出）
+  const rows = props.table.rows.slice(0, CHART_TABLE_CAP);
   return (
     <details className="small chart-table" data-testid={props.testid ? props.testid + "-table" : undefined}>
-      <summary>圖表資料表</summary>
+      <summary>圖表資料表{rows.length < props.table.rows.length ? `（顯示前 ${rows.length.toLocaleString("zh-Hant")} 列，共 ${props.table.rows.length.toLocaleString("zh-Hant")} 列）` : ""}</summary>
       <div className="scroll">
         <table aria-label={props.label + " 資料表"}>
           <thead>
             <tr>{props.table.head.map((c, i) => <th key={i} scope="col" className={i ? "num" : undefined}>{c}</th>)}</tr>
           </thead>
           <tbody>
-            {props.table.rows.map((row, i) => (
+            {rows.map((row, i) => (
               <tr key={i}>
                 <th scope="row">{row[0]}</th>
                 {row.slice(1).map((c, j) => <td key={j} className="num mono">{c}</td>)}
@@ -208,6 +216,8 @@ function clampLo(lo: number, data: number[]) {
   return lo < 0 && data.length && Math.min(...data) >= 0 ? 0 : lo;
 }
 
+/** A10：透明命中區半徑 22px（直徑 44px 觸控目標）；可見點/長條太小，觸控與 tooltip 靠命中區 */
+export const HIT_R = 22;
 /** 折線節點半徑（M2）：≤ 60 點畫 3.5（直徑 7px），更多點縮為 2.5 */
 const nodeR = (n: number) => (n <= 60 ? 3.5 : 2.5);
 
@@ -254,9 +264,12 @@ export function Bars(props: { labels: string[]; values: number[]; band?: number;
         const cx = cxOf(i), y0 = y(0), y1 = y(v);
         const vt = vtxt[i];
         const isEmpty = !!props.empty?.[i] || !Number.isFinite(props.values[i]);
+        const tip = props.tips?.[i] ?? (isEmpty ? `${props.labels[i]}\n無資料` : `${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`);
         return (
           <g key={i}>
-            <rect x={cx - bw / 2} y={isEmpty ? y0 - 14 : Math.min(y0, y1)} width={bw} height={isEmpty ? 14 : Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} fill={isEmpty ? `url(#${hatchId})` : undefined} className={(isEmpty ? "na-bar" : props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} data-empty={isEmpty || undefined} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={props.tips?.[i] ?? (isEmpty ? `${props.labels[i]}\n無資料` : `${props.labels[i]}\n${props.yTitle ?? "數值"} ${fmt(props.values[i], props.digits ?? 3)}${red[i] ? "\n越過界限" : ""}${props.onBarHint ? "\n" + props.onBarHint : ""}`)} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
+            <rect x={cx - bw / 2} y={isEmpty ? y0 - 14 : Math.min(y0, y1)} width={bw} height={isEmpty ? 14 : Math.max(1, Math.abs(y1 - y0))} rx={Math.min(3, bw / 4)} fill={isEmpty ? `url(#${hatchId})` : undefined} className={(isEmpty ? "na-bar" : props.tones ? props.tones[i] : red[i] ? "bad" : "bar") + (props.onBar ? " hit" : "") + (props.picked != null && props.picked === props.labels[i] ? " on" : "")} data-lab={props.labels[i]} data-empty={isEmpty || undefined} tabIndex={props.onBar ? 0 : undefined} role={props.onBar ? "button" : undefined} aria-label={props.onBar ? `${props.labels[i]} ${fmt(props.values[i], props.digits ?? 3)}` : undefined} onKeyDown={props.onBar ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onBar!(props.labels[i]); } } : undefined} data-tip={tip} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
+            {/* A10：命中區＝整個槽寬 × 繪圖區高（長條可窄至 2px、高 1px，觸控點不到） */}
+            <rect x={L0 + i * slot} y={T} width={slot} height={H - T - B} className="hit-area" aria-hidden="true" data-tip={tip} onClick={props.onBar ? () => props.onBar!(props.labels[i]) : undefined} />
             {vkeep[i] && <text x={cx} y={Math.min(y0, y1) - 4} className="vlab" textAnchor="middle">{vt}</text>}
           </g>
         );
@@ -301,11 +314,18 @@ export function LineLimit(props: { labels: string[]; values: number[]; yRange?: 
       {hov >= 0 && <line x1={x(hov)} x2={x(hov)} y1={T} y2={H - B} className="hov" />}
       <path d={path(values)} className="ln" fill="none" />
       {props.err && values.map((v, i) => (Number.isFinite(v) && props.err![i] != null && Number.isFinite(props.err![i]) ? <g key={"e" + i} className="errbar"><line x1={x(i)} x2={x(i)} y1={y(v - props.err![i]!)} y2={y(v + props.err![i]!)} /><line x1={x(i) - 4} x2={x(i) + 4} y1={y(v - props.err![i]!)} y2={y(v - props.err![i]!)} /><line x1={x(i) - 4} x2={x(i) + 4} y1={y(v + props.err![i]!)} y2={y(v + props.err![i]!)} /></g> : null))}
-      {values.map((v, i) =>
-        Number.isFinite(v) ? (
-          <circle key={i} cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={(red[i] ? "bad" : "pt") + (i === hov ? " on" : "")} data-lab={labels[i]} onPointerEnter={link ? () => link.setLab(labels[i]) : undefined} onPointerLeave={link ? () => link.setLab(null) : undefined} data-tip={`${labels[i]}\n${props.yTitle ?? "數值"} ${fmt(v, props.digits ?? 3)}${limit ? `\n${props.limitLabel ? props.limitLabel.replace(/\s*[-\d.,]+$/, "") : "界限"} ${fmt(limit[i], props.digits ?? 3)}` : ""}${red[i] ? "\n越過界限" : ""}`} onClick={props.onPoint ? () => props.onPoint!(labels[i]) : undefined} />
-        ) : null,
-      )}
+      {values.map((v, i) => {
+        if (!Number.isFinite(v)) return null;
+        const tip = `${labels[i]}\n${props.yTitle ?? "數值"} ${fmt(v, props.digits ?? 3)}${limit ? `\n${props.limitLabel ? props.limitLabel.replace(/\s*[-\d.,]+$/, "") : "界限"} ${fmt(limit[i], props.digits ?? 3)}` : ""}${red[i] ? "\n越過界限" : ""}`;
+        // A10：命中區寬＝相鄰點距（上限 44px、不與鄰點重疊）、高＝繪圖區；可見點只有 7px
+        const hw = Math.min(HIT_R * 2, n > 1 ? (W - L0 - R) / (n - 1) : HIT_R * 2);
+        return (
+          <g key={i}>
+            <circle cx={x(i)} cy={y(v)} r={red[i] ? 5 : r0} className={(red[i] ? "bad" : "pt") + (i === hov ? " on" : "")} data-lab={labels[i]} onPointerEnter={link ? () => link.setLab(labels[i]) : undefined} onPointerLeave={link ? () => link.setLab(null) : undefined} data-tip={tip} onClick={props.onPoint ? () => props.onPoint!(labels[i]) : undefined} />
+            <rect x={x(i) - hw / 2} y={T} width={hw} height={H - T - B} className="hit-area" aria-hidden="true" data-tip={tip} onPointerEnter={link ? () => link.setLab(labels[i]) : undefined} onPointerLeave={link ? () => link.setLab(null) : undefined} onClick={props.onPoint ? () => props.onPoint!(labels[i]) : undefined} />
+          </g>
+        );
+      })}
       {props.center != null && Number.isFinite(props.center) && props.centerLabel && <RefLabel y={y(props.center)} x1={W - R} top={T} kind="ref" text={props.centerLabel} />}
       {limit && props.limitLabel && Number.isFinite(limit[limit.length - 1]) && <RefLabel y={y(limit[limit.length - 1])} x1={W - R} top={T} text={props.limitLabel} />}
       <XTicks xs={labels.map((_, i) => x(i))} labels={labels} w={W} y={H - B + 16} maxChars={6} />
@@ -318,12 +338,14 @@ export function LineLimit(props: { labels: string[]; values: number[]; yRange?: 
 export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls?: string[]; names?: string[]; xLabel: string; yLabel: string; label: string; refX?: number; refY?: number; refYLabel?: string; refXs?: number[]; refXLabels?: string[]; refYs?: number[]; refYLabels?: string[]; line?: [number, number, number, number]; xRange?: [number, number]; yRange?: [number, number]; testid?: string; square?: boolean; paths?: { pts: { x: number; y: number }[]; cls: string; under?: boolean }[]; marks?: { x: number; y: number; cls: string; label: string }[]; onPoint?: (i: number) => void; pointHint?: string; ids?: string[] }) {
   const [svgRef, W] = useFitWidth();
   const L0 = L + YT;
-  const pts = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : "", i] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
-  const xsv = pts.map((p) => p[0]), ysv = pts.map((p) => p[1]);
+  const ptsAll = props.xs.map((x, i) => [x, props.ys[i], props.hl ? props.hl[i] : false, props.cls ? props.cls[i] : "", i] as const).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  // A11：DOM 點數上限；軸範圍仍由全部點決定，不良/標記點（hl、bad、z-warn）全留，圖下揭露原始/顯示
+  const pts = sampleIndices(ptsAll.length, CHART_POINT_CAP, ptsAll.flatMap((p, i) => (p[2] || p[3] === "bad" || p[3] === "z-warn" ? [i] : []))).map((i) => ptsAll[i]);
+  const xsv = ptsAll.map((p) => p[0]), ysv = ptsAll.map((p) => p[1]);
   // 參考線一律畫進範圍（例如 AR 0.66、規格上下限），否則圖說提到的線看不到
   const rxs = [props.refX ?? NaN, ...(props.refXs || [])].filter(Number.isFinite), rys = [props.refY ?? NaN, ...(props.refYs || [])].filter(Number.isFinite);
   let x0 = Math.min(...xsv, ...rxs), x1 = Math.max(...xsv, ...rxs), y0 = Math.min(...ysv, ...rys), y1 = Math.max(...ysv, ...rys);
-  if (!pts.length) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
+  if (!ptsAll.length) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
   if (props.square) { const m = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)); x0 = y0 = -m; x1 = y1 = m; }
   if (props.xRange) [x0, x1] = props.xRange;
   if (props.yRange) [y0, y1] = props.yRange;
@@ -355,7 +377,8 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
   // 可點的散佈點也能用鍵盤選（健檢 M14）；點太多時逐點 Tab 不實用，只在 300 點以內給每點一個停駐點
   const kbd = pts.length <= 300;
   return (
-    <svg ref={svgRef} className={"svgc" + (dense ? " dense" : "")} viewBox={`0 0 ${W} ${H}`} role={props.onPoint ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-points={pts.length} data-w={W}>
+    <>
+    <svg ref={svgRef} className={"svgc" + (dense ? " dense" : "")} viewBox={`0 0 ${W} ${H}`} role={props.onPoint ? "group" : "img"} aria-label={props.label} data-testid={props.testid} data-points={pts.length} data-points-total={ptsAll.length} data-w={W}>
       <YAxis lo={y0 - py} hi={y1 + py} y={sy} x0={pl} x1={pr} h={H - T - B} />
       {xt.ticks.map((v) => <line key={"gx" + v} x1={sx(v)} x2={sx(v)} y1={T} y2={H - B} className="grid" />)}
       {scatterXTicks(xt.ticks.map((v) => ({ x: sx(v), t: fmt(v, xt.digits) })), pl, pr).map((k) => (
@@ -374,13 +397,17 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
           // A5：風險＝▲、注意＝◆（形狀冗餘，不只靠顏色）；透明 circle 保留命中區/鍵盤/完整提示
           <g key={i}>
             <polygon data-shape={c === "bad" ? "triangle" : "diamond"} points={c === "bad" ? `${sx(a)},${sy(b) - 6} ${sx(a) - 5.5},${sy(b) + 4.5} ${sx(a) + 5.5},${sy(b) + 4.5}` : `${sx(a)},${sy(b) - 6} ${sx(a) + 5},${sy(b)} ${sx(a)},${sy(b) + 6} ${sx(a) - 5},${sy(b)}`} className={c} pointerEvents="none" />
-            <circle cx={sx(a)} cy={sy(b)} r={7} fill="transparent" className={props.onPoint ? "hit" : undefined} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} {...(props.onPoint && kbd ? { tabIndex: 0, role: "button", "aria-label": `${props.ids && props.ids[k] ? props.ids[k] : props.names && props.names[k] ? props.names[k] : "第 " + (k + 1) + " 點"}：${props.xLabel} ${fmt(a, 2)}，${props.yLabel} ${fmt(b, 2)}`, onKeyDown: (e: RKeyboardEvent<SVGCircleElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPoint!(k); } } } : {})} />
+            <circle cx={sx(a)} cy={sy(b)} r={props.onPoint ? HIT_R : 12} fill="transparent" className={(props.onPoint ? "hit " : "") + "hit-area"} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} {...(props.onPoint && kbd ? { tabIndex: 0, role: "button", "aria-label": `${props.ids && props.ids[k] ? props.ids[k] : props.names && props.names[k] ? props.names[k] : "第 " + (k + 1) + " 點"}：${props.xLabel} ${fmt(a, 2)}，${props.yLabel} ${fmt(b, 2)}`, onKeyDown: (e: RKeyboardEvent<SVGCircleElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPoint!(k); } } } : {})} />
           </g>
         ) : (
-        <circle key={i} data-shape="circle" cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} {...(props.onPoint && kbd ? { tabIndex: 0, role: "button", "aria-label": `${props.ids && props.ids[k] ? props.ids[k] : props.names && props.names[k] ? props.names[k] : "第 " + (k + 1) + " 點"}：${props.xLabel} ${fmt(a, 2)}，${props.yLabel} ${fmt(b, 2)}`, onKeyDown: (e: RKeyboardEvent<SVGCircleElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPoint!(k); } } } : {})} />
+        <g key={i}>
+          <circle data-shape="circle" cx={sx(a)} cy={sy(b)} r={h ? 4.5 : c ? 4 : rN} className={(c || (h ? "bad" : "dot")) + (props.onPoint ? " hit" : "")} data-i={k} data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} {...(props.onPoint && kbd ? { tabIndex: 0, role: "button", "aria-label": `${props.ids && props.ids[k] ? props.ids[k] : props.names && props.names[k] ? props.names[k] : "第 " + (k + 1) + " 點"}：${props.xLabel} ${fmt(a, 2)}，${props.yLabel} ${fmt(b, 2)}`, onKeyDown: (e: RKeyboardEvent<SVGCircleElement>) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPoint!(k); } } } : {})} />
+          {/* A10：可點散佈點透明命中圓 r=22（44px）；只看 tooltip 時 r=12；點太多（>300）不加，避免 DOM 膨脹與誤選鄰點 */}
+          {kbd && <circle cx={sx(a)} cy={sy(b)} r={props.onPoint ? HIT_R : 12} className="hit-area" aria-hidden="true" data-tip={`${props.ids && props.ids[k] ? props.ids[k] + "\n" : props.names && props.names[k] ? props.names[k] + "\n" : ""}${props.xLabel} ${fmt(a, 2)}\n${props.yLabel} ${fmt(b, 2)}${props.onPoint && props.pointHint ? "\n" + props.pointHint : ""}`} onClick={props.onPoint ? () => props.onPoint!(k) : undefined} />}
+        </g>
         )
       ))}
-      {props.names && pts.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
+      {props.names && ptsAll.length <= 12 && placeLabels(pts.map(([a, b, , , k]) => ({ x: sx(a), y: sy(b), t: props.names![k] || "" })), pr, [...(props.refY != null && props.refYLabel ? [{ x0: pr - 2 - textWidth(props.refYLabel), x1: pr - 2, y: refLabelY(sy(props.refY), T) }] : []), ...rxl.flatMap((l) => (l ? [{ x0: l.x0, x1: l.x1, y: l.y }] : []))]).map((l, i) => (l.t ? <text key={"n" + i} x={l.x} y={l.y} className="plab" textAnchor={l.anchor}>{l.t}</text> : null))}
       {/* 橢圓、規格框與質心疊在密集散點上：先畫一層底色光暈，線才分得出來（C4） */}
       {(props.paths || []).filter((pa) => !pa.under).map((pa, i) => {
         const d = pathOf(pa.pts);
@@ -406,6 +433,8 @@ export function Scatter(props: { xs: number[]; ys: number[]; hl?: boolean[]; cls
       {(props.refYs || []).map((v, i) => (props.refYLabels && props.refYLabels[i] ? <RefLabel key={"ryl" + i} y={sy(v)} x1={pr} top={T} text={props.refYLabels[i]} /> : null))}
       {rxl.map((l, i) => (l ? <text key={"rxl" + i} x={l.x} y={l.y} className="rlab" textAnchor={l.anchor}>{l.t}</text> : null))}
     </svg>
+    <SampleNote total={ptsAll.length} shown={pts.length} unit="點" testid={props.testid} />
+    </>
   );
 }
 
@@ -429,8 +458,10 @@ export function Boxes(props: { labels: string[]; q: [number, number, number, num
         return (
           <g key={i}>
             <line x1={cx} x2={cx} y1={y(mx)} y2={y(mn)} className="whisk" />
-            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className={props.hl && props.hl[i] ? "box boxbad" : "box"} data-tip={props.tip ? props.tip(i) : `${props.labels[i]}\n中位 ${fmt(md, 1)}\nQ1 ${fmt(q1, 1)}、Q3 ${fmt(q3, 1)}\n範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`} />
+            <rect x={cx - w / 2} y={y(q3)} width={w} height={Math.max(1, y(q1) - y(q3))} className={props.hl && props.hl[i] ? "box boxbad" : "box"} data-tip={props.tip ? props.tip(i) : `${props.labels[i]}\n${props.yTitle ? props.yTitle + "\n" : ""}中位 ${fmt(md, 1)}\nQ1 ${fmt(q1, 1)}、Q3 ${fmt(q3, 1)}\n範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`} />
             <line x1={cx - w / 2} x2={cx + w / 2} y1={y(md)} y2={y(md)} className="med" />
+            {/* A10：命中區＝整個槽寬 × 繪圖區高（盒可窄至 4px） */}
+            <rect x={L0 + i * slot} y={T} width={slot} height={H - T - B} className="hit-area" aria-hidden="true" data-tip={props.tip ? props.tip(i) : `${props.labels[i]}\n${props.yTitle ? props.yTitle + "\n" : ""}中位 ${fmt(md, 1)}\nQ1 ${fmt(q1, 1)}、Q3 ${fmt(q3, 1)}\n範圍 ${fmt(mn, 1)}–${fmt(mx, 1)}`} />
           </g>
         );
       })}
@@ -541,7 +572,12 @@ export function Lines(props: { labels: string[]; yRange?: [number, number]; dire
         <g key={k} className={s.cls}>
           <path d={path(s.values)} fill="none" strokeDasharray={(s.dash ?? (props.directLabels ? seriesStyle(k).dash : "")) || undefined} />
           {s.err && s.values.map((v, i) => (ok(v) && s.err![i] != null && Number.isFinite(s.err![i]) ? <line key={"e" + i} className="errbar" x1={x(i)} x2={x(i)} y1={y(v - s.err![i]!)} y2={y(v + s.err![i]!)} /> : null))}
-          {s.values.map((v, i) => (ok(v) ? <circle key={i} cx={x(i)} cy={y(v)} r={r0} data-tip={`${props.labels[i]}\n${s.name} ${fmt(v, props.digits ?? 2)}`} /> : null))}
+          {s.values.map((v, i) => (ok(v) ? (
+            <g key={i}>
+              <circle cx={x(i)} cy={y(v)} r={r0} data-tip={`${props.labels[i]}\n${s.name} ${fmt(v, props.digits ?? 2)}${props.yTitle ? "（" + props.yTitle + "）" : ""}`} />
+              <circle cx={x(i)} cy={y(v)} r={12} className="hit-area" aria-hidden="true" data-tip={`${props.labels[i]}\n${s.name} ${fmt(v, props.digits ?? 2)}${props.yTitle ? "（" + props.yTitle + "）" : ""}`} />
+            </g>
+          ) : null))}
           {props.directLabels && (() => { const i = s.values.length - 1, v = s.values[i]; return ok(v) ? <text x={x(i) - 4} y={y(v) - 6} className="plab" textAnchor="end">{s.name}</text> : null; })()}
         </g>
       ))}
@@ -570,15 +606,20 @@ export function Vectors(props: { pts: { x: number; y: number; dx: number; dy: nu
     const an = Math.atan2(by - ay, bx - ax), hl = Math.min(7, Math.hypot(bx - ax, by - ay) * 0.4);
     return <path key={key} className={cls} d={`M${ax.toFixed(1)},${ay.toFixed(1)}L${bx.toFixed(1)},${by.toFixed(1)}M${bx.toFixed(1)},${by.toFixed(1)}L${(bx - hl * Math.cos(an - 0.45)).toFixed(1)},${(by - hl * Math.sin(an - 0.45)).toFixed(1)}M${bx.toFixed(1)},${by.toFixed(1)}L${(bx - hl * Math.cos(an + 0.45)).toFixed(1)},${(by - hl * Math.sin(an + 0.45)).toFixed(1)}`} fill="none" />;
   };
+  // A11：箭頭 DOM 上限，不良全留，圖下揭露原始/顯示；範圍仍由全部點決定
+  const shown = sampleIndices(props.pts.length, CHART_POINT_CAP, props.pts.flatMap((p, i) => (p.bad ? [i] : []))).map((i) => props.pts[i]);
   return (
-    <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${HH}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={props.pts.length} data-red={props.pts.filter((p) => p.bad).length} data-w={W}>
+    <>
+    <svg ref={svgRef} className="svgc" viewBox={`0 0 ${W} ${HH}`} role="img" aria-label={props.label} data-testid={props.testid} data-points={shown.length} data-points-total={props.pts.length} data-red={props.pts.filter((p) => p.bad).length} data-w={W}>
       <rect className="frame" x={ox - 6} y={oy - 6} width={bw * sc + 12} height={bh * sc + 12} rx={4} />
       <text x={ox + (bw * sc) / 2} y={HH - 2} className="atitle" textAnchor="middle">X (mm) →</text>
       <text x={8} y={oy + (bh * sc) / 2} className="atitle" textAnchor="middle" transform={`rotate(-90 8 ${oy + (bh * sc) / 2})`}>Y (mm) ↑（上為 +Y）</text>
       <text x={ox + bw * sc} y={Math.max(10, oy - 9)} className="tick" textAnchor="end">箭頭：偏移 ×{fmt(props.k * 1000, 0)}</text>
-      {props.pts.map((p, i) => arrow(p.x, p.y, p.dx, p.dy, p.bad ? "vbad" : "vec", "a" + i))}
+      {shown.map((p, i) => arrow(p.x, p.y, p.dx, p.dy, p.bad ? "vbad" : "vec", "a" + i))}
       {props.main && arrow(props.main.x, props.main.y, props.main.dx, props.main.dy, "vmain", "main")}
     </svg>
+    <SampleNote total={props.pts.length} shown={shown.length} unit="點" testid={props.testid} />
+    </>
   );
 }
 
@@ -642,13 +683,15 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
   const active = Object.keys(brush).map(Number);
   const pass = (s: { data: number[] }) => active.every((i) => s.data[i] >= brush[i][0] && s.data[i] <= brush[i][1]);
   const nPass = props.series.filter(pass).length;
-  const order = [...props.series].sort((a, b) => Number(pass(a)) - Number(pass(b)) || Number(a.bad) - Number(b.bad));
+  // A11：線 DOM 上限，不良全留；刷選符合數仍以全部線計算，圖下揭露原始/顯示
+  const shownIdx = new Set(sampleIndices(props.series.length, PARALLEL_CAP, props.series.flatMap((s, i) => (s.bad ? [i] : []))));
+  const order = props.series.map((s, i) => ({ s, i })).filter(({ i }) => shownIdx.has(i)).sort((a, b) => Number(pass(a.s)) - Number(pass(b.s)) || Number(a.s.bad) - Number(b.s.bad)).map(({ s }) => s);
   const keep = props.series.filter(pass);
   const setAxis = (i: number, r: [number, number] | null) => { const nb = { ...brush }; if (r) nb[i] = r; else delete nb[i]; setBrush(nb); };
-  const table = { head: ["", ...props.axes], rows: props.series.map((s) => [s.label, ...props.axes.map((_, i) => (Number.isFinite(s.data[i]) ? fmt(s.data[i], 1) + "%" : "無資料"))]) };
+  const table = { head: ["", ...props.axes], rows: props.series.filter((_, i) => shownIdx.has(i)).map((s) => [s.label, ...props.axes.map((_, i) => (Number.isFinite(s.data[i]) ? fmt(s.data[i], 1) + "%" : "無資料"))]) };
   return (
     <>
-      <svg ref={svgRef} className="svgc par" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={props.series.length} data-red={props.series.filter((s) => s.bad).length} data-pass={nPass} data-w={W} onPointerMove={(e) => { const dg = dragRef.current; if (dg) put({ ...dg, b: toY(e.clientY) }); }} onPointerUp={endDrag} onPointerCancel={() => put(null)}>
+      <svg ref={svgRef} className="svgc par" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={props.label} data-testid={props.testid} data-series={order.length} data-points-total={props.series.length} data-red={props.series.filter((s) => s.bad).length} data-pass={nPass} data-w={W} onPointerMove={(e) => { const dg = dragRef.current; if (dg) put({ ...dg, b: toY(e.clientY) }); }} onPointerUp={endDrag} onPointerCancel={() => put(null)}>
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
             <line x1={x0} x2={x1} y1={y(v)} y2={y(v)} className="grid" />
@@ -710,6 +753,7 @@ export function Parallel(props: { axes: string[]; series: { label: string; data:
           ))}
         </p>
       </details>
+      <SampleNote total={props.series.length} shown={order.length} unit="條" testid={props.testid} />
       <ChartTable label={props.label} testid={props.testid} table={table} />
     </>
   );

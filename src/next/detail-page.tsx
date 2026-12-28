@@ -8,6 +8,7 @@ import type { LayoutInfo, IssueExt, StatsList, Run, Scope, LayoutShape } from ".
 import { layoutShapes } from "./engine.mjs";
 import { StatsCards } from "./deep.tsx";
 import { fmtInt, fmt } from "../app/format.mts";
+import { BOARD_MAP_CAP, downsampleNote, sampleIndices } from "../app/downsample.mts";
 import { DiagCards } from "./diag-cards.tsx";
 import type { DiagSel } from "./diag-cards.tsx";
 import { Spark } from "./overview-page.tsx";
@@ -275,6 +276,9 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
   // 失效模式篩選（標準 I7）：其他位置淡化，留著看相對位置
   const modes = d.map.modes, modeLabel = new Map(modes.map((m) => [m.code, m.label]));
   const mode = props.mode ?? null, nMode = mode ? points.filter((p) => p.codes.includes(mode)).length : 0;
+  // A11：位置 DOM 上限；不良/選取/失效模式命中全留，圖下揭露原始/顯示（統計與判定仍用全部）
+  const shownPoints = sampleIndices(points.length, BOARD_MAP_CAP, points.flatMap((p, i) => (p.bad || sel === p.key || (mode && p.codes.includes(mode)) ? [i] : []))).map((i) => points[i]);
+  const sampleNote = downsampleNote(points.length, shownPoints.length, "個位置");
   return (
     <div className="card">
       <div className="card-head">
@@ -318,7 +322,7 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
         )}
         <span className="mute" data-testid="bmap-zoom">{mv.view.s > 1 ? `放大 ${fmt(mv.view.s, 1)} 倍，拖曳移動` : "⌘／Ctrl＋滾輪或雙指縮放"}</span>
       </div>
-      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
+      <svg ref={mv.svgRef} className={"bmap" + (mv.view.s > 1 ? " zoomed" : "")} viewBox={mv.viewBox} role="group" data-testid="bmap" data-points={shownPoints.length} data-points-total={points.length} data-bad={nBad} data-zoom={mv.view.s.toFixed(2)} aria-label={`${title}：${points.length} 個位置，${nBad} 個有不良`} {...mv.handlers}>
         <rect className="board" x={1} y={1} width={W - 2} height={H - 2} rx={6} />
         {bg && shapes && (
           <g className="gerber" data-testid="bmap-gerber" data-pads={shapes.pads.length} aria-hidden="true">
@@ -326,13 +330,14 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
             <path className="pads" d={bg.pads} />
           </g>
         )}
-        {points.map((p) => {
+        {shownPoints.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (shapes ? " geo" : "") + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
           const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
-          // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）
+          // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）；
+          // A11/D10：顯示位置多時逐點 Tab 不實用，只給不良/選取/模式命中停駐點，其餘仍可點選
           const a11y = {
-            tabIndex: 0,
+            tabIndex: shownPoints.length <= 300 || p.bad || sel === p.key || (mode && p.codes.includes(mode)) ? 0 : undefined,
             role: "button",
             "aria-label": `${p.key}（${p.group}）${d.label} ${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`,
             "aria-pressed": sel === p.key,
@@ -367,6 +372,7 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
         每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
         紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
         {shapes && `底圖是板面圖檔的 ${shapes.pads.length.toLocaleString("zh-Hant")} 個焊墊${level === "comp" ? `；放大到 ${REAL_PAD_ZOOM} 倍以上，元件改以自己的實際焊墊上色，同一顆元件的焊墊同色（座標檔只有元件位置，分不出是哪一腳）` : ""}。`}
+        {sampleNote && <span data-testid="bmap-sample"> {sampleNote}，不良/選取位置全留，未顯示位置仍可在原始資料表選取。</span>}
       </p>
       <p className="legend">
         <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}

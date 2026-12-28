@@ -52,7 +52,7 @@ ${focusedProblemsMd(scopedFindings(),"###")}${scopedFindings().map(x=>`- #${x.no
 
 ## 三、統計製程管制圖
 
-- 管制圖類型：X̄ 圖（每板平均，界限 ±3σ̂板平均；${xbarSigTxt(A,2)}） · 量測項目：${METRICS[A.m].short} · CL = ${f(A.xs.cl,2)} ${METRICS[A.m].unit}
+- 管制圖類型：X̄ 圖（每板平均，界限 ±3σ̂板平均；${xbarSigTxt(A,2,S)}） · 量測項目：${METRICS[A.m].short} · CL = ${f(A.xs.cl,2)} ${METRICS[A.m].unit}
 
 ### Nelson 規則（X̄ 圖，管制狀態判斷依據）
 

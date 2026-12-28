@@ -10,7 +10,8 @@ const isAllGrp=g=>g===ALL_GRP||g==="ALL";
 /* spi-stats-ext：改由 lib/spi-stats-ext.mjs 匯入 */
 /* gerber-pads：改由 lib/gerber-pads.mjs 匯入（GERBER 命名空間） */
 const S={rows:[],metrics:[],metric:"volume",group:ALL_GRP,comp:null,chart:"xbars",relChart:"specScatter",pad:null,board:null,specSrc:"sample",partSpec:null,specDraft:null,specsG:null,sqDir:"Y",specs:JSON.parse(JSON.stringify(DEF_SPECS)),stencil:120,heightUnit:"um",htol:{lo:75,hi:125},step:{on:false,zones:[{id:1,name:"BGA 減薄區",mode:"group",group:"U2 BGA",x0:36,y0:8,x1:48,y1:20,t:100}]},selZone:1,wipe:5,aperture:{groups:{}},geometryPads:null,padCoverage:null,pendingVerify:false,runVendor:"generic",ovCapSnap:null,ovCapSnapKey:"",source:"範例資料",tab:"issues",sub:"import",issuesSub:"list",controlSub:"uni",deepSub:"var",improveSub:"compare",F:[],issLv:"all",issEnt:null,pmapSelection:null,ctx:null,colorMode:"status",heatMode:"avg",sim3dMode:"real",comp3dMode:"off",exag:20,ghost:true,bridgeWarn:true,csAxis:"X",selectedPad:null,A:null,ai:"",aiModel:"",duo:{active:false,posture:"folded",mode:"master-detail",leftTab:"issues",rightTab:"sim3d",thumbSide:"right",pinnedPad:null,dockOpen:false}};
-function metricUnit(k,st=S){return k==="height"&&st&&st.heightUnit==="unknown"?"單位未知":(METRICS[k]&&METRICS[k].unit)||""}
+/* N27：只看傳入 st 的 heightUnit；METRICS.height.unit getter 讀全域 S，st 與 S 不同步時會污染 */
+function metricUnit(k,st=S){if(k==="height")return st&&st.heightUnit==="unknown"?"單位未知":"µm";return (METRICS[k]&&METRICS[k].unit)||""}
 
 
 /* 階梯鋼板：由上而下第一個符合的區域生效，否則用基礎厚度 */
