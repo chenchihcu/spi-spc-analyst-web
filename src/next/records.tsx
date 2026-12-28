@@ -44,6 +44,8 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
   const [total, setTotal] = useState<number | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [more, setMore] = useState(false);
+  /** 清單世代：切換分頁／篩選／搜尋／重新整理就推進，進行中的載入更多舊回應直接丟棄，不 append 到新清單 */
+  const pageGen = useRef(0);
   const [gen, setGen] = useState(0);
   const [q, setQ] = useState("");
   const [qd, setQd] = useState("");
@@ -69,6 +71,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
   // 目前分頁第一頁：篩選與搜尋都在伺服器做，每頁 50 筆
   useEffect(() => {
+    pageGen.current++;
     if (tab === "audit" || tab === "trash") return;
     let live = true;
     setAll(null);
@@ -118,16 +121,18 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
   async function loadMore() {
     if (!next || more || tab === "audit" || tab === "trash") return;
+    const g = pageGen.current;
     setMore(true);
     try {
       const pg = await recordsPage({ kind: tab, q: qd, lifecycle: life, sort: tab === "layout" ? "" : sort, placeId: tab === "spi" && placeFilter ? placeFilter.id : "", cursor: next });
+      if (g !== pageGen.current) return;
       setAll((old) => {
         const have = new Set((old || []).map((r) => r.id));
         return (old || []).concat(pg.records.filter((r) => !have.has(r.id)));
       });
       setNext(pg.next);
     } catch (e) {
-      setErr(errText(e));
+      if (g === pageGen.current) setErr(errText(e));
     } finally {
       setMore(false);
     }
@@ -440,7 +445,13 @@ function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecor
       props.onDone("已標記為新批次", async () => {
         await db.manage(r.id, "new_batch", "");
         const reason = text.trim();
-        if (reason) await db.updateMeta(r.id, { note: [r.note, `新批次說明：${reason}`].filter(Boolean).join("｜") }).catch(() => {});
+        if (reason) {
+          try {
+            await db.updateMeta(r.id, { note: [r.note, `新批次說明：${reason}`].filter(Boolean).join("｜") });
+          } catch (x) {
+            throw new Error(`已標記為新批次，但備註說明儲存失敗：${errText(x)}`, { cause: x });
+          }
+        }
       });
     else if (pick) props.onDone("已修正並取代舊檔", () => db.manage(r.id, "correct", pick));
   }
@@ -566,12 +577,15 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
   const [side, setSide] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const fileSeq = useRef(0);
   async function onFiles(e: ChangeEvent<HTMLInputElement>) {
     const fs = Array.from(e.target.files || []);
     e.target.value = "";
+    const seq = ++fileSeq.current;
     const out: LayItem[] = [];
     for (const f of fs) {
       const u8 = new Uint8Array(await f.arrayBuffer());
+      if (seq !== fileSeq.current) return; // 已有更新的檔案選擇，舊回應不覆寫
       const p = parseGerberFile(f.name, u8);
       if (p.error) out.push({ file: f, bytes: u8, layer: "", error: p.error });
       else {
@@ -579,7 +593,7 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
         if (p.side && !side) setSide(p.side);
       }
     }
-    setItems(out);
+    if (seq === fileSeq.current) setItems(out);
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -588,9 +602,10 @@ function LayoutRegister(props: { onSaved: (n: number) => void }) {
     setBusy(true);
     setErr("");
     try {
-      const res = await saveLayouts(part.trim(), rev.trim(), side, items);
+      const submitted = items;
+      const res = await saveLayouts(part.trim(), rev.trim(), side, submitted);
       if (res.errs.length) setErr(`部分上傳失敗（成功 ${res.saved.length}）：${res.errs.join("；")}`);
-      else setItems([]);
+      else setItems((old) => (old === submitted ? [] : old)); // 儲存期間新選的檔案不被舊回應清掉
       if (res.saved.length) props.onSaved(res.saved.length);
     } catch (x) {
       setErr(errText(x));
@@ -688,19 +703,29 @@ function AuditPane(props: { admin: boolean }) {
   const [next, setNext] = useState<number | null>(null);
   const [err, setErr] = useState("");
   const [gen, setGen] = useState(0);
+  const [loading, setLoading] = useState(false);
+  /** 載入世代：重新整理（刪除稽核後）推進，進行中的載入更多舊回應丟棄，不 append 到新清單 */
+  const loadGen = useRef(0);
   async function load(before?: number | null) {
+    const g = loadGen.current;
+    setLoading(true);
     try {
       await db.ready;
       const b = await db.audit(before);
+      if (g !== loadGen.current) return;
       const nx = b.hasMore && b.next != null ? b.next : null;
       setRows((old) => (before != null && old ? old.concat(b.filter((e) => e.seq == null || !old.some((o) => o.seq === e.seq))) : [...b]));
       setNext(nx);
     } catch (e) {
+      if (g !== loadGen.current) return;
       setErr(errText(e));
       setRows((o) => o || []);
+    } finally {
+      if (g === loadGen.current) setLoading(false);
     }
   }
   useEffect(() => {
+    loadGen.current++;
     setRows(null);
     load();
   }, [gen]);
@@ -766,8 +791,8 @@ function AuditPane(props: { admin: boolean }) {
         </div>
       )}
       {next != null && (
-        <button type="button" className="btn" onClick={() => load(next)}>
-          載入更多
+        <button type="button" className="btn" onClick={() => load(next)} disabled={loading}>
+          {loading ? "載入中…" : "載入更多"}
         </button>
       )}
     </div>

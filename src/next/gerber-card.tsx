@@ -1,6 +1,6 @@
 /* 展示層：鋼板設定裡的「板面圖檔（Gerber）」。
    由使用者按「套用」才生效：已登錄圖檔的舊紀錄，打開時數值不會自己改變。對應與開孔計算都在 domain/layout-apply.mjs。 */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { DbRecord, LayoutItem, Run } from "./engine.mjs";
 import { LAYOUT_LAYER_NAME, layoutItemsOf, layoutRecordsFor, layoutSummary, parseGerberFile, withGerber, withoutGerber } from "./engine.mjs";
@@ -14,6 +14,9 @@ export function GerberCard(props: { run: Run; board: { part: string; rev: string
   const [picks, setPicks] = useState<Pick[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const fileSeq = useRef(0);
+  const latest = useRef(props);
+  latest.current = props;
   const L = props.run.layout ? layoutSummary(props.run.layout) : null;
 
   useEffect(() => {
@@ -29,22 +32,27 @@ export function GerberCard(props: { run: Run; board: { part: string; rev: string
     const fs = Array.from(e.target.files || []);
     e.target.value = "";
     if (!fs.length) return;
+    const seq = ++fileSeq.current;
     setErr("");
     const out: Pick[] = [];
     for (const f of fs) {
       const p = parseGerberFile(f.name, new Uint8Array(await f.arrayBuffer()));
+      if (seq !== fileSeq.current) return; // 已有更新的檔案選擇，舊回應不覆寫
       out.push(p.error ? { name: f.name, layer: "", error: p.error } : { name: f.name, layer: p.layer || "", parsed: p.parsed, warnings: p.warnings || [] });
     }
-    setPicks(out);
+    if (seq === fileSeq.current) setPicks(out);
   }
 
   async function run(get: () => LayoutItem[] | Promise<LayoutItem[]>, source: "lookup" | "file") {
+    const startRun = props.run, startPicks = picks;
     setBusy(true);
     setErr("");
     try {
-      const next = withGerber(props.run, await get(), source);
-      props.onApply(next, "板面圖檔已套用到這次分析");
-      setPicks([]);
+      const items = await get();
+      if (latest.current.run !== startRun) { setErr("分析資料已變更，板面圖檔未套用，請重新套用"); return; }
+      const next = withGerber(startRun, items, source);
+      latest.current.onApply(next, "板面圖檔已套用到這次分析");
+      setPicks((old) => (old === startPicks ? [] : old));
     } catch (e) {
       setErr(errText(e));
     } finally {

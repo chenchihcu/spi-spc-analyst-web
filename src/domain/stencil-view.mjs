@@ -82,7 +82,15 @@ export function zoneMapOf(st) {
 export function editZone(st, i, k, value) {
   const z = st.step.zones[i]; if (!z) return;
   if (k === "name") z.name = safeId(value) || "區域";
-  else if (k === "mode") { z.mode = value; if (z.mode === "rect") { syncZoneBy(z, st.rows); const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); } }
+  else if (k === "mode") {
+    if (value !== "group" && value !== "rect") throw new Error("區域範圍方式只能是元件群組或座標區域");
+    z.mode = value; if (z.mode === "rect") { syncZoneBy(z, st.rows); const R = zoneRectOf({ ...z, mode: "group" }, st.rows) || boardBoundsOf(st.rows); Object.assign(z, { x0: +R.x0.toFixed(1), y0: +R.y0.toFixed(1), x1: +R.x1.toFixed(1), y1: +R.y1.toFixed(1) }); }
+  }
   else if (k === "group") z.group = value;
-  else { const v = parseNumInput(value); if (v !== null) { z[k] = v; if (k === "x0" || k === "y0" || k === "x1" || k === "y1") syncZoneBy(z, st.rows); } }
+  else if (["x0", "y0", "x1", "y1", "t"].includes(k)) {
+    const v = parseNumInput(value);
+    if (v === null) throw new Error(k === "t" ? "區域厚度要填 30–300 µm 的數值，不可空白" : "區域座標要填數值，不可空白");
+    if (k === "t" && (v < 30 || v > 300)) throw new Error("區域厚度要在 30–300 µm 之間");
+    z[k] = v; if (k !== "t") syncZoneBy(z, st.rows);
+  } else throw new Error(`不支援的區域欄位：${k}`);
 }

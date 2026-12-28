@@ -25,6 +25,15 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
     setMsg(note);
     props.onChange(next);
   }
+  /** 數值輸入驗證失敗（超出範圍）顯示錯誤，不顯示「已更新」假成功 */
+  function tryApply(fn: () => Run, note: string) {
+    try {
+      apply(fn(), note);
+    } catch (x) {
+      setMsg("");
+      setErr(errText(x));
+    }
+  }
 
   function submitThk(e: FormEvent) {
     e.preventDefault();
@@ -99,7 +108,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               </thead>
               <tbody>
                 {v.rows.map((R) => {
-                  const set = (field: string, value: string) => apply(withAperture(props.run, R.g, field, value), `${R.g} 開孔設定已更新`);
+                  const set = (field: string, value: string) => tryApply(() => withAperture(props.run, R.g, field, value), `${R.g} 開孔設定已更新`);
                   const lv = LV[R.st] || LV.na;
                   return (
                     <tr key={R.g}>
@@ -169,7 +178,7 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               </thead>
               <tbody>
                 {v.step.zones.map((z, i) => {
-                  const set = (k: string, value: string) => apply(withZoneEdit(props.run, i, k, value), `${z.name} 已更新`);
+                  const set = (k: string, value: string) => tryApply(() => withZoneEdit(props.run, i, k, value), `${z.name} 已更新`);
                   return (
                     <tr key={z.id}>
                       <td>

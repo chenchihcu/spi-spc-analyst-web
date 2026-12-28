@@ -3,24 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { partCatalog } from "./engine.mjs";
 import type { PartEntry } from "./engine.mjs";
+import { createPartCatalogCache } from "./part-catalog-cache.mjs";
 
-let CACHE: Promise<PartEntry[]> | null = null;
+const catalogCache = createPartCatalogCache(partCatalog);
 
-/** 已登錄的料號、版次、面別；同一頁面只查一次，存入新紀錄後呼叫 refreshPartCatalog() 重查 */
+/** 已登錄的料號、版次、面別；同一頁面只查一次（失敗不快取、下次重查），
+    存入新紀錄後呼叫 refreshPartCatalog()，已掛載的元件也會重查 */
 export function usePartCatalog(): PartEntry[] {
   const [list, setList] = useState<PartEntry[]>([]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => catalogCache.subscribe(() => setTick((t) => t + 1)), []);
   useEffect(() => {
     let live = true;
-    if (!CACHE) CACHE = partCatalog().catch(() => []);
-    CACHE.then((l) => live && setList(l));
+    catalogCache.get().then((l) => live && setList(l));
     return () => {
       live = false;
     };
-  }, []);
+  }, [tick]);
   return list;
 }
 export function refreshPartCatalog() {
-  CACHE = null;
+  catalogCache.refresh();
 }
 
 const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();

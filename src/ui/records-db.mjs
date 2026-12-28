@@ -5,13 +5,16 @@ import { deepClean } from "../next/boot-share.mjs";
 
 /* ---------- 量測紀錄與座標檔資料庫：網站版存在雲端（/api/records，登入者共用）；claude.ai 與本機檔案存在這台電腦的瀏覽器 ---------- */
 /* 原始檔只能新增或刪除，不能修改；每筆記錄上傳者、時間與檔案指紋（SHA-256），可隨時驗證檔案與上傳時相同 */
+/* 品質快照驗證（與 lib/records-core.mjs checkMeta 同規則）：壞值回 null，不零填假快照 */
+function qualitySnapshotOf(q){if(!q||typeof q!=="object"||Array.isArray(q)||typeof q.yieldPct!=="number"||!Number.isFinite(q.yieldPct)||q.yieldPct<0||q.yieldPct>100||!Number.isInteger(q.defects)||q.defects<0||typeof q.cpkMean!=="number"||!Number.isFinite(q.cpkMean)||typeof q.topDefect!=="string")return null;
+  return{yieldPct:Math.round(q.yieldPct*10)/10,defects:q.defects,cpkMean:Math.round(q.cpkMean*100)/100,topDefect:String(q.topDefect).replace(/[<>"'`&\u0000-\u001f\u007f]/g,"").trim().slice(0,32)}}
 function recCheck(m){const c=(v,n)=>String(v??"").replace(/[<>"'`&\u0000-\u001f\u007f]/g,"").trim().slice(0,n);const o={...m,part:c(m.part,64),name:c(m.name,200),supplierWo:c(m.supplierWo,64),outsourceWo:c(m.outsourceWo,64)};
   if(!o.part)return{error:"請填寫產品料號"};
   if(m.kind==="spi"){
     o.lot=c(m.lot,64);o.rev=c(m.rev,32);o.workOrder=c(m.workOrder,64);o.measuredDate=c(m.measuredDate,10);
     if(!o.rev||!o.workOrder&&!o.measuredDate)return{error:"請填寫正式版次，以及製令工單或量測日期"};
     if(!/^[A-Za-z0-9_-]{22}$/.test(m.placeId||""))return{error:"請選擇受控座標檔"};
-    if(m.qualitySnapshot)o.qualitySnapshot=m.qualitySnapshot;
+    if(m.qualitySnapshot!==undefined){const q=qualitySnapshotOf(m.qualitySnapshot);if(!q)return{error:"品質快照（qualitySnapshot）格式不正確"};o.qualitySnapshot=q}
     if(/^[A-Za-z0-9_-]{22}$/.test(m.sourceLegacyId||""))o.sourceLegacyId=m.sourceLegacyId;
   }else if(m.kind==="spec"){
     o.name=o.name||"料號規格.json";o.note=c(m.note,200);o.basedOn=/^[A-Za-z0-9_-]{22}$/.test(m.basedOn||"")?m.basedOn:"";o.makeDefault=Boolean(m.makeDefault);
@@ -37,7 +40,7 @@ const LocalRec={db:null,
   async get(id){return this.tx(["files"],"readonly",t=>this.req(t.objectStore("files").get(id)))}};
 function recordView(r){let meta={};try{meta=typeof r.meta==="string"?JSON.parse(r.meta):r.meta||{}}catch(e){/* 欄位損毀：以空白顯示，紀錄本身仍可開啟 */}
   let unmatched=[];try{unmatched=typeof r.unmatched_refs==="string"?JSON.parse(r.unmatched_refs):r.unmatchedRefs||[]}catch(e){/* 同上 */}
-  return{...r,meta,placeId:r.placeId||r.place_id||"",workOrder:r.workOrder||r.work_order||"",measuredDate:r.measuredDate||r.measured_date||"",supplierWo:r.supplierWo||meta.supplierWo||"",outsourceWo:r.outsourceWo||meta.outsourceWo||"",note:r.note??meta.note??"",unit:r.unit||meta.unit||"",comps:r.comps||meta.comps||0,boards:r.boards||meta.boards||0,pads:r.pads||meta.pads||0,layer:r.layer||meta.layer||"",flashes:r.flashes??meta.flashes??0,regions:r.regions??meta.regions??0,draws:r.draws??meta.draws??0,layoutProof:Array.isArray(meta.layoutProof)?meta.layoutProof:[],qualitySnapshot:r.qualitySnapshot||meta.qualitySnapshot||null,unmatchedRefs:unmatched,placeProof:meta.placeProof&&typeof meta.placeProof==="object"?meta.placeProof:null,specProof:meta.specProof&&typeof meta.specProof==="object"?meta.specProof:null,sourceLegacyId:r.sourceLegacyId||meta.sourceLegacyId||""}}
+  return{...r,meta,placeId:r.placeId||r.place_id||"",workOrder:r.workOrder||r.work_order||"",measuredDate:r.measuredDate||r.measured_date||"",supplierWo:r.supplierWo||meta.supplierWo||"",outsourceWo:r.outsourceWo||meta.outsourceWo||"",note:r.note??meta.note??"",unit:r.unit||meta.unit||"",comps:r.comps||meta.comps||0,boards:r.boards||meta.boards||0,pads:r.pads||meta.pads||0,layer:r.layer||meta.layer||"",flashes:r.flashes??meta.flashes??0,regions:r.regions??meta.regions??0,draws:r.draws??meta.draws??0,layoutProof:Array.isArray(meta.layoutProof)?meta.layoutProof:[],qualitySnapshot:qualitySnapshotOf(r.qualitySnapshot||meta.qualitySnapshot),unmatchedRefs:unmatched,placeProof:meta.placeProof&&typeof meta.placeProof==="object"?meta.placeProof:null,specProof:meta.specProof&&typeof meta.specProof==="object"?meta.specProof:null,sourceLegacyId:r.sourceLegacyId||meta.sourceLegacyId||""}}
 /* 記錄庫連線：mode 由登入狀態決定（engine.recordsDb），沒登入時不送出任何請求 */
 const RecDB={mode:"local",me:"本機",isAdmin:false,ready:null,
   jfetch(url,opt){return apiJson((u,o)=>fetch(u,o),url,opt)},
@@ -71,7 +74,7 @@ async function saveBytes(filename,u8){const d=window.claude&&await window.claude
 /* 報告的來源追溯：只列出有值的欄位 */
 function srcLine(s){return[s.lot&&"批號 "+s.lot,s.part&&"產品料號 "+s.part,s.supplierWo&&"廠商工單 "+s.supplierWo,s.outsourceWo&&"委外工單 "+s.outsourceWo,s.side&&s.side+" 面",s.id&&"紀錄 "+s.id].filter(Boolean).join("｜")}
 /* 管理者帳號：讀取與授予／撤銷（現行版與新版面共用） */
-async function adminUsersList(){const j=await RecDB.jfetch("/api/admin/users");return Array.isArray(j.users)?j.users:[]}
+async function adminUsersList(){const j=await RecDB.jfetch("/api/admin/users");if(!Array.isArray(j.users))throw new Error("管理者清單格式不正確");return j.users}
 async function setAdminRole(user,isAdmin){return RecDB.jfetch("/api/admin/users",jsonBody("PATCH",{user,isAdmin:!!isAdmin}))}
 /* 板面圖檔批次存入前的檢查（現行版登錄表單與新版面記錄庫共用）：ready 為已解析且選了圖層的檔案；回傳錯誤文字，沒有問題回 "" */
 function layoutQueueError(ready){
