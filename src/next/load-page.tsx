@@ -1,5 +1,5 @@
 /* 展示層：第 0 層「載入」——本機檔案、雲端紀錄、座標檔、回合清單與料號規格 */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { ChangeEvent } from "react";
 import type { TraceInfo } from "../app/trace.mts";
 import { checkTrace, TRACE_FIELDS } from "../app/trace.mts";
@@ -565,6 +565,8 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
   const [q, setQ] = useState("");
   const [qd, setQd] = useState("");
   const [gen, setGen] = useState(0);
+  /** 清單世代：搜尋／重新整理推進，進行中的載入更多舊回應丟棄，不 append 到新清單 */
+  const pageGen = useRef(0);
   /** 開啟時要使用者回答的問題；已回答的留在 opt，連續問兩題時不會忘記前一題 */
   const [ask, setAsk] = useState<{ rec: CloudRecord; opt: FileOpt; need: FileNeed; msg?: string; missing?: MissingAperture[] } | null>(null);
 
@@ -576,6 +578,7 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
 
   // 只取最新一頁（50 筆）；要更早的按「載入更多」，不再一次下載全部量測紀錄
   useEffect(() => {
+    pageGen.current++;
     let live = true;
     setRecs(null);
     setNext("");
@@ -601,16 +604,18 @@ function CloudPanel(props: { onOpened: (o: Opened) => void; onOpenUpload?: () =>
 
   async function loadMore() {
     if (!next || more) return;
+    const g = pageGen.current;
     setMore(true);
     try {
       const pg = await pageMeasurements(fetch.bind(globalThis), { q: qd, cursor: next });
+      if (g !== pageGen.current) return;
       setRecs((old) => {
         const have = new Set((old || []).map((r) => r.id));
         return (old || []).concat(pg.records.filter((r) => !have.has(r.id)));
       });
       setNext(pg.next);
     } catch (e) {
-      setErr(errText(e));
+      if (g === pageGen.current) setErr(errText(e));
     } finally {
       setMore(false);
     }

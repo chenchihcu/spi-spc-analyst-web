@@ -23,9 +23,9 @@ export function AdminUsersSection() {
       setAllowed(true);
       setErr("");
     } catch (ex) {
-      // 403：不是管理者，整區不顯示；其他錯誤只在已確認是管理者時才顯示
+      // 403：不是管理者，整區不顯示；其他錯誤（伺服器／網路／格式）要顯示，不能吞掉假裝非管理者
       if (statusOf(ex) === 403) setAllowed(false);
-      else setErr("無法讀取角色：" + errText(ex));
+      else { setAllowed(true); setErr("無法讀取角色：" + errText(ex)); }
     }
   }
 
@@ -66,7 +66,7 @@ export function AdminUsersSection() {
       <p className="mute small">清單是網站設定的登入帳號。管理者可以改名、封存座標檔、判定待審紀錄、查看與刪除稽核紀錄、管理帳號。授予或撤銷立即生效，不必按「儲存設定」。</p>
       {err && <p className="err" role="alert">{err}</p>}
       {users === null ? (
-        <p className="mute small">讀取中…</p>
+        err ? null : <p className="mute small">讀取中…</p>
       ) : (
         <div className="scroll">
           <table aria-label="帳號權限">

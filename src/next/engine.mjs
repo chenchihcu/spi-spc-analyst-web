@@ -219,8 +219,10 @@ export function withStencil(run, t) {
   return next;
 }
 
-/** 改一個元件群組的開孔設定（shape：pad／rect／round；red 線性縮減 %；L、W 指定開孔 mm）；空值清除該欄，與現行版開孔表相同 */
+/** 改一個元件群組的開孔設定（shape：pad／rect／round；red 線性縮減 %；L、W 指定開孔 mm）；空值清除該欄，與現行版開孔表相同。
+ *  數值須在畫面宣告範圍內（red -30–60、L/W ≥0.05 mm）：超出拋錯，不寫入負開孔或假成功（批次12-A）。 */
 export function withAperture(run, g, field, value) {
+  if (!["shape", "red", "L", "W"].includes(field)) throw new Error(`不支援的開孔欄位：${field}`);
   const cfg = clone(run.cfg);
   cfg.aperture = cfg.aperture || { groups: {} };
   cfg.aperture.groups = cfg.aperture.groups || {};
@@ -228,7 +230,11 @@ export function withAperture(run, g, field, value) {
   if (field === "shape") c.shape = value === "rect" || value === "round" ? value : "pad";
   else {
     const v = parseNumInput(value);
-    if (v === null) delete c[field];
+    if (v === null) {
+      if (String(value ?? "").trim() !== "") throw new Error(field === "red" ? "線性縮減 % 要填 -30–60 的數值" : "指定開孔 L／W 要填 ≥0.05 mm 的數值");
+      delete c[field];
+    } else if (field === "red" && (v < -30 || v > 60)) throw new Error("線性縮減 % 要在 -30–60 之間");
+    else if (field !== "red" && v < 0.05) throw new Error("指定開孔 L／W 要 ≥0.05 mm");
     else c[field] = v;
   }
   return { ...run, cfg };
@@ -298,7 +304,8 @@ export async function partCatalog() {
   await db.ready;
   if (db.mode !== "cloud") return [];
   const j = await db.jfetch("/api/records?catalog=1");
-  return (Array.isArray(j.parts) ? j.parts : []).map((x) => ({ part: String(x.part || ""), rev: String(x.rev || ""), side: String(x.side || ""), n: Number(x.n) || 0 }));
+  if (!Array.isArray(j.parts)) throw new Error("料號清單格式不正確");
+  return j.parts.map((x) => ({ part: String(x.part || ""), rev: String(x.rev || ""), side: String(x.side || ""), n: Number(x.n) || 0 }));
 }
 
 /** 記錄庫各類筆數 */

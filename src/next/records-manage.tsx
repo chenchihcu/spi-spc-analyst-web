@@ -35,6 +35,8 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
   const [measuredDate, setMeasuredDate] = useState(() => taipeiToday());
   const [stencil, setStencil] = useState("120");
   const [places, setPlaces] = useState<CloudRecord[]>([]);
+  /** 座標清單讀取失敗（與「查無座標檔」區分，不得誤報找不到） */
+  const [placesErr, setPlacesErr] = useState(false);
   const [placeId, setPlaceId] = useState("");
   const [missingRefs, setMissingRefs] = useState<string[] | null>(null);
   const [confirmUnmatched, setConfirmUnmatched] = useState(false);
@@ -42,12 +44,13 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
   const [err, setErr] = useState("");
 
   useEffect(() => {
+    // 條件一變就清掉舊清單、舊選擇與上次的讀取錯誤：讀取完成前不得用舊料號的座標檔送出
+    setPlaces([]);
+    setPlaceId("");
+    setPlacesErr(false);
+    setErr((old) => (old.startsWith("座標檔清單讀取失敗") ? "" : old));
     const f = getFetch();
-    if (!f || !part.trim()) {
-      setPlaces([]);
-      setPlaceId("");
-      return;
-    }
+    if (!f || !part.trim()) return;
     let live = true;
     listPlaces(f, part, side, rev)
       .then((list) => {
@@ -56,7 +59,13 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
         const def = list.find((p) => p.isDefault) || list[0];
         setPlaceId(def ? def.id : "");
       })
-      .catch(() => live && setPlaces([]));
+      .catch((e) => {
+        if (!live) return;
+        setPlaces([]);
+        setPlaceId("");
+        setPlacesErr(true);
+        setErr(`座標檔清單讀取失敗：${errText(e)}；請確認連線後改動料號重查`);
+      });
     return () => {
       live = false;
     };
@@ -143,7 +152,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
               <span>受控座標檔＊</span>
               <select value={placeId} onChange={(e) => setPlaceId(e.target.value)} required>
                 {places.length === 0 ? (
-                  <option value="">{part.trim() ? "找不到有效座標檔" : "請先填寫產品料號"}</option>
+                  <option value="">{placesErr ? "座標檔清單讀取失敗" : part.trim() ? "找不到有效座標檔" : "請先填寫產品料號"}</option>
                 ) : (
                   places.map((p) => (
                     <option key={p.id} value={p.id}>{`${p.part} ${p.rev} ${p.side}${p.isDefault ? "（預設）" : ""}`}</option>
@@ -153,7 +162,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
             </label>
           </div>
           <PartPick idPrefix="upload" part={part} rev={rev} setPart={setPart} setRev={setRev} catalog={catalog} />
-          {places.length === 0 && part.trim() && (
+          {places.length === 0 && part.trim() && !placesErr && (
             <p className="mute small">
               尚未登錄此料號的有效受控座標檔？請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔。
             </p>
