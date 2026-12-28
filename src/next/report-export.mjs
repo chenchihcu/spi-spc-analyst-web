@@ -92,9 +92,9 @@ ${fmMd().trim()||"## 失效模式交叉比對\n\n- 無資料"}
 
 ## 七、DFM 開孔建議
 
-| 元件群組 | 焊墊尺寸 mm | 開孔尺寸 mm | 鋼板 µm | 面積比 AR | 寬厚比 | IPC-7525 判定 | AR≥0.66 最大厚度 |
+| 元件群組 | 代表焊墊尺寸 mm | 代表開孔尺寸 mm | 鋼板 µm | 面積比 AR | 寬厚比 | IPC-7525 判定 | AR≥0.66 最大厚度 |
 |---|---|---|---|---|---|---|---|
-${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim} | ${d.apDim} | ${d.thk} | ${f(d.ar,2)} | ${f(d.asp,2)} | ${d.st==='na'?'無法判定':d.geomAssumed?'待確認':d.st==='ok'?'正常':d.st==='warn'?'注意':'風險'} | ${f(d.tmax,0)} µm |`).join("\n")}
+${(dfmData||[]).map(d=>`| ${d.group} | ${d.padDim}${d.sizeKinds>1?`（共 ${d.sizeKinds} 種尺寸，寬 ${f(d.wRange[0],3)}–${f(d.wRange[1],3)}、深 ${f(d.dRange[0],3)}–${f(d.dRange[1],3)}）`:""} | ${d.apDim} | ${d.thk} | ${f(d.ar,2)} | ${f(d.asp,2)} | ${d.st==='na'?'無法判定':d.geomAssumed?'待確認':d.st==='ok'?'正常':d.st==='warn'?'注意':'風險'} | ${f(d.tmax,0)} µm |`).join("\n")}
 
 ## 八、資料範圍揭露與未納入證據
 

@@ -181,7 +181,7 @@ async function xlsxTable(buf){if(!window.DecompressionStream)throw new Error("�
     if(line.some(x=>x!=null&&x!==""))grid.push(Array.from(line,x=>x??""));}return grid;}
   if(grid.length<2)throw new Error("至少需要標題列與 1 列資料");
   const w=grid[0].length,head=grid[0].map(h=>h.trim()),data=grid.slice(1).map(r=>{const o=r.slice(0,w);while(o.length<w)o.push("");return o.map(x=>x.trim())});
-  const notes=[];if(sheets.length>1)notes.push(`已讀取第一個有資料的工作表「${safeId(name)}」（共 ${sheets.length} 個工作表）`);
+  const notes=[];if(sheets.length>1)notes.push(`已依標題列可辨識欄位數選取工作表「${safeId(name)}」（共 ${sheets.length} 個工作表）`);
   if(pctCount>0)notes.push(`已依 Excel 百分比格式換算 ${pctCount} 格`);
   return{tab:{head,data},note:notes.join("；"),pctCount}}
 export { PLACE_MAX_MM, PLACE_SPAN_MIN_MM, X, XLSX_ENTRY_MAX, XLSX_LIM, XLSX_TOTAL_MAX, colIdx, decodeBytes, detectSide, inflateCapped, parsePlacement, placeSizeErr, placeUnitWarn, r0, unpivotWide, unzipEntries, xlDate, xlsxTable, xlsxTotal, xmlDoc };

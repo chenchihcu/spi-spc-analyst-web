@@ -2,7 +2,7 @@
 import { aperture, areaRatio, aspectRatio, geomAssumed, maxThkForAR } from "./advanced.mjs";
 import { anStore, clsOf, clsSig, f } from "./analyze.mjs";
 import { med, robust } from "./issues.mjs";
-import { mean, padReps, sd } from "./stats-base.mjs";
+import { mean, minMax, padReps, sd } from "./stats-base.mjs";
 import { calcCpkVal, scopeFilter, scopeIsNarrow, specTgtFallback } from "../domain/scope.mjs";
 import { S, padThk } from "../domain/state.mjs";
 /* ============ DFM 開孔修改建議 ============ */
@@ -33,6 +33,9 @@ function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st
     if(!tv.length)acts.unshift({act:"補量測資料",why:score>=2?"無體積量測，轉移效率與能力無法判定；面積比／寬厚比幾何風險判定保留":"無體積量測，DFM 無法判定",exp:"可判讀轉移效率與能力"});
     else if(!acts.length)acts.push({act:"維持現有設計",why:"各項指標正常",exp:"—"});
     const padDim=noGeo?"未提供":gx[0].shape==="round"?"Ø"+f(gx[0].w,3):f(gx[0].w,3)+"×"+f(gx[0].d,3),apDim=noGeo?"未提供":ap.shape==="round"?"Ø"+f(ap.L,3):f(ap.L,3)+"×"+f(ap.W,3),stLvl=!tv.length&&score<2?"na":score>=4?"ng":score>=2?"warn":"ok";
-    return{g,group:g,padDim,apDim,st:stLvl,geomAssumed:noGeo,ap,thk,ar,asp,tmax,te,cv,cpk,ppm,brg,ins,score,sc,lvl:!tv.length&&score<2?"無法判定":score>=4?"高":score>=2?"中":"低",acts,n:one.length}}).filter(Boolean).sort((a,b)=>b.score-a.score)}
+    /* N25：padDim/apDim 只是代表焊墊 gx[0] 的尺寸；揭露群組尺寸種類數與寬/深範圍（同 stencil-view D15 基準），避免誤認全群組同一尺寸 */
+    const sizeKinds=noGeo?0:new Set(gx.map(p=>`${p.shape}|${Math.round(p.w*1000)}|${Math.round(p.d*1000)}`)).size;
+    const wRange=noGeo?[NaN,NaN]:minMax(gx,p=>p.w),dRange=noGeo?[NaN,NaN]:minMax(gx,p=>p.d);
+    return{g,group:g,padDim,apDim,sizeKinds,wRange,dRange,st:stLvl,geomAssumed:noGeo,ap,thk,ar,asp,tmax,te,cv,cpk,ppm,brg,ins,score,sc,lvl:!tv.length&&score<2?"無法判定":score>=4?"高":score>=2?"中":"低",acts,n:one.length}}).filter(Boolean).sort((a,b)=>b.score-a.score)}
 
 export { dfmTable, dfmTable0, scopedDfmTable };

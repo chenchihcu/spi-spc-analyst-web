@@ -107,8 +107,8 @@ test("B23 DOE 板內因子不一致揭露排除、GRR vGRR=0 退化、AOI bw 閘
 
 test("B3 Laney σz 下限 1：P′/U′ 界限不窄於二項式/Poisson", () => {
   const an = src("src/core/analyze.mjs"), ds = src("src/core/detect-setup.mjs");
-  assert.match(ds, /sigZ=Math\.max\(1,/, "detect-setup P′ 越界判定同樣 σz 下限 1");
-  assert.match(an, /Math\.max\(1,[^)]*sigZ|sigZ=Math\.max\(1/);
+  assert.match(ds, /laneySigmaZ\(pzs\)/, "detect-setup P′ 用 B24 單一來源 laneySigmaZ（內含 σz 下限 1）");
+  assert.match(an, /laneySigmaZ\(pz\)/, 'analyze P′ 同樣用單一來源 laneySigmaZ（下限 1）');
   // U′：每板不良數完全相同 → σz 原始 <1，eff 應夾 1
   const rows = [];
   for (let b = 0; b < 10; b++) for (let i = 0; i < 200; i++) rows.push({ board: "B" + b, bad: i === 0 });

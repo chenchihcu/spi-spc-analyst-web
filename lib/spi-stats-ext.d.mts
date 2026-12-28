@@ -26,6 +26,7 @@ export interface MultiVari {
 export function calcMultiVari(rows: Row[], metric: string, boardOrder: string[], maxBoards?: number): MultiVari;
 
 export interface ProfileAxis { degenerate: boolean; min: number; max: number; span: number; slopePer100mm: number; p: number; r2?: number }
-export interface BoardProfile { insufficient: boolean; reason?: string; n?: number; coordLevel?: string; xAxis?: ProfileAxis; yAxis?: ProfileAxis }
+export interface BoardProfile { insufficient: boolean; reason?: string; n?: number; nPads?: number; nBoards?: number; sampleUnit?: string; coordLevel?: string; xAxis?: ProfileAxis; yAxis?: ProfileAxis }
 export function calcBoardProfileXY(rows: Row[], metric: string, opts?: { bins?: number }): BoardProfile;
 export function _extTwoTailTP(tAbs: number, df: number): number;
+export function bullseyeLim(b: { specBox?: { x0: number; y0: number; x1: number; y1: number } | null; scatter?: { x: number; y: number }[]; overall?: { ellipse?: { x: number; y: number }[] } | null; strokeSplit?: { valid: boolean; fwd?: { ellipse?: { x: number; y: number }[] } | null; rev?: { ellipse?: { x: number; y: number }[] } | null } | null }): number;

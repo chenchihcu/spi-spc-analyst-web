@@ -7,7 +7,7 @@ import type { TraceInfo } from "../app/trace.mts";
 import type { ChartKind } from "../app/item.mts";
 import { isChartKind } from "../app/item.mts";
 import type { Run, Scope, NonNormalMode, AoiRow, GrrData, AiEntry } from "./engine.mjs";
-import { runFacts, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
+import { runFacts, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, shareSnapshotNoteOf, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
 import { ChartTip } from "./charts.tsx";
 import type { Opened, SavedSpec } from "./cloud.mts";
@@ -51,6 +51,8 @@ export function App() {
   const [layer, setLayer] = useState<Layer>("load");
   const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
   const [loadError, setLoadError] = useState("");
+  // F07：分享連結是快照；揭露綁該回合，切到別的回合就不顯示
+  const [shareNote, setShareNote] = useState<{ runId: number; text: string } | null>(null);
   const [fileAsk, setFileAsk] = useState<FileAsk | null>(null);
   /** 手動欄位對應：replaceId 是要重新讀取的本機回合；null 表示檔案還沒讀進來 */
   const [colMap, setColMap] = useState<{ name: string; bytes: Uint8Array; opt: FileOpt; place: LocalPlace | null; replaceId: number | null; why: string } | null>(null);
@@ -259,6 +261,7 @@ export function App() {
         const list = runsFromShare(d);
         if (!list.length) throw new Error("分享資料沒有量測值");
         loadRuns(list, false, withThk);
+        setShareNote({ runId: list[0].id, text: shareSnapshotNoteOf(d) });
         // 還原分享當時選的項目、元件範圍與板序；資料裡已沒有的群組或元件不套用
         const v = viewFromShare(d, list[0]);
         if (v.metric) setMetric(v.metric);
@@ -540,6 +543,11 @@ export function App() {
           )}
           {layer !== "load" && run && calcErr != null && (
             <ErrorCard what={LAYERS.find((l) => l.key === layer)?.label || "分析"} error={calcErr} keep="已載入的資料仍保留，可以重試、換頁或回到「載入資料」。" onRetry={() => setCalcRetry((n) => n + 1)} />
+          )}
+          {layer !== "load" && run && shareNote && shareNote.runId === run.id && (
+            <div className="card" role="status" aria-live="polite" data-testid="share-snapshot-note">
+              <p>{shareNote.text}</p>
+            </div>
           )}
           {layer !== "load" && run && started && calcErr == null && <ScopeBar run={run} scope={scope} setScope={setScope} view={view} />}
           {layer !== "load" && run && calc.pending && (view ? <CalcNote /> : <CalcCard rows={run.rows.length} />)}

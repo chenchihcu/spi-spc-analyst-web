@@ -1,6 +1,7 @@
 /* core/failure-modes.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { areaRatio, geomAssumed, tP, wipeScan } from "./advanced.mjs";
 import { f } from "./analyze.mjs";
+import { fmtP } from "./num-fmt.mjs";
 import { detrend, med, winsor } from "./issues.mjs";
 import { hasSpatialXY, realXY, spatialXY } from "./spatial.mjs";
 import { mean, padReps, pearson } from "./stats-base.mjs";
@@ -60,7 +61,7 @@ function failureModes(st,F,c){
   // 2 堵孔
   {const ev=[],lteG=LTE.map(x=>x.g).filter(g=>!tightAR.includes(g)),cand=[...tightAR,...lteG];if(tightAR.length)ev.push(E("設計",1,`${tightAR.join("、")} 面積比 < 0.75，屬易堵孔開孔`));
     if(lteG.length)ev.push(E("設計",1,`${lteG.join("、")} 轉移效率偏低（孔壁殘留傾向）`,ids(LTE)));
-    if(clog.length)ev.push(E("時間",1,`${clog.map(x=>`${x.g} 擦拭後體積逐片下降 ${f(x.sl,2)}%/片（p = ${f(x.p,4)}）`).join("；")}`));
+    if(clog.length)ev.push(E("時間",1,`${clog.map(x=>`${x.g} 擦拭後體積逐片下降 ${f(x.sl,2)}%/片（p ${fmtP(x.p)}）`).join("；")}`));
     const lc=LOC.filter(x=>x.low&&cand.includes(x.g));if(lc.length)ev.push(E("形狀",1,`${lc.map(x=>x.b+" "+x.g).join("、")} 局部體積／面積偏低`,ids(lc)));
     const hiT=tightAR.filter(g=>GM[g].v>=tv);if(tightAR.length&&hiT.length===tightAR.length)ev.push(E("形狀",-1,"易堵孔群組體積中位數皆達目標以上"));
     M("開孔堵塞（Clogging）","細間距開孔孔壁殘錫累積，擦拭後逐片少錫",ev,!has("volume")?"缺體積欄位":null,null,["R001","R024"])}

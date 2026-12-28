@@ -81,7 +81,7 @@ function DfmCards(props: { run: Run; d: DfmView }) {
               <tr>
                 <th className="num">#</th>
                 <th>元件群組</th>
-                <th className="num">開孔 mm</th>
+                <th className="num">代表開孔 mm</th>
                 <th className="num">鋼板 µm</th>
                 <th className="num">AR</th>
                 <th className="num">寬厚比</th>
@@ -100,7 +100,7 @@ function DfmCards(props: { run: Run; d: DfmView }) {
                   <th scope="row">{x.g}</th>
                   <td className="num">
                     {x.apDim}
-                    <div className="mute small">{x.apSrc}</div>
+                    <div className="mute small">{x.apSrc}{x.sizeKinds > 1 ? ` · 群組共 ${x.sizeKinds} 種焊墊尺寸` : ""}</div>
                   </td>
                   <td className="num">{x.thk}</td>
                   <td className={"num" + (x.ar < 0.66 ? " bad-t" : "")}>{fmt(x.ar, 2)}</td>
@@ -304,7 +304,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
       </div>
       <p className="small" data-testid="aoi-fact">
         <span className="pill">事實</span> 回焊不良焊墊的 SPI {mshort(ac.metric)}平均 {fmt(ac.ngMean, 1)} {u}，良品 {fmt(ac.okMean, 1)} {u}
-        {wp != null ? `（p ${wp < 0.001 ? "< 0.001" : "= " + fmt(wp, 3)}）` : ac.welch ? "（無法檢定）" : ""}。
+        {wp != null ? `（p ${wp < 0.001 ? "< 0.001" : "= " + fmt(wp, 3)}，效應量 Cohen's d = ${ac.welch && ac.welch.d != null && Number.isFinite(ac.welch.d) ? fmt(ac.welch.d, 2) : "∞（組內零變異）"}）` : ac.welch ? "（無法檢定）" : ""}。
       </p>
       <p className="small" data-testid="aoi-infer">
         <span className="pill">推論</span> {sig ? `SPI ${mshort(ac.metric)}能區分回焊良窳，可用來訂規格（信心 中）。` : `SPI ${mshort(ac.metric)}與回焊結果關聯不明顯；回焊不良可能來自置件、回焊或其他量測項目（信心 中）。`}

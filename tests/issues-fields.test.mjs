@@ -258,11 +258,11 @@ test('D-64: 刮刀方向與擦拭週期 p 值校準與呈現', () => {
   const issues = core.detectIssues(st);
   const str = issues.find(x => x.category === '刮刀方向');
   if (str) {
-    assert.match(str.p, /名目 p = .*；?校正後 p = /, '刮刀卡 p 值應顯示名目與校正後 p 值');
+    assert.match(str.p, /名目 p [=<] .*；?校正後 p [=<] /, '刮刀卡 p 值應顯示名目與校正後 p 值');
   }
   const wipe = issues.find(x => x.category === '擦拭週期');
   if (wipe) {
-    assert.match(wipe.p, /名目 p = .*；?校正後 p = /, '擦拭卡 p 值應顯示名目與校正後 p 值');
+    assert.match(wipe.p, /名目 p [=<] .*；?校正後 p [=<] /, '擦拭卡 p 值應顯示名目與校正後 p 值');
   }
 });
 

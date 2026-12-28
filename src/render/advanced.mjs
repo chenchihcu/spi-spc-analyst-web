@@ -1,6 +1,7 @@
 /* render/advanced.mjs */
 import { f } from "../core/core.mjs";
 import { baseOpts, chartCaptionFontPx } from "../next/shell.mjs";
+import { bullseyeLim } from "../../lib/spi-stats-ext.mjs";
 function buildVarianceChartCfg(vc,pal){
   const cols={group:pal.s1,board:pal.s2,figure:pal.warn,within:pal.s3};
   return{
@@ -30,16 +31,7 @@ function buildVarianceChartCfg(vc,pal){
   };
 }
 function buildOffsetBullseyeCfg(oRes,pal){
-  let maxAbs=20;
-  const bump=(x,y)=>{if(Number.isFinite(x))maxAbs=Math.max(maxAbs,Math.abs(x));if(Number.isFinite(y))maxAbs=Math.max(maxAbs,Math.abs(y));};
-  if(oRes.specBox){bump(oRes.specBox.x0,oRes.specBox.y0);bump(oRes.specBox.x1,oRes.specBox.y1);}
-  for(const p of oRes.scatter)bump(p.x,p.y);
-  if(oRes.overall&&oRes.overall.ellipse)for(const p of oRes.overall.ellipse)bump(p.x,p.y);
-  if(oRes.strokeSplit&&oRes.strokeSplit.valid){
-    if(oRes.strokeSplit.fwd&&oRes.strokeSplit.fwd.ellipse)for(const p of oRes.strokeSplit.fwd.ellipse)bump(p.x,p.y);
-    if(oRes.strokeSplit.rev&&oRes.strokeSplit.rev.ellipse)for(const p of oRes.strokeSplit.rev.ellipse)bump(p.x,p.y);
-  }
-  const lim=Math.ceil(maxAbs*1.12);
+  const lim=bullseyeLim(oRes); /* A12：與畫面 SVG 同一軸範圍公式 */
   const datasets=[];
   if(oRes.specBox){
     const b=oRes.specBox;
@@ -88,15 +80,16 @@ function buildOffsetBullseyeCfg(oRes,pal){
   };
 }
 function buildBoardProfileCfg(axisRes,axisLabel,unit,showStroke,pal){
+  /* A12：缺值區帶斷線（spanGaps:false），與畫面 SVG Lines 缺值重起筆一致，不跨缺口連線假裝連續 */
   const labels=axisRes.bins.map(b=>f(b.center,1)+" mm");
   const datasets=[
-    {label:"95% CI 上界",data:axisRes.bins.map(b=>b.ciHi),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:true},
-    {label:"95% CI 下界",data:axisRes.bins.map(b=>b.ciLo),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:true},
-    {label:"區帶均值",data:axisRes.bins.map(b=>b.mean),borderColor:pal.s1,backgroundColor:pal.s1,borderWidth:2,pointRadius:3,spanGaps:true}
+    {label:"95% CI 上界",data:axisRes.bins.map(b=>b.ciHi),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:false},
+    {label:"95% CI 下界",data:axisRes.bins.map(b=>b.ciLo),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:false},
+    {label:"區帶均值",data:axisRes.bins.map(b=>b.mean),borderColor:pal.s1,backgroundColor:pal.s1,borderWidth:2,pointRadius:3,spanGaps:false}
   ];
   if(showStroke){
-    datasets.push({label:"前行程",data:axisRes.bins.map(b=>b.fwdMean),borderColor:pal.s2,borderWidth:1.5,borderDash:[5,3],pointRadius:2,spanGaps:true});
-    datasets.push({label:"後行程",data:axisRes.bins.map(b=>b.revMean),borderColor:pal.warn,borderWidth:1.5,borderDash:[2,2],pointRadius:2,spanGaps:true});
+    datasets.push({label:"前行程",data:axisRes.bins.map(b=>b.fwdMean),borderColor:pal.s2,borderWidth:1.5,borderDash:[5,3],pointRadius:2,spanGaps:false});
+    datasets.push({label:"後行程",data:axisRes.bins.map(b=>b.revMean),borderColor:pal.warn,borderWidth:1.5,borderDash:[2,2],pointRadius:2,spanGaps:false});
   }
   return{
     type:"line",
