@@ -20,7 +20,7 @@ test('[AC-5] 摺疊手機展開時板圖與焊墊資料分在摺線兩側', asyn
   expect(open.sameRow).toBe(true);
   expect(Math.abs((open.foldL + open.foldR) / 2 - 445)).toBeLessThanOrEqual(1);
   expect(open.foldR - open.foldL).toBeGreaterThanOrEqual(24);
-  for (const label of ['1 總覽', '2 單項分析', '4 關聯分析', '比較與報告', '3 板與焊墊細節']) {
+  for (const label of ['1 總覽', '2 單項分析', '4 關聯分析', '3D 錫膏模擬', '比較與報告', '3 板與焊墊細節']) {
     await page.getByRole('button', { name: label }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   }

@@ -12,6 +12,7 @@ iPhone／行動版 Web UI/UX 標準見 `APPLE_IPHONE_WEB_UI_UX_STANDARD.md`（`G
 - 合併到 `main` 就會觸發正式發布；推送／合併授權依本次使用者指示與 `website-ship.md`，本檔不新增授權。
 - PR 含 `cloudflare/migrations/*` 時，先確認遠端 migration 已套用才合併；套用須經使用者核准。
 - GitHub `Test & Build` 在 PR 最新 commit 上成功前不合併，不以本機測試代替。
+- 開出 PR 後持續追蹤 GitHub Checks（不中途交回等待），遇紅燈自行修復重推；於最新 commit 全部 required checks 通過且無衝突時，依授權直接經 GitHub 合併進 `main` 並驗證正式站部署（停止條件見 `.claude/rules/release.md`）。
 - dry-run、推送成功、登入頁版本或未登入的 401，都不能當成「已部署」或「資料庫路徑已驗證」。
 - 不以空提交、改連線設定或手動 `wrangler deploy` 繞過受阻的發布。
 

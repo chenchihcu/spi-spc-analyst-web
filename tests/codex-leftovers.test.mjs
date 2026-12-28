@@ -89,7 +89,7 @@ test("開啟分享連結：畫面回到分享時的項目、群組與元件；�
     assert.equal(scopeSel(d, 1).value, u2);
     const n = run.rows.filter((r) => r.comp === "U2").length;
     assert.match(d.querySelector(".scope .now").textContent, new RegExp(`U2 BGA ∩ 元件 U2.*${n.toLocaleString("zh-Hant")} 筆`));
-    for (const name of ["2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]) {
+    for (const name of ["2 單項分析", "3 板與焊墊細節", "4 關聯分析", "3D 錫膏模擬", "比較與報告"]) {
       btn(d, name).click();
       await until(() => btn(d, name).className.includes("on") || btn(d, name).getAttribute("aria-current"), name);
       await settled(d.defaultView);
