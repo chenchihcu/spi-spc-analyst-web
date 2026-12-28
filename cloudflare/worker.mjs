@@ -140,6 +140,7 @@ async function handleAdminApi(req, repo, user, env) {
   }
   if (req.method !== 'PATCH') return json({ error: '不支援此操作' }, 405);
   let body; try { body = await req.json(); } catch { return json({ error: '請求主體必須為 JSON' }, 400); }
+  if (!body || typeof body !== 'object') return json({ error: '請求主體必須為 JSON 物件' }, 400);
   const target = String(body.user || '').trim().toLowerCase();
   if (!accounts.has(target) || typeof body.isAdmin !== 'boolean') return json({ error: '帳號不存在或角色資料不正確' }, 400);
   const result = await repo.setAdminRole(target, body.isAdmin, user, [...accounts.keys()]);
@@ -438,6 +439,7 @@ async function handleRecordsApi(req, repo, user, env) {
     } catch {
       return json({ error: '請求主體必須為 JSON' }, 400);
     }
+    if (!body || typeof body !== 'object') return json({ error: '請求主體必須為 JSON 物件' }, 400);
     if (body.action === 'set_default_place') {
       return json({ error: '受控座標必須在匯入時明確選取，不能設為自動預設' }, 409);
     }

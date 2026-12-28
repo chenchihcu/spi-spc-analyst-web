@@ -9,6 +9,15 @@ function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*
 const mean=a=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i];return s/a.length}; /* 迴圈累加（與 reduce 同為由左至右，結果相同）：大量資料時快數倍 */
 /* 每個焊墊取第一筆量測當代表（設計值計算用）；不假設每個焊墊在第一片板都有量測 */
 function padReps(R){const m=new Map();for(const r of R){const k=JSON.stringify([r.figure??"",r.pad??""]);if(!m.has(k))m.set(k,r)}return[...m.values()]} // D1：連板同名焊墊在不同子板是不同身分
+/* 焊墊位置的身分：連板同名焊墊在不同子板是不同開孔，跨板統計要分開算。回傳的 of(列) 就是畫面顯示的名稱。
+   每個子板都要有 PAD_POS_MIN 片以上才分開：焊墊位置的能力至少要 5 片，不足時分開會讓整組規則無聲消失，改沿用合併並以 merged 標明。
+   以 st.rows 決定，選群組或單一元件不會改變；選了板範圍時看範圍內的片數。只有一個子板或沒有子板時就是焊墊名稱 */
+const PAD_POS_MIN=5,PAD_POS=new WeakMap();
+function padPosOf(rows){let v=PAD_POS.get(rows);if(v)return v;
+  const by=new Map();for(const r of rows){const k=r.figure??"";let b=by.get(k);if(!b)by.set(k,b=new Set());b.add(r.board)}
+  const multi=by.size>1,split=multi&&[...by.values()].every(b=>b.size>=PAD_POS_MIN);
+  v={of:split?r=>r.figure==null||r.figure===""?r.pad:`${r.pad} · 子板 ${r.figure}`:r=>r.pad,split,merged:multi&&!split};
+  PAD_POS.set(rows,v);return v}
 /* 最小／最大值：與 Math.min(...a)／Math.max(...a) 相同（含 NaN 傳遞與數值轉型），但不展開大陣列（資料量大時展開會堆疊溢位） */
 /* 資料指紋（問題偵測結果快取用）：每列全部欄位（不含衍生的 hpct）混入兩組 32 位元 FNV 雜湊。
    數值以 IEEE-754 位元混入；欄位名與文字值以「首次出現序號」混入，最後再把所有不重複文字依序雜湊一次（同一份資料順序相同，序號就相同） */
@@ -82,8 +91,8 @@ function computeXbarR(st,rows,m,isZeroSd){
   if(n<2||n>10)return{rejected:true,reason:`小子群組 X̄-R 僅支援 n=2~10（目前 n=${n}），n>10 請改用 X̄-S 管制圖`,n,k:0,pts:[],r:[],uclX:NaN,lclX:NaN,uclR:NaN,lclR:NaN,rbar:NaN,sigmaHat:NaN,cl:NaN};
   const mode=st.xrMode||"board",subgroups=[];
   if(mode==="pad"){
-    const padMap=new Map();
-    for(const r of rows){let a=padMap.get(r.pad);if(!a)padMap.set(r.pad,a=[]);a.push(r)}
+    const padMap=new Map(),pos=padPosOf(st.rows||rows).of;
+    for(const r of rows){const p=pos(r);let a=padMap.get(p);if(!a)padMap.set(p,a=[]);a.push(r)}
     for(const[pad,rs]of padMap){
       for(let i=0;i+n<=rs.length;i+=n){
         const chunk=rs.slice(i,i+n),vs=chunk.map(r=>r[m]),subMean=mean(vs),rVal=Math.max(...vs)-Math.min(...vs);
@@ -291,4 +300,4 @@ function nelson(z,allow){
   return{rules:hits.map(h=>({...h,idx:[...h.idx].sort((a,b)=>a-b)})),flag};
 }
 
-export { AIAG_CONSTANTS, FP_F64, FP_U32, NELSON, Phi, SPI_KB_EXPECTED_FP, SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES, SQRT_PI, XBAR_FA, XBAR_FA_AI, adSample, adSampleHash, andersonDarling, betaInc, c4, computeXbarR, erf, erfc, gauss, hotellingT2, invBeta, invF, invPhi, lgamma, applySpiKbRules, setSpiKbRulesLoadError, matInvAndCond, mean, minMax, nelson, padReps, pearson, poly, quant, rng, rowsFingerprint, sd, shapiroWilk, skewKurt, threeWaySigma, updatePadCoverageState, xbarSigTxt };
+export { AIAG_CONSTANTS, FP_F64, FP_U32, NELSON, Phi, SPI_KB_EXPECTED_FP, SPI_KB_RULES_LOAD_ERROR, SPI_KB_RULES_VERSION, SPI_PROCESS_KB_RULES, SQRT_PI, XBAR_FA, XBAR_FA_AI, adSample, adSampleHash, andersonDarling, betaInc, c4, computeXbarR, erf, erfc, gauss, hotellingT2, invBeta, invF, invPhi, lgamma, applySpiKbRules, setSpiKbRulesLoadError, matInvAndCond, mean, minMax, nelson, padPosOf, padReps, pearson, poly, quant, rng, rowsFingerprint, sd, shapiroWilk, skewKurt, threeWaySigma, updatePadCoverageState, xbarSigTxt };

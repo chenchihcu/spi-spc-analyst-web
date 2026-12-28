@@ -40,8 +40,6 @@ export function ItemPage(props: {
   onGroup: (g: string) => void;
   onBoard: (b: string) => void;
   onPad: (k: string) => void;
-  /** 連板：同名焊墊在多個子板 */
-  panel?: boolean;
   bins?: BinsOf;
   onBoardPad?: (board: string, pad: string) => void;
 }) {
@@ -168,7 +166,7 @@ export function ItemPage(props: {
 
       {props.issx && <OverlapCard o={props.issx.overlap} onBoard={props.onBoard} />}
 
-      {props.capx && <CapExtCards panel={props.panel} x={props.capx} nonNormal={<NonNormalCard r={props.nonNormal} mode={props.nnMode} setMode={props.setNnMode} mixed={!!item.cap && item.cap.groups.length > 1} adP={props.capx.normal.adP} />} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} onPad={props.onPad} />}
+      {props.capx && <CapExtCards x={props.capx} nonNormal={<NonNormalCard r={props.nonNormal} mode={props.nnMode} setMode={props.setNnMode} mixed={!!item.cap && item.cap.groups.length > 1} adP={props.capx.normal.adP} />} item={item} boxBy={props.boxBy} setBoxBy={props.setBoxBy} win={props.win} setWin={props.setWin} onBoard={props.onBoard} onPad={props.onPad} />}
 
       {props.ext && (
         <div className="vstack">
@@ -194,7 +192,7 @@ const ppkCurve = (xLim: number, yMax: number) => Array.from({ length: 2 * xLim +
 const nameList = (a: string[]) => a.slice(0, 8).join("、") + (a.length > 8 ? ` 等 ${a.length} 個` : "");
 
 /** 製程能力延伸：常態機率圖、盒鬚圖、焊墊 Ppk 排行、分側 PPM／DPMO、Ca–Pp 四象限、滑動視窗 Ppk（與現行版「製程能力」頁同一組函式） */
-function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void; panel?: boolean }) {
+function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; boxBy: string; setBoxBy: (b: string) => void; win: number; setWin: (w: number) => void; onBoard: (b: string) => void; onPad: (k: string) => void }) {
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
@@ -252,8 +250,9 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
           <p className="small" data-testid="padcpk-summary">
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
+          {x.padCpk.merged && <p className="note small" data-testid="padcpk-merged">有子板不到 5 片，各子板的同名焊墊合併計算，看不出單一位置的差異</p>}
           <p className="mute small">Ppk 用每個焊墊跨板的整體標準差計算</p>
-          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" xTitle="焊墊" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint={"點一下看這個焊墊的板面位置與數值" + (props.panel ? PANEL_HINT : "")} />
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" xTitle="焊墊" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint={"點一下看這個焊墊的板面位置與數值" + (x.padCpk.merged ? PANEL_HINT : "")} />
         </div>
         <div className="card" data-testid="sided">
           <div className="card-head">

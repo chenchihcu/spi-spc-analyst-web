@@ -205,7 +205,8 @@ export interface CapExt {
   boxTotal: number;
   /** 盒子依 Ppk 由低到高排列（有規格時） */
   boxBySpec: boolean;
-  padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
+  /** merged：連板但每個子板不到 5 片，同名焊墊合併計算 */
+  padCpk: { merged: boolean; total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
@@ -244,7 +245,7 @@ export function computeIssueExt(run: Run, scope: Scope, pick: { metric: string; 
 export interface OrientStat { mean: number; sd: number; n: number; ciHalf: number }
 export interface DeepExt {
   metric: string; unit: string; bins: number;
-  ar: { pads: { group: string; pad: string; ar: number; te: number; cv: number; thk: string | number; level: "ng" | "warn" | "ok" }[]; nEst: number; srcs: string[]; single: boolean; lsl: number | null; usl: number | null; tgt: number;
+  ar: { merged: boolean; pads: { group: string; pad: string; ar: number; te: number; cv: number; thk: string | number; level: "ng" | "warn" | "ok" }[]; nEst: number; srcs: string[]; single: boolean; lsl: number | null; usl: number | null; tgt: number;
     groups: { g: string; n: number; nGeo: number; allAssumed: boolean; shape: string; apL: number; apW: number; src: string; thk: string | number; ar: number; asp: number; vol: number; te: number; cv: number; st: string; txt: string }[] };
   orient: { insufficient?: boolean; reason?: string; singleAxisOnly?: boolean; message?: string; dimSource?: string; sqDir?: string; diff?: number; p?: number; cohenD?: number; parallel?: OrientStat; perpendicular?: OrientStat; square?: OrientStat | null };
   bull: { insufficient?: boolean; reason?: string; n?: number; sampled?: boolean; shownCount?: number; specBox?: { x0: number; y0: number; x1: number; y1: number } | null; scatter?: { x: number; y: number; s?: string }[];

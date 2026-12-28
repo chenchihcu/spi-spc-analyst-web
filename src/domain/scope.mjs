@@ -1,7 +1,7 @@
 /* domain/scope.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { specFor } from "../core/advanced.mjs";
 import { f, hpctOf, specReady } from "../core/analyze.mjs";
-import { mean, quant, sd } from "../core/stats-base.mjs";
+import { mean, padPosOf, quant, sd } from "../core/stats-base.mjs";
 import { METRICS, S, isAllGrp, padThk } from "./state.mjs";
 import { cpkVal } from "../../lib/special-fns.mjs";
 /* ---------- 分析範圍：全部元件 → 元件群組 → 單一元件 ----------
@@ -123,12 +123,12 @@ function buildDiagnosticModel(st,selection={}){
 }
 /* 僅解析結構化欄位；不從標題猜位號、板號或量測。模糊焊墊保留全回合。 */
 function diagnosticSource(st,issue){
-  const rows=(st.rows||[]).filter(scopeFilter(st)),bs=[...new Set(rows.map(r=>r.board))],boards=new Set(),parts=new Set(),groups=new Set(),pads=new Set();
+  const rows=(st.rows||[]).filter(scopeFilter(st)),bs=[...new Set(rows.map(r=>r.board))],boards=new Set(),parts=new Set(),groups=new Set(),pads=new Set(),pos=padPosOf(st.rows||[]).of;
   for(const e of issue?.ents||[]){if(e.startsWith("b:"))boards.add(e.slice(2));if(e.startsWith("g:"))groups.add(e.slice(2));if(e.startsWith("p:"))pads.add(e.slice(2));if(e.startsWith("drift:")){const at=bs.indexOf(e.slice(6));if(at>=0)bs.slice(at).forEach(b=>boards.add(b))}}
   if(issue?.go?.board!=null)boards.add(issue.go.board);
   if(issue?.go?.pad!=null)pads.add(String(issue.go.pad));
   if(issue?.go?.group&&!isAllGrp(issue.go.group))groups.add(issue.go.group);
-  for(const p of pads){const matches=rows.filter(r=>String(r.pad)===p&&(!groups.size||groups.has(r.group))&&(!boards.size||boards.has(r.board))),keys=new Set(matches.map(compKeyOf).filter(Boolean));if(keys.size===1)for(const k of keys)parts.add(k)}
+  for(const p of pads){const matches=rows.filter(r=>String(pos(r))===p&&(!groups.size||groups.has(r.group))&&(!boards.size||boards.has(r.board))),keys=new Set(matches.map(compKeyOf).filter(Boolean));if(keys.size===1)for(const k of keys)parts.add(k)}
   const metrics=[issue?.go?.metric,issue?.sig?.k,...(issue?.sig?.ks||[])].filter(m=>METRICS[m]);
   return{issue:issue?.id??null,metric:metrics[0]||st.metric,chart:issue?.go?.tab==="control"?issue.go.chart:null,pad:issue?.go?.pad??null,boards:[...boards].filter(b=>bs.includes(b)),parts:[...parts],groups:[...groups].filter(g=>rows.some(r=>r.group===g))};
 }

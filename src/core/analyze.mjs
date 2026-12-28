@@ -5,7 +5,7 @@ import { laneySigmaZ } from "../../lib/special-fns.mjs";
 import { msaCheck } from "./advanced.mjs";
 import { analyzePauseDecay, calcMoranAndLISA, calcNonNormalCapability, calcPrinterCorrection, filterFalseNelsonR2 } from "./issues.mjs";
 import { buildSpatialPoints, spatialXY } from "./spatial.mjs";
-import { NELSON, Phi, andersonDarling, c4, computeXbarR, mean, nelson, pearson, quant, sd, shapiroWilk, skewKurt, threeWaySigma } from "./stats-base.mjs";
+import { NELSON, Phi, andersonDarling, c4, computeXbarR, mean, nelson, padPosOf, pearson, quant, sd, shapiroWilk, skewKurt, threeWaySigma } from "./stats-base.mjs";
 import { calcCpkVal, classify, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, isNumLim, scopeFilter, scopeSpecGroup } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
 import { f, topList } from "./num-fmt.mjs";
@@ -138,7 +138,7 @@ function analyzeBase(st){
     xs.rejected=true;xs.reason="製程變異為零";
     xs.pts.forEach(p=>{p.ucl=NaN;p.lcl=NaN;p.z=0;});xs.s.forEach(p=>{p.ucl=NaN;p.lcl=NaN;});
   }
-  const pads=[...new Set(rows.map(r=>r.pad))];   // I-MR 的焊墊清單；所選焊墊的 I-MR 在檢視層計算
+  const pads=[...new Set(rows.map(padPosOf(st.rows).of))];   // I-MR 的焊墊清單；所選焊墊的 I-MR 在檢視層計算
   // P' 圖（Laney）：每板焊墊數多、板與板之間本來就有額外變異時，二項式界限會過窄；以標準化值的移動全距估計放大倍數 σz
   const totD=byBoard.reduce((s,b)=>s+b.defects,0),totN=byBoard.reduce((s,b)=>s+b.n,0),pbar=totN?totD/totN:0;
   const pz=byBoard.map(b=>{const sg=Math.sqrt(pbar*(1-pbar)/b.n)||1e-9;return(b.p-pbar)/sg}),sigZ=pbar>0&&pbar<1?laneySigmaZ(pz):1; // B3/B24：Laney σz 單一來源，下限 1 只放寬不收窄
@@ -305,8 +305,8 @@ const nelZero=()=>({flag:new Set(),rules:NELSON.map(r=>({id:r.id,name:r.name,hin
 function analyzeView(st,B){
   const{m,rows,boards,xs,xr,pc,ewma,cuz,isZeroSd}=B;
   // I-MR（單一焊墊）
-  const pads=B.pads,pad=pads.includes(st.pad)?st.pad:pads[0];
-  const padAt=new Map();for(const r of rows)if(r.pad===pad&&!padAt.has(r.board))padAt.set(r.board,r);
+  const pads=B.pads,pad=pads.includes(st.pad)?st.pad:pads[0],pos=padPosOf(st.rows).of;
+  const padAt=new Map();for(const r of rows)if(pos(r)===pad&&!padAt.has(r.board))padAt.set(r.board,r);
   const pv=boards.map(b=>{const r=padAt.get(b);return r?{lab:b,v:r[m]}:null}).filter(Boolean);
   const mr=pv.slice(1).map((p,i)=>Math.abs(p.v-pv[i].v)),mrbar=mr.length?mean(mr):0,iMean=pv.length?mean(pv.map(p=>p.v)):0,sI=isZeroSd?0:mrbar/1.128||1e-9;
   const imr={pad,cl:iMean,rejected:false,reason:"",subgroupWarning:"",ucl:isZeroSd?NaN:iMean+3*sI,lcl:isZeroSd?NaN:iMean-3*sI,mrbar,mrucl:isZeroSd?NaN:3.267*mrbar,pts:pv.map(p=>({...p,z:isZeroSd?0:(p.v-iMean)/sI})),mr:mr.map((v,i)=>({lab:pv[i+1].lab,v}))};

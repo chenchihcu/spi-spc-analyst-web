@@ -7,7 +7,7 @@ import type { TraceInfo } from "../app/trace.mts";
 import type { ChartKind } from "../app/item.mts";
 import { isChartKind } from "../app/item.mts";
 import type { Run, Scope, NonNormalMode, AoiRow, GrrData, AiEntry } from "./engine.mjs";
-import { runFacts, hasSubBoards, spotOfPad, slowError, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, shareSnapshotNoteOf, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
+import { runFacts, spotOfPad, slowError, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, shareSnapshotNoteOf, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
 import { ChartTip } from "./charts.tsx";
 import type { Opened, SavedSpec } from "./cloud.mts";
@@ -686,7 +686,6 @@ export function App() {
                     setBoard(b);
                     go("l3");
                   }}
-                  panel={hasSubBoards(run)}
                   onPad={(k) => {
                     setSpot(spotOfPad(run, scope, metric, k));
                     go("l3");
@@ -702,7 +701,7 @@ export function App() {
               {layer === "l3" && detail && (
                 <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} onOpen3d={() => go("sim3d")} />
               )}
-              {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} panel={hasSubBoards(run)} onPad={(b, p) => { setBoard(b); setSpot(b ? p : spotOfPad(run, scope, "volume", p)); go("l3"); }} />}
+              {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(b ? p : spotOfPad(run, scope, "volume", p)); go("l3"); }} />}
               {layer === "sim3d" && (
                 <Sim3dPage run={run} scope={scope} metric={metric} onMetric={setMetric} board={board} onBoard={setBoard} link={{ key: spot, onPick: setSpot }} />
               )}

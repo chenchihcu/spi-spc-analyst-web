@@ -161,12 +161,13 @@ function buildRows(tab,map,opts={},sub=5){
       if(!Number.isFinite(yi)||!(mi>=1&&mi<=12)||!(di>=1&&di<=dim))return NaN;
     }
     let cleanT=tPart.replace(/上午|am/ig,"").trim();
-    const isPM=/下午|pm/i.test(tPart);
+    const isPM=/下午|pm/i.test(tPart),isAM=/上午|am/i.test(tPart);
     cleanT=cleanT.replace(/下午|pm/ig,"").trim();
     const tTokens=cleanT.split(":");
     if(tTokens.length>=2){
       let h=parseInt(tTokens[0],10);
       if(isPM&&h<12)h+=12;
+      else if(isAM&&h===12)h=0;   /* 12 小時制的上午 12 點是 0 點 */
       tTokens[0]=String(h).padStart(2,"0");
       /* 分鐘／秒未補零（8:5、8:5:3）也要補零，否則 ISO 解析失敗走備援、改用瀏覽器時區而非 Asia/Taipei */
       for(let i=1;i<=2&&i<tTokens.length;i++){const m=tTokens[i].match(/^(\d+)(\.\d+)?$/);if(m)tTokens[i]=m[1].padStart(2,"0")+(m[2]||"");}

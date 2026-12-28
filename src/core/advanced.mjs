@@ -1,7 +1,7 @@
 /* core/advanced.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { strokeOf } from "./runs-compare.mjs";
 import { realXY } from "./spatial.mjs";
-import { mean, minMax, pearson, quant, sd } from "./stats-base.mjs";
+import { mean, minMax, padPosOf, pearson, quant, sd } from "./stats-base.mjs";
 import { betaInc, tTwoTailP } from "../../lib/special-fns.mjs";
 import { calcCpkVal, compKeyOf, hasAnySpec, scopeFilter, stepHLim, stepHpct } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
@@ -83,10 +83,10 @@ function msaCheck(rows,st){const hv=rows.filter(r=>r.height!=null&&r.area!=null&
   return{n:hv.length,derived,med,spread,r:pearson(pred,hv.map(r=>r.volume)),rW:pearson(rp,rv)}}
 function advAnalyze(st,A){const m=A.m,G=st.rows.filter(scopeFilter(st));
   // 焊墊 Cpk 排行
-  const bp={};for(const r of A.rows)(bp[r.pad]=bp[r.pad]||{pad:r.pad,group:r.group,r,v:[]}).v.push(r[m]);
+  const padPos=padPosOf(st.rows).of,bp={};for(const r of A.rows){const pad=padPos(r);(bp[pad]=bp[pad]||{pad,group:r.group,r,v:[]}).v.push(r[m])}
   const padCpk=Object.values(bp).filter(p=>p.v.length>=5).map(p=>{const sp=specFor(p.r,m,st);if(!sp||!hasAnySpec(sp))return null;const mu=mean(p.v),s=sd(p.v);return{pad:p.pad,group:p.group,n:p.v.length,mean:mu,sd:s,cpk:s?calcCpkVal(mu,s,sp):NaN}}).filter(p=>p&&isFinite(p.cpk)).sort((a,b)=>a.cpk-b.cpk);
   // 面積比 × 轉移效率
-  const tp={};for(const r of G)if(r.volume!=null)(tp[r.pad]=tp[r.pad]||{pad:r.pad,group:r.group,r,v:[]}).v.push(r.volume);
+  const tp={};for(const r of G)if(r.volume!=null){const pad=padPos(r);(tp[pad]=tp[pad]||{pad,group:r.group,r,v:[]}).v.push(r.volume)}
   const arPads=Object.values(tp).map(p=>{const a=aperture(p.r,st);return{pad:p.pad,group:p.group,ar:areaRatio(p.r,st),asp:aspectRatio(p.r,st),tmax:maxThkForAR(p.r,st),vol:apVolNL(p.r,st),ap:a,te:mean(p.v),cv:sd(p.v)/mean(p.v)*100,thk:padThk(p.r,st),assumed:geomAssumed(p.r,st),apL:a.L,apW:a.W}});
   /* 開孔幾何只是 0.7 mm 估算的焊墊（geomAssumed）不計入面積比、寬厚比、最大厚度與開孔體積，與 detectIssues 同一規則；全群組皆為估算時為 NaN（顯示「—」） */
   const arGroups=[...new Set(arPads.map(p=>p.group))].map(g=>{const ps=arPads.filter(p=>p.group===g),gs=ps.filter(p=>!p.assumed),geo=gs.length>0,

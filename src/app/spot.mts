@@ -14,6 +14,9 @@ export const spotKeyOf = (r: Row, level: SpotLevel): string => (level === "comp"
 /** 顯示名：有子板時附子板 */
 export const spotLabel = (r: Row, name: string): string => name + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
 
+/** 連板的焊墊統計以「焊墊 · 子板 n」為一個位置（padPosOf），名稱裡已經有子板 */
+const isPosLabel = (r: Row, name: string) => figOf(r) !== "" && spotLabel(r, r.pad) === name;
+
 /** 含子板的鍵拆開；名稱本身（沒有子板）回 null */
 function parseSpot(key: string): { figure: string; level: SpotLevel; name: string } | null {
   if (!key.startsWith("[")) return null;
@@ -24,7 +27,7 @@ function parseSpot(key: string): { figure: string; level: SpotLevel; name: strin
     return null;
   }
 }
-/** 連板時，合併子板的統計圖在提示裡多寫這一句 */
+/** 子板片數不足、同名焊墊合併計算時，統計圖在提示裡多寫這一句 */
 export const PANEL_HINT = "；同名焊墊在多個子板時，開離目標最遠的子板";
 /** 鍵裡的名稱（不含子板），給說明文字與依位號查表用 */
 export const spotName = (key: string): string => parseSpot(key)?.name ?? key;
@@ -38,7 +41,7 @@ export function findSpotRow(rows: Iterable<Row>, key: string, board: string | nu
   }
   let first: Row | undefined;
   for (const r of rows) {
-    if (r.pad !== key && r.comp !== key) continue;
+    if (r.pad !== key && r.comp !== key && !isPosLabel(r, key)) continue;
     if (board == null || r.board === board) return r;
     first ??= r;
   }
@@ -46,14 +49,14 @@ export function findSpotRow(rows: Iterable<Row>, key: string, board: string | nu
 }
 
 /**
- * 只有焊墊名稱的統計（焊墊 Ppk 排行、面積比、問題證據）換成選取鍵。這些統計把同名焊墊跨子板合在一起，
- * 名稱分不出是哪個子板：連板時選平均離目標最遠的那個子板，畫面會寫出子板號。
+ * 只有焊墊名稱的統計（焊墊 Ppk 排行、面積比、問題證據）換成選取鍵。名稱已含子板時就是那個位置；
+ * 子板片數不足而合併時，名稱分不出是哪個子板：選平均離目標最遠的那個子板，畫面會寫出子板號。
  */
 export function worstSpotKey(rows: Iterable<Row>, name: string, metric: string, target: number, board: string | null = null): string {
   if (parseSpot(name)) return name;
   const by = new Map<string, { r: Row; s: number; n: number }>();
   for (const r of rows) {
-    if (r.pad !== name || (board != null && r.board !== board)) continue;
+    if ((r.pad !== name && !isPosLabel(r, name)) || (board != null && r.board !== board)) continue;
     const f = figOf(r), v = r[metric];
     let e = by.get(f);
     if (!e) by.set(f, (e = { r, s: 0, n: 0 }));

@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -217,7 +217,7 @@ function computeControlExtRaw(run, scope, pick) {
  *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
 function computeCapExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
-  const A = analyze(S), m = A.m;
+  const A = analyze(S), m = A.m, padPos = padPosOf(S.rows);
   // 常態機率圖：與現行版相同，最多畫約 500 點
   const all = A.rows.map((r) => r[m]).sort((a, b) => a - b), n = all.length, step = Math.max(1, Math.floor(n / 500)), qq = [];
   for (let i = 0; i < n; i += step) qq.push({ z: invPhi((i + 0.5) / n), v: all[i] });
@@ -229,17 +229,17 @@ function computeCapExtRaw(run, scope, pick) {
   if (pick.boxBy === "group") {
     box = worstFirst(A.groups.map((g) => ({ ...five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)), ppk: calcCpkVal(g.mean, g.sd, specOfGroup(S, g.g, m)) })));
   } else if (pick.boxBy === "pad") {
-    const pm = new Map();
-    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
+    const pm = new Map(), pos = padPos.of;
+    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; const p = pos(r); let a = pm.get(p); if (!a) pm.set(p, (a = [])); a.push(r[m]); }
     box = [];
-    const pg = new Map(A.rows.map((r) => [r.pad, r.group]));
+    const pg = new Map(A.rows.map((r) => [pos(r), r.group]));
     for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false, ppk: calcCpkVal(mean(vals), sd(vals), specOfGroup(S, pg.get(p), m)) }); }
     boxTotal = box.length;
     box = worstFirst(box).slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
   // 焊墊 Ppk 排行（前 15）
   const V = advAnalyze(S, A);
-  const padCpk = { total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
+  const padCpk = { merged: padPos.merged, total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
   // 分側 PPM／DPMO：逐列用該群組的規格，與總覽的超規 % 同一個算法
   const specOfRow = (r) => specOfGroup(S, r.group, m), srows = S.rows.filter((r) => inScopeS(r));
   const sided = formatSidedPpmBlock(computeSidedPpmBlock(srows, null, m, { boards: [...new Set(srows.map((r) => r.board))], specFor: specOfRow }), fmtPpm);
@@ -336,6 +336,7 @@ function computeDeepExtRaw(run, scope, pick) {
   const vs = S.specs.volume, vTgt = specTgtFallback(vs, 100);
   const arReal = V.arPads.filter((p) => !p.assumed);
   const ar = {
+    merged: padPosOf(S.rows).merged,
     pads: arReal.map((p) => ({ group: p.group, pad: p.pad, ar: p.ar, te: p.te, cv: p.cv, thk: p.thk, level: arPadLevel(p, vTgt) })),
     nEst: V.arPads.length - arReal.length,
     srcs: [...new Set(arReal.map((p) => p.ap.src))],
