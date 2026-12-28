@@ -350,6 +350,7 @@ export interface SimViewer {
   turn(rad: number): void;
   tilt(rad: number): void;
   zoom(f: number): void;
+  size(): void;
   check(): { connected: boolean; w: number; h: number; lost: boolean; nan: number; calls: number; alpha: number };
   dispose(): void;
 }

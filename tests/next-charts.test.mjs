@@ -482,8 +482,7 @@ test("第 5c 批 3D 錫膏模擬：先看全部板的地形，單片時預設最
   try {
     const hook = ref.window.SPI_MODULES;
     await until(() => hook.S.runs && hook.S.runs.length === 2 && hook.S.A && hook.S.F && hook.S.F.meta, "範例狀態");
-    btn(d, "3 板與焊墊細節").click();
-    (await until(() => q("sim3d-open"), "3D 卡")).click();
+    btn(d, "3D 錫膏模擬").click();
     // jsdom 沒有 WebGL：要說明原因，讀值與清單照常顯示
     await until(() => d.querySelector("#view3d") && /無法啟用 WebGL/.test(d.querySelector("#view3d").textContent), "沒有 WebGL 的說明", 15000).catch((e) => { throw new Error(e.message + "：" + d.body.textContent.slice(0, 300)); });
     const rows = hook.S.rows, boards = [...new Set(rows.map((r) => r.board))], mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
@@ -503,7 +502,7 @@ test("第 5c 批 3D 錫膏模擬：先看全部板的地形，單片時預設最
       assert.ok(Math.abs(num(tr.children[1].textContent) - (v - p)) < 0.051, c + " 差");
       assert.ok(Math.abs(v - p) <= prev + 1e-9, "差最多的排前面"); prev = Math.abs(v - p);
     }
-    // 零件特寫：三個項目、各焊墊最低到最高、逐板走勢；位置圖選到同一個
+    // 零件特寫：三個項目、各焊墊最低到最高、逐板走勢；切到「3 板與焊墊細節」位置圖選到同一個焊墊
     const c0 = top[0].children[0].textContent;
     top[0].querySelector("button").click();
     const st = await until(() => q("sim3d-stats"), "零件特寫");
@@ -512,12 +511,23 @@ test("第 5c 批 3D 錫膏模擬：先看全部板的地形，單片時預設最
     assert.deepEqual(lines.map((g) => g.dataset.pad).sort(), pads.sort());
     for (const g of lines) { const v = rows.filter((r) => r.pad === g.dataset.pad).map((r) => r.volume); assert.equal(g.getAttribute("aria-label"), `${g.dataset.pad} 平均 ${fmt(mean(v), 1)}，最低 ${fmt(Math.min(...v), 1)}，最高 ${fmt(Math.max(...v), 1)}`); }
     assert.equal(Number(q("sim3d-trend").dataset.points), boards.length);
+    const pickedPad = lines[0].dataset.pad;
     lines[0].dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    const same = await until(() => q("pad") && q("pad").textContent.includes(lines[0].dataset.pad) && q("pad"), "位置圖選到同一個焊墊");
-    assert.ok(same.querySelector("[data-metric=volume]").textContent.includes(fmt(mean(rows.filter((r) => r.pad === lines[0].dataset.pad).map((r) => r.volume)), 1)), "2D 與 3D 的數值相同");
-    // 反過來：點位置圖的焊墊，3D 換成那顆零件
+    btn(d, "3 板與焊墊細節").click();
+    const same = await until(() => q("pad") && q("pad").textContent.includes(pickedPad) && q("pad"), "位置圖選到同一個焊墊");
+    assert.ok(same.querySelector("[data-metric=volume]").textContent.includes(fmt(mean(rows.filter((r) => r.pad === pickedPad).map((r) => r.volume)), 1)), "2D 與 3D 的數值相同");
+    // 反過來：點位置圖的另一個焊墊後切回 3D，3D 換成那顆零件與焊墊
     const other = [...d.querySelectorAll("[data-testid=bmap] .spot")].find((e) => { const k = e.getAttribute("data-key"); return k && !pads.includes(k); });
-    if (other) { other.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); const k = other.getAttribute("data-key"); await until(() => [...d.querySelectorAll("[data-testid=sim3d-ranges] [data-pad][aria-pressed=true]")].some((g) => g.dataset.pad === k), "3D 選到位置圖的焊墊"); }
+    if (other) {
+      const k = other.getAttribute("data-key");
+      other.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      await until(() => q("pad") && q("pad").textContent.includes(k), "2D 選到另一個焊墊");
+      q("detail-open-3d").click();
+      await until(() => [...d.querySelectorAll("[data-testid=sim3d-ranges] [data-pad][aria-pressed=true]")].some((g) => g.dataset.pad === k), "3D 選到位置圖的焊墊");
+    } else {
+      q("detail-open-3d").click();
+      await until(() => d.querySelector("#view3d"), "回到 3D 頁");
+    }
 
     // 焊墊錫膏＋單片：預設最差板
     seg("檢視", "焊墊錫膏").click();

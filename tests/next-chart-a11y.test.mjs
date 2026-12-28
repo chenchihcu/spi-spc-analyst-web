@@ -54,6 +54,17 @@ test("四層畫面的圖：role=img 不含可聚焦元素、可聚焦元素有 r
     btn(d, "4 關聯分析").click();
     await settled(w);
     auditSvgs(d, "4 關聯分析");
+    btn(d, "3D 錫膏模擬").click();
+    const topBtn = await until(() => d.querySelector("[data-testid=sim3d-top] tbody button"), "3D 零件清單");
+    topBtn.click();
+    await until(() => d.querySelector("[data-testid=sim3d-ranges]"), "3D 零件特寫");
+    auditSvgs(d, "3D 錫膏模擬");
+    btn(d, "靠近看焊墊").click();
+    await until(() => d.querySelector("[data-testid=sim3d-prof]") || d.querySelector("[data-testid=sim3d-def]"), "焊墊錫膏");
+    const defBtn = d.querySelector("[data-testid=sim3d-def] tbody button");
+    if (defBtn) defBtn.click();
+    await settled(w);
+    auditSvgs(d, "3D 錫膏模擬（焊墊錫膏）");
   } finally {
     w.close();
   }

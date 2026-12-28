@@ -7,7 +7,6 @@ import { mapFill } from "../app/detail.mts";
 import type { LayoutInfo, IssueExt, StatsList, Run, Scope, LayoutShape } from "./engine.mjs";
 import { layoutShapes } from "./engine.mjs";
 import { StatsCards } from "./deep.tsx";
-import { Sim3dCard } from "./sim3d.tsx";
 import { fmtInt, fmt } from "../app/format.mts";
 import { DiagCards } from "./diag-cards.tsx";
 import type { DiagSel } from "./diag-cards.tsx";
@@ -30,6 +29,7 @@ export function DetailPage(props: {
   stats: StatsList | null;
   run: Run;
   scope: Scope;
+  onOpen3d?: () => void;
 }) {
   const { detail: d } = props;
   // −1 是「全部板」：上一片走到底會回到全部板
@@ -67,6 +67,11 @@ export function DetailPage(props: {
             取消選取 {d.pad.key}
           </button>
         )}
+        {props.onOpen3d && (
+          <button type="button" className="btn sm" onClick={props.onOpen3d} data-testid="detail-open-3d">
+            在 3D 檢視
+          </button>
+        )}
       </div>
 
       <div className="two wide-first">
@@ -74,7 +79,6 @@ export function DetailPage(props: {
         <PadCard detail={d} />
       </div>
 
-      <Sim3dCard run={props.run} scope={props.scope} metric={d.metric} board={d.board ?? null} link={{ level: d.map.level, key: d.pad ? d.pad.key : null, onPick: props.setSpot }} />
       {props.issx && <DiagCards x={props.issx.diag} sel={props.diagSel} setSel={props.setDiagSel} onBoard={props.setBoard} spec={(props.metrics.find((m) => m.key === d.metric) || { spec: null }).spec} unit={d.unit} pfm={props.stats?.pfm ?? null} />}
       {props.stats && <StatsCards s={props.stats} onBoard={props.setBoard} />}
 
