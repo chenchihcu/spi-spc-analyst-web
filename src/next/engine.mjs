@@ -25,10 +25,10 @@ import { parseNumInput } from "../domain/num-parse.mjs";
 import { loadSpiKbRules } from "../infra/kb-rules.mjs";
 import { FULL, isolated, issuesOf, setScope } from "./engine-calc.mjs";
 import { BASE_METRICS, apertureMapOf, tableOf, thkOk } from "./engine-read.mjs";
-import { readMeasure } from "./calc-client.mjs";
-export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, mailFacts, computeNonNormal, computeRelations, computeStatsList, computeView, runFacts } from "./engine-calc.mjs";
+import { ensureIssues, readMeasure } from "./calc-client.mjs";
+export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, mailFacts, computeNonNormal, computeRelations, computeStatsList, computeView, hasSubBoards, runFacts, spotOfPad } from "./engine-calc.mjs";
 export { columnsOf, tableOf } from "./engine-read.mjs";
-export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, calcKeyOf, isBigRuns, prepareIssues } from "./calc-client.mjs";
+export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, calcKeyOf, isBigRuns, isSlow, prepareIssues, slowError, waitLonger } from "./calc-client.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
 loadSpiKbRules();
 
@@ -151,7 +151,8 @@ export async function runFromFile(name, bytes, opt = {}) {
   const place = opt.place || null;
   const thk = Number(opt.stencil);
   const t = await readMeasure(bytes, { name, side: opt.side || "", vendor: "", thk, place, heightUnit: opt.heightUnit, decimalSep: opt.decimalSep, dateOrder: opt.dateOrder, columns: opt.columns, aperture: opt.aperture, geometryPads: opt.geometryPads, apertures: opt.apertures });
-  const run = makeRun(base, t.rows, t.metrics, { ...apertureCfgOf(opt), ...(thkOk(thk) ? { stencil: thk } : {}) }, false);
+  // specSrc 明確寫入：分享連結與匯出都看這個欄位，缺了會被當成沒有規格
+  const run = makeRun(base, t.rows, t.metrics, { specSrc: "sample", ...apertureCfgOf(opt), ...(thkOk(thk) ? { stencil: thk } : {}) }, false);
   run.heightUnit = t.heightUnit;
   if (t.hPct) run.hPctThk = thk;
   if (t.placeCheck) run.placeCheck = t.placeCheck;
@@ -482,12 +483,15 @@ function grrSampleRaw(run) { setScope(run, FULL, {}); return parseGRR(sampleGRR(
  *  kind：iss-md／iss-csv／iss-xlsx／stats-csv／board-csv／def-csv／rep-md 隨分析範圍；dfm-csv／dfm-md／correction-json 為全板；cmp-md 用 opts.cmp 的兩個回合（全板）。
  *  opts：{ metric, src（來源紀錄的工單）, place（已套用的座標檔 {part, rev}）, runName, cmp: {a, b, metric} } */
 export async function exportFile(run, scope, kind, opts = {}) {
+  const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
+  // B18：大量資料的問題清單先在背景算好；要在寫入共用狀態 S 之前等完，等待期間畫面會借用 S
+  if (kind === "cmp-md") { if (opts.cmp) for (const r of [opts.cmp.a, opts.cmp.b]) await ensureIssues(r, FULL); }
+  else await ensureIssues(run, board ? FULL : scope);
   // F06/C10：AI 結論帶產生時 scopeKey/範圍/metric/模型/時間戳記進報告與匯出，不用匯出當下設定冒充
   const aiEntry = opts.ai && typeof opts.ai === "object" && opts.ai.text ? opts.ai : null;
   const aiStamp = aiEntry ? `（產生時範圍：${aiEntry.scopeLabel || aiEntry.scopeKey}；項目：${aiEntry.metric}；模型：${aiEntry.model}；產生時間：${new Date(aiEntry.at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}）` : "";
   S.ai = aiEntry ? `${aiStamp}\n\n${aiEntry.text}` : (typeof opts.ai === "string" ? opts.ai : "");
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
-  const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
   const { rows, sig } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
   S.runPart = (opts.src && opts.src.part) || ""; // 規格料號與這筆紀錄的料號不同時，匯出檔要寫明
   S.A = analyze(S);
@@ -636,6 +640,7 @@ export function aiSetup() {
 }
 /** 經網站的 AI 服務分析：送出範圍內的統計摘要（不含原始量測值），串流回傳 */
 export async function runAi(run, scope, o) {
+  await ensureIssues(run, scope);
   prepAi(run, scope, o.metric);
   const r = await aiAnalyzeStream({ anon: o.anon, runName: run.name, signal: o.signal, onStatus: o.onStatus, onText: o.onText });
   // F06/C10：回傳實際使用的模型（備援切換後以 S.aiModel 為準），供產生時戳記
@@ -676,10 +681,12 @@ export function runsFromShare(d) {
     // 舊連結的量測列可能是修正前的板序
     const rows = orderRows(Array.isArray(r0.rows) ? r0.rows : [], mets);
     const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
-    // B1：分享內容來自別人，規格來源只認 sample 或 part+規格 id；缺失／未知／part 無 id 一律無規格，
-    // 不得讓 setScope 的預設值把示範規格冒充判定規格（中央閘門 fail-closed）
+    // B1：分享內容來自別人，規格來源只認 sample 或 part+規格 id；未知／part 無 id 一律無規格（fail-closed）。
+    // 舊連結沒有這個欄位：以前的本機檔案與範例回合都不寫 specSrc，用的是示範規格，規格值在連結裡；
+    // 有帶規格值、又沒有料號規格資訊時照用並標示為示範規格，連規格值都沒有才算無規格
+    if (cfg.specSrc == null && !cfg.partSpec && !cfg.specsG && cfg.specs && typeof cfg.specs === "object" && Object.keys(cfg.specs).length) cfg.specSrc = "sample";
     if (!(cfg.specSrc === "sample" || (cfg.specSrc === "part" && cfg.partSpec && cfg.partSpec.id))) { cfg.specSrc = "none"; cfg.partSpec = null; cfg.specsG = null; }
-    return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, Boolean(cfg.specSrc === "sample"));
+    return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, false); // 分享回合不是內建範例：載入別的檔案時不能跟著範例一起被移除
   });
 }
 

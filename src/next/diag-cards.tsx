@@ -96,7 +96,7 @@ export function ScatterHACard(props: { sc: IssueExt["scatter"]; onPad?: (board: 
           <p className="small" data-testid="scatter-sub">
             {[sc.derived ? "機台體積由面積×高度計算，相關性不具佐證意義" : Number.isFinite(sc.rHA) ? `體積與高度×面積的組內 r＝${fmt(sc.rHA, 3)}` : "", sc.disclosure].filter(Boolean).join("；")}
           </p>
-          <Scatter xs={pts.map((p) => p[0])} ys={pts.map((p) => p[1])} hl={pts.map((_, i) => i >= sc.ok.length)} xLabel="面積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="高度與面積散佈圖" testid="scatter-ha-chart" ids={ids.map(([b, p]) => `${b} · ${p}`)} onPoint={props.onPad && ids.length === pts.length ? (i) => props.onPad!(ids[i][0], ids[i][1]) : undefined} pointHint="點一下開到這片板的這個焊墊" />
+          <Scatter xs={pts.map((p) => p[0])} ys={pts.map((p) => p[1])} hl={pts.map((_, i) => i >= sc.ok.length)} xLabel="面積 (%)" yLabel={`高度 (${METRICS.height.unit})`} label="高度與面積散佈圖" testid="scatter-ha-chart" ids={ids.map(([b, p]) => `${b} · ${p}`)} onPoint={props.onPad && ids.length === pts.length ? (i) => props.onPad!(ids[i][0], ids[i][2] ?? ids[i][1]) : undefined} pointHint="點一下開到這片板的這個焊墊" />
           <Legend>紅點是不良焊墊</Legend>
         </>
       )}

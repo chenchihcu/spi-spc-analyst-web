@@ -3,16 +3,20 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { errText } from "../app/format.mts";
+import { isSlow, waitLonger } from "./engine.mjs";
 import { ModalFocus } from "./modal-focus.ts"; // ModalFocus 內含 useModalFocus 焦點管理（class 元件不能直接用 hook）
 
-/** 出錯說明與重試 */
+/** 出錯說明與重試；背景計算逾時的錯誤多一個「仍要計算」：放寬等待上限再算一次，一樣在背景，畫面不會停住 */
 export function ErrorCard(props: { what: string; error: unknown; keep: string; retryLabel?: string; onRetry: () => void }) {
+  const slow = isSlow(props.error);
+  const again = (toEnd: boolean) => { if (slow) waitLonger(toEnd); props.onRetry(); };
   return (
     <div className="card" role="alert" data-testid="error-boundary">
       <p className="err">「{props.what}」無法顯示：{errText(props.error)}</p>
       <p className="small">{props.keep}</p>
       <div className="charts">
-        <button type="button" className="btn primary" onClick={props.onRetry}>{props.retryLabel || "重試"}</button>
+        <button type="button" className="btn primary" onClick={() => again(false)}>{props.retryLabel || "重試"}</button>
+        {slow && <button type="button" className="btn" onClick={() => again(true)} data-testid="calc-anyway">仍要計算</button>}
       </div>
     </div>
   );

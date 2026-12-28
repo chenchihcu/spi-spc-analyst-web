@@ -297,7 +297,7 @@ function PairBars(props: { title: string; labels: string[]; a: number[]; b: numb
 function specSource(run: Run) {
   const ps = run.cfg.partSpec as { part?: string; ver?: number; basis?: string } | null | undefined;
   if (run.cfg.specSrc === "part" && ps) return `料號 ${ps.part} 預設規格 v${ps.ver}${ps.basis === "saved" ? "（存檔時保存）" : ps.basis === "today" ? "（目前版本）" : ""}`;
-  return run.sample ? "內建示範規格" : "示範規格（本機檔案）";
+  return run.sample ? "內建示範規格" : "示範規格（非料號規格）";
 }
 
 function ReportDoc(props: { run: Run; trace: TraceInfo; notes: string[]; scope: Scope; view: View; metric: string }) {

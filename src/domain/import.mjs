@@ -18,16 +18,17 @@ function csvTable(text){
   }
   const delim=Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0]||",";
 
-  const rows=[];let row=[],field="",inQuote=false,quoteRow=0;
+  const rows=[];let row=[],field="",inQuote=false,quoteRow=0,line=1; // line：檔案的實際列號，空白列與引號內的換行都算
   for(let i=0;i<clean.length;i++){
     const ch=clean[i];
+    if(ch==="\r"||(ch==="\n"&&clean[i-1]!=="\r"))line++;
     if(inQuote){
       if(ch==='"'){
         if(i+1<clean.length&&clean[i+1]==='"'){field+='"';i++}
         else inQuote=false;
       }else field+=ch;
     }else{
-      if(ch==='"'){inQuote=true;quoteRow=rows.length+1}
+      if(ch==='"'){inQuote=true;quoteRow=line}
       else if(ch===delim){row.push(field.trim());field=""}
       else if(ch==="\r"){
         if(i+1<clean.length&&clean[i+1]==="\n")i++;
