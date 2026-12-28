@@ -18,7 +18,7 @@ function csvTable(text){
   }
   const delim=Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0]||",";
 
-  const rows=[];let row=[],field="",inQuote=false;
+  const rows=[];let row=[],field="",inQuote=false,quoteRow=0;
   for(let i=0;i<clean.length;i++){
     const ch=clean[i];
     if(inQuote){
@@ -27,7 +27,7 @@ function csvTable(text){
         else inQuote=false;
       }else field+=ch;
     }else{
-      if(ch==='"')inQuote=true;
+      if(ch==='"'){inQuote=true;quoteRow=rows.length+1}
       else if(ch===delim){row.push(field.trim());field=""}
       else if(ch==="\r"){
         if(i+1<clean.length&&clean[i+1]==="\n")i++;
@@ -41,6 +41,7 @@ function csvTable(text){
       }else field+=ch;
     }
   }
+  if(inQuote)throw new Error(`CSV 第 ${quoteRow} 列引號未關閉（未閉合引號），後段資料無法可靠解析，請修正檔案後重新匯入`);
   if(field!==""||row.length>0){row.push(field.trim());if(row.some(c=>c!==""))rows.push(row)}
   if(rows.length<2)throw new Error("至少需要標題列與 1 列資料");
   return{head:rows[0],data:rows.slice(1),delim};

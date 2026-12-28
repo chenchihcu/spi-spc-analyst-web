@@ -40,7 +40,7 @@ export function Readout(props: { v: Sim3dView; item: SimItem | null; val: SimVal
   return (
     <div className="subpanel" data-testid="sim3d-read">
       <h3>
-        {it.key} <small>{v.name} · {it.group}{it.kind === "block" ? ` · ${it.n} 個焊墊的平均（最低～最高）` : multi ? "（最低～最高）" : ""}</small>
+        {it.label} <small>{v.name} · {it.group}{it.kind === "block" ? ` · ${it.n} 個焊墊的平均（最低～最高）` : multi ? "（最低～最高）" : ""}</small>
       </h3>
       <dl className="stats">
         <dt>體積</dt>
@@ -107,7 +107,7 @@ export function Profile(props: { v: Sim3dView; item: SimItem | null; val: SimVal
         <h3>焊墊剖面（推估）</h3>
         <Seg label="方向" value={axis} opts={[["X", "X"], ["Y", "Y"]] as const} set={setAxis} />
       </div>
-      <svg ref={ref} className="svgc" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${g.it.key} ${axis} 方向剖面（非等比例）：寬 ${fmt(w, 0)} µm，平均高度 ${fmt(h, 1)} µm${step ? "；階梯區域依區域厚度判定，未畫規格線" : ""}`}>
+      <svg ref={ref} className="svgc" viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${g.it.label} ${axis} 方向剖面（非等比例）：寬 ${fmt(w, 0)} µm，平均高度 ${fmt(h, 1)} µm${step ? "；階梯區域依區域厚度判定，未畫規格線" : ""}`}>
         {yt.ticks.map((t) => (
           <g key={"y" + t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="grid" />
@@ -119,7 +119,7 @@ export function Profile(props: { v: Sim3dView; item: SimItem | null; val: SimVal
         ))}
         <text x={(L + W - R) / 2} y={H - 6} className="atitle" textAnchor="middle">{axis} 方向（µm）</text>
         <text x={13} y={(H - B + T) / 2} className="atitle" textAnchor="middle" transform={`rotate(-90 13 ${(H - B + T) / 2})`}>高度（µm）</text>
-        <rect x={x(off - w / 2)} y={y(h)} width={Math.max(1, x(off + w / 2) - x(off - w / 2))} height={y(0) - y(h)} className="paste3" data-tip={`${g.it.key}\n寬 ${fmt(w, 0)} µm\n平均高度 ${fmt(h, 1)} µm`} />
+        <rect x={x(off - w / 2)} y={y(h)} width={Math.max(1, x(off + w / 2) - x(off - w / 2))} height={y(0) - y(h)} className="paste3" data-tip={`${g.it.label}\n寬 ${fmt(w, 0)} µm\n平均高度 ${fmt(h, 1)} µm`} />
         <rect x={x(-ap / 2)} y={y(g.it.thk)} width={x(ap / 2) - x(-ap / 2)} height={y(0) - y(g.it.thk)} className="ap3" />
         <line x1={L} x2={W - R} y1={y(0)} y2={y(0)} className="axis" />
         {lim.map(([n, u]) => (
@@ -162,11 +162,11 @@ export function Defects(props: { v: Sim3dView; onPick: (i: number) => void }) {
         </thead>
         <tbody>
           {rows.map((d) => (
-            <tr key={d.comp + "|" + d.pad}>
+            <tr key={d.comp + "|" + d.pad + "|" + (d.figure || "")}>
               <td>
                 {d.item != null ? (
-                  <button type="button" className="link" onClick={() => props.onPick(d.item as number)}>{d.pad}</button>
-                ) : d.pad}
+                  <button type="button" className="link" onClick={() => props.onPick(d.item as number)}>{d.pad}{d.figure ? ` · 子板 ${d.figure}` : ""}</button>
+                ) : <>{d.pad}{d.figure ? ` · 子板 ${d.figure}` : ""}</>}
               </td>
               <td>{d.text}</td>
               {multi && <td className="num">{d.n}</td>}

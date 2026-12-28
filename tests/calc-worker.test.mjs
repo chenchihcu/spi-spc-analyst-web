@@ -125,7 +125,7 @@ test("2 萬筆以下走同步，不建立 Worker", async () => {
   });
 });
 
-test("背景不可用、卡死逾時、訊息錯誤都降級同步，不永久等待（清單外高 #7）", async () => {
+test("背景不可用、訊息錯誤降級同步；卡死逾時回 timeout 不自動同步（清單外高 #7、B18）", async () => {
   const E = await loadEngine();
   const silent = (st) => () => ({ postMessage() {}, terminate() { st.n++; } });
   const st = { n: 0 };
@@ -134,7 +134,7 @@ test("背景不可用、卡死逾時、訊息錯誤都降級同步，不永久�
     assert.equal((await E.calcInBackground("computeView", [bigRun(E)], [FULL]).promise).via, "fallback");
   });
   await withWorker(E, silent(st), async () => {
-    assert.equal(await E.prepareIssues(bigRun(E), FULL), "fallback");
+    assert.equal(await E.prepareIssues(bigRun(E), FULL), "timeout", "B18：逾時不得降級同步凍結畫面");
     assert.equal(st.n, 1, "逾時後 terminate 卡死的 Worker");
   }, 50);
   await withWorker(E, () => {

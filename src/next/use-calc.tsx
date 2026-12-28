@@ -68,7 +68,8 @@ export function useCalcs<K extends CalcName>(runs: readonly Run[], jobs: Jobs<K>
       const c = E.calcInBackground(m.name, runs, m.args);
       const done = c.promise.then((r) => {
         if (!alive || r.via === "stale") return;
-        cache.current.set(m.name, { runs, key: m.key, retry, ...(r.via === "worker" ? { value: r.out, err: null } : runSync(m.name, runs, m.args)) });
+        // B18：逾時不自動同步（大資料同步會凍結畫面），揭露錯誤讓使用者重試；其餘 fallback 才同步
+        cache.current.set(m.name, { runs, key: m.key, retry, ...(r.via === "worker" ? { value: r.out, err: null } : r.via === "timeout" ? { value: null, err: new Error("背景計算逾時，已停止；不改用同步計算以免畫面凍結，請按重試") } : runSync(m.name, runs, m.args)) });
       });
       return { cancel: c.cancel, done };
     });

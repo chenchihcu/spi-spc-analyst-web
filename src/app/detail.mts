@@ -11,8 +11,11 @@ import type { AnalysisState, Row, Spec } from "../domain/state.mjs";
 import { availableMetrics } from "./overview.mts";
 
 export interface MapPoint {
-  /** 焊墊座標時是焊墊名稱，只有元件中心座標時是元件位號 */
+  /** 身分鍵：無子板時是焊墊／元件名稱；連板有子板時是 JSON 複合鍵 [figure, level, name]（D1） */
   key: string;
+  /** 顯示名（有子板時含「· 子板 N」） */
+  label: string;
+  figure: string;
   x: number;
   y: number;
   w: number;
@@ -35,6 +38,7 @@ export interface BoardRow { board: string; n: number; mean: number; sd: number; 
 export interface PadValue { key: string; label: string; unit: string; v: number; spec: Spec | null; out: boolean }
 export interface PadDetail {
   key: string;
+  label: string;
   level: "pad" | "comp";
   group: string;
   comp: string;
@@ -84,11 +88,15 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   // 位置圖：與現行版相同，有焊墊座標就用焊墊，否則用元件中心
   const hasPad = A.rows.some(realXY);
   const level: "pad" | "comp" | "none" = hasPad ? "pad" : A.rows.some(compXY) ? "comp" : "none";
-  const keyOf = (r: Row) => (level === "comp" ? r.comp || r.pad : r.pad);
-  // 直方圖清單、散佈點等呼叫端傳的是焊墊名稱；只有元件座標（受控座標匯入）時位置圖的 key 是元件名稱，
-  // 換成該焊墊所屬的元件，位置圖才標得到、單一焊墊區才開得出來（健檢 M8）
-  const pad = padIn != null && level === "comp" && !A.rows.some((r) => keyOf(r) === padIn)
-    ? (() => { const hit = A.rows.find((r) => r.pad === padIn && (board == null || r.board === board)) || A.rows.find((r) => r.pad === padIn); return hit ? keyOf(hit) : padIn; })()
+  const figOf = (r: Row) => (r.figure == null ? "" : String(r.figure));
+  const nameOf = (r: Row) => (level === "comp" ? r.comp || r.pad : r.pad);
+  // D1：連板同名焊墊／元件在不同子板是不同身分，鍵含 figure；無子板維持原名稱鍵（相容既有呼叫端）
+  const keyOf = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), level, nameOf(r)]) : nameOf(r));
+  const labelOf = (r: Row) => nameOf(r) + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
+  // 直方圖清單、散佈點等呼叫端傳的是焊墊名稱；key 不是位置圖身分鍵時（只有元件座標、或連板複合鍵），
+  // 換成該列的身分鍵，位置圖才標得到、單一焊墊區才開得出來（健檢 M8、D1）
+  const pad = padIn != null && !A.rows.some((r) => keyOf(r) === padIn)
+    ? (() => { const hit = A.rows.find((r) => (r.pad === padIn || r.comp === padIn) && (board == null || r.board === board)) || A.rows.find((r) => r.pad === padIn || r.comp === padIn); return hit ? keyOf(hit) : padIn; })()
     : padIn;
   const xyOf = (r: Row) => (level === "comp" ? { x: num(r.componentX), y: num(r.componentY) } : { x: num(r.x), y: num(r.y) });
   const mapRows = level === "none" ? [] : A.rows.filter((r) => (level === "pad" ? realXY(r) : compXY(r)));
@@ -136,7 +144,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const v = avg(e.v.filter(Number.isFinite));
     const t = Math.max(-1, Math.min(1, (v - tgt) / ((span || 1) * 0.6)));
-    points.push({ key: k, x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k), badBoards: badBoards.get(k)?.size ?? 0, codes: [...(codesAt.get(k) ?? [])].sort() });
+    points.push({ key: k, label: labelOf(e.r), figure: figOf(e.r), x, y, w: num(e.r.w) || 0.7, d: num(e.r.d) || 0.7, round: e.r.shape === "round", group: e.r.group, v, t: Number.isFinite(t) ? t : 0, bad: badKeys.has(k), badBoards: badBoards.get(k)?.size ?? 0, codes: [...(codesAt.get(k) ?? [])].sort() });
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
   }
 
@@ -167,6 +175,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     }
     padView = {
       key: pad,
+      label: labelOf(first),
       level: level === "comp" ? "comp" : "pad",
       group: first.group,
       comp: first.comp || "",

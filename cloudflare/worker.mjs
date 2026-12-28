@@ -569,10 +569,13 @@ async function route(req, env) {
   const user = req.headers.get('x-spi-user') || '';
 
   if (path === '/api/records') return handleRecordsApi(req, repo, user, env);
-  if (path === '/api/records/batch-delete') return handleBatchDeleteApi(req, repo, user);
   if (path === '/api/admin/users') return handleAdminApi(req, repo, user, env);
-  if (path === '/api/share') return handleShare(req, repo, user);
-  if (path === '/api/analyze') return handleAnalyze(req, env, user);
+  // BE5：其餘會查管理者身分的路由（batch-delete 權限、share all／撤銷、analyze 管理者額度與設定）
+  // 也須先 bootstrap 初始管理者，與 records/admin 一致；否則初始管理者首請求打這些路由會被誤判非管理者。
+  // bootstrap 只依 env 設定授予 INITIAL_ADMIN_USER（帳號須存在），不依請求內容，跨站請求觸發也無從冒充。
+  if (path === '/api/records/batch-delete') { await bootstrapOnce(repo, env); return handleBatchDeleteApi(req, repo, user); }
+  if (path === '/api/share') { await bootstrapOnce(repo, env); return handleShare(req, repo, user); }
+  if (path === '/api/analyze') { await bootstrapOnce(repo, env); return handleAnalyze(req, env, user); }
   if (path.startsWith('/api/')) return Response.json({ error: '找不到 API' }, { status: 404 });
   // 首頁是新版面（含 ?share=… 分享連結開啟）。舊版主畫面已移除（最後含舊版的 main 是 commit a01cbf8，v10.62.0）：
   // 舊網址 /classic、/classic/、/spi-spc.html 一律轉到首頁，保留查詢字串（舊分享連結 ?share=… 仍可開）。

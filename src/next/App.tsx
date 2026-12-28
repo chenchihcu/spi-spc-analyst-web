@@ -92,17 +92,20 @@ export function App() {
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
   // 大量資料（範圍內超過 2 萬筆）先把問題偵測送背景執行緒算好（健檢 2-2），算好前顯示計算中、不凍結畫面；
   // 2 萬筆以下或背景失敗時走原本同步計算。key 含回合設定，改規格／鋼板等設定會重新準備。
-  const detectKey = run && started ? `${run.id}|${scope.from}-${scope.to}|${JSON.stringify(run.cfg)}|${run.heightUnit || ""}` : "";
+  const [detectRetry, setDetectRetry] = useState(0);
+  const detectKey = run && started ? `${run.id}|${scope.from}-${scope.to}|${JSON.stringify(run.cfg)}|${run.heightUnit || ""}|${detectRetry}` : "";
   const [detectReady, setDetectReady] = useState("");
+  const [detectErr, setDetectErr] = useState("");
   const [detectStage, setDetectStage] = useState("");
-  const detectPending = !!run && started && run.rows.length > WORKER_MIN_ROWS && detectReady !== detectKey;
+  const detectPending = !!run && started && run.rows.length > WORKER_MIN_ROWS && detectReady !== detectKey && detectErr !== detectKey;
   useEffect(() => {
     if (!run || !started || run.rows.length <= WORKER_MIN_ROWS) return;
     let alive = true;
     setDetectStage("");
     prepareIssues(run, scope, (i, n, t) => { if (alive) setDetectStage(`${i}/${n}：${t}`); })
-      .then((via) => { if (alive && via !== "stale") setDetectReady(detectKey); })
-      .catch(() => { if (alive) setDetectReady(detectKey); });
+      // B18：timeout 不進同步計算（會凍結畫面），揭露並提供重試；fallback（背景不可用）才走同步
+      .then((via) => { if (!alive || via === "stale") return; if (via === "timeout") setDetectErr(detectKey); else setDetectReady(detectKey); })
+      .catch(() => { if (alive) setDetectErr(detectKey); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detectKey]);
@@ -283,8 +286,15 @@ export function App() {
         if (v.metric) setMetric(v.metric);
         setScope({ group: v.group, comp: v.comp, from: v.from, to: v.to });
         pendingLayer.current = null;
-        setStarted(true);
-        setLayer("l1");
+        // B1：分享內容無規格（specSrc 已正規化為 none）不得直接進分析以示範規格誤判，停在載入頁套用規格
+        if (list[0].cfg.specSrc === "none") {
+          setStarted(false);
+          setLayer("load");
+          setLoadError("分享內容沒有規格，不能直接判定；請先套用料號規格再開始分析");
+        } else {
+          setStarted(true);
+          setLayer("l1");
+        }
       })
       .catch((e) => setLoadError("無法開啟分享連結：" + (errText(e))));
   }, []);
@@ -606,6 +616,12 @@ export function App() {
           {layer !== "load" && run && detectPending && (
             <div className="card" role="status" aria-live="polite">
               <p>正在偵測問題（{run.rows.length.toLocaleString("zh-Hant")} 筆，背景計算）{detectStage ? ` ${detectStage}` : ""}…</p>
+            </div>
+          )}
+          {layer !== "load" && run && detectErr === detectKey && detectKey !== "" && (
+            <div className="card" role="alert" data-testid="detect-timeout">
+              <p>背景問題偵測逾時，已停止；不改用同步計算以免畫面凍結。</p>
+              <button type="button" className="btn" onClick={() => setDetectRetry((n) => n + 1)}>重試背景偵測</button>
             </div>
           )}
           {layer !== "load" && run && calcErr != null && (

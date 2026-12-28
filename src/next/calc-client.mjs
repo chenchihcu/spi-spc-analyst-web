@@ -1,7 +1,7 @@
 /* 背景計算的主執行緒端（健檢 M10）：回合超過 2 萬筆時，統計計算送背景執行緒，畫面不會停住。
    - 量測列分批送出（每批之間讓出主執行緒），每份只送一次、留在背景；之後只送設定。
    - 一次只送一件，其餘在這裡排隊：操作改變時，還沒開始的舊計算直接取消。
-   - 背景不能用、失敗或逾時都回 fallback，由呼叫端改用同步計算，功能不受影響。 */
+   - 背景不能用或失敗回 fallback 由呼叫端改同步；逾時回 timeout，呼叫端不得自動同步（大資料會凍結畫面），須揭露並讓使用者重試。 */
 import { S } from "../core/core.mjs";
 import { acceptIssues, hasIssues } from "./engine-calc.mjs";
 import { isXlsx, readRows } from "./engine-read.mjs";
@@ -117,7 +117,7 @@ function arm(job) {
   job.timer = setTimeout(() => {
     if (running !== job) return;
     stopWorker(); // 卡死的 Worker 不留，下一件重建
-    finish(job, { via: "fallback" });
+    finish(job, { via: "timeout" }); // B18：逾時不降級同步，避免主執行緒凍結
   }, timeoutMs);
 }
 
@@ -192,11 +192,12 @@ function cancel(job, stop) {
 
 /**
  * 在背景執行 engine-calc.mjs 的一個計算函式。
- * 回傳 { promise, cancel }；promise 得到 { via: "worker", out }、{ via: "fallback" }（改用同步計算）或 { via: "stale" }（已取消）。
+ * 回傳 { promise, cancel }；promise 得到 { via: "worker", out }、{ via: "fallback" }（改用同步計算）、{ via: "timeout" }（逾時，不得自動同步）或 { via: "stale" }（已取消）。
  */
 export function calcInBackground(fn, runs, args) {
   const { job, promise } = request(fn, runs, args);
-  return { promise, cancel: () => cancel(job, false) };
+  // B18：cancel 計算中工作要真的 stop（terminate Worker），不讓舊計算堵住後面的工作
+  return { promise, cancel: () => cancel(job, true) };
 }
 
 /**
@@ -213,6 +214,7 @@ export async function readMeasure(bytes, opt) {
     S.boardInferred = boardInferred; // 與同步讀檔相同：沒有板號欄時記下推定的每板焊墊數
     return { rows, ...out };
   }
+  if (r.via === "timeout") throw new Error("背景讀檔逾時，已停止；不改用同步讀取以免畫面凍結，請重試或改用較小的檔案");
   if (r.err && r.err.asked) throw Object.assign(new Error(r.err.err), r.err.code ? { code: r.err.code } : {});
   return readRows(bytes, opt);
 }
@@ -221,7 +223,7 @@ let detectJob = null;
 /**
  * 大量資料時先在背景執行緒算好問題清單，放進主執行緒的快取（匯出、3D 與 AI 直接取用）。
  * 回傳 "cache"（已有結果）／"sync"（2 萬筆以下，同步路徑）／"worker"（背景算好）／
- * "fallback"（背景不可用或失敗，改同步計算）／"stale"（已被更新的請求取代）。
+ * "fallback"（背景不可用或失敗，改同步計算）／"timeout"（逾時，不得自動同步）／"stale"（已被更新的請求取代）。
  * onStage(i, n, 名稱) 收到 11 階段進度。同一時間只留最新請求（清單外高 #8）。
  */
 export async function prepareIssues(run, scope, onStage) {
