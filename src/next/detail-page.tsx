@@ -8,6 +8,7 @@ import type { LayoutInfo, IssueExt, StatsList, Run, Scope, LayoutShape } from ".
 import { layoutShapes } from "./engine.mjs";
 import { StatsCards } from "./deep.tsx";
 import { fmtInt, fmt } from "../app/format.mts";
+import { spotName } from "../app/spot.mts";
 import { BOARD_MAP_CAP, downsampleNote, sampleIndices } from "../app/downsample.mts";
 import { DiagCards } from "./diag-cards.tsx";
 import type { DiagSel } from "./diag-cards.tsx";
@@ -348,7 +349,7 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
               }
             },
           } as const;
-          const own = real ? real.refs[p.key] : undefined;
+          const own = real ? real.refs[spotName(p.key)] : undefined;
           if (real && own) {
             // 點選範圍仍是整顆元件的方塊，焊墊之間的空隙也點得到
             const xs = own.flatMap((i) => { const s = real.pads[i]; return s.c ? [s.c[0] - s.c[2], s.c[0] + s.c[2]] : (s.q || []).map((q) => q[0]); });

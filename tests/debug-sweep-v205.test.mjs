@@ -1,4 +1,4 @@
-// 除錯巡檢 v10.204.0：六項已重現問題的回歸測試。
+// 除錯巡檢 v10.205.0：六項已重現問題的回歸測試。
 // 1 上午 12 點被讀成中午；2 連板 3D／原始資料點選跳到別的子板；3 3D 畫面露出內部鍵、同名零件分不出子板；
 // 4 背景偵測逾時後改回原範圍算好，警示仍留著；5 群組變異為零時文字出現 undefined；6 API 收到 JSON null 回 503。
 import test from "node:test";
@@ -8,7 +8,7 @@ import { loadEngine } from "./_engine-bundle.mjs";
 import { createCloudHarness } from "./_cloud-harness.mjs";
 import { renderNextHtml } from "../tools/build-next.mjs";
 import { syntheticCsv } from "../tools/ui-responsiveness.mjs";
-import { linkedItem } from "../src/app/sim3d.mts";
+import { simFind } from "../src/app/sim3d.mts";
 import { createCalcHost } from "../src/next/calc-host.mjs";
 
 const FULL = { group: "ALL", comp: null, from: 1, to: 0 };
@@ -62,13 +62,13 @@ test("連板：直方圖、原始資料與 3D 特寫交出的焊墊鍵都指向�
     const part = E.sim3dPart(run, FULL, { boards: all.boards, comp: c2, metric: "volume" });
     assert.equal(part.pads.length, 2);
     for (const p of part.pads) assert.deepEqual(boardsOf(p.key), F2, `${xy}：3D 特寫`);
-    // 跨頁帶過來的鍵：3D 要選到同一個子板的零件；只有焊墊名稱時依目前的板判斷
-    for (const [key, board] of [[raw.key, null], [part.pads[0].key, null], ["U1-1", "P3-2"]]) {
-      const hit = linkedItem(all.model, key, board);
+    // 跨頁帶過來的鍵：3D 要選到同一個子板的零件；統計頁帶的是「焊墊 · 子板 n」
+    for (const key of [raw.key, part.pads[0].key, "U1-1 · 子板 2"]) {
+      const hit = simFind(all.model, key);
       assert.equal(hit.comp, c2, `${xy}：${key}`);
       if (xy === "pad") assert.equal(all.model.items[hit.item].label.endsWith("子板 2"), true);
     }
-    assert.equal(linkedItem(all.model, "不存在", null), null);
+    assert.equal(simFind(all.model, "不存在"), null);
   }
 });
 

@@ -231,7 +231,7 @@ export function PartStats(props: { t: Sim3dTerrain; comp: number }) {
   );
 }
 
-/** 各焊墊在選取的板上的最低～最高（橫條）與平均（圓點）；點一列選這個焊墊 */
+/** 各焊墊在選取的板上的最低～最高（橫條）與平均（圓點）；點一列選這個焊墊。pad 是選取鍵 */
 export function PadRanges(props: { p: Sim3dPart; metric: TerrainMetric; pad: string | null; onPad: (pad: string, item: number) => void }) {
   const { p, metric } = props, [ref, W] = useFitWidth(), RH = 22, L = 84, R = 16, T = 40, B = 6, H = T + p.pads.length * RH + B;
   const lims = [["LSL", p.spec?.lsl], ["USL", p.spec?.usl]].filter((q): q is [string, number] => typeof q[1] === "number" && Number.isFinite(q[1]));

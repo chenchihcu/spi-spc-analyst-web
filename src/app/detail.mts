@@ -9,7 +9,7 @@ import { hasLsl, hasTwoSpec, hasUsl, specTgtFallback } from "../domain/scope.mjs
 import { DEFECTS, METRICS, metricUnit, specOfGroup } from "../domain/state.mjs";
 import type { AnalysisState, Row, Spec } from "../domain/state.mjs";
 import { availableMetrics } from "./overview.mts";
-import { keyMatches, padKey } from "./sim3d.mts";
+import { findSpotRow, spotKeyOf, spotLabel } from "./spot.mts";
 
 export interface MapPoint {
   /** 身分鍵：無子板時是焊墊／元件名稱；連板有子板時是 JSON 複合鍵 [figure, level, name]（D1） */
@@ -50,7 +50,8 @@ export interface PadDetail {
   /** 目前量測項目在各板的值 */
   trend: { board: string; v: number }[];
 }
-export interface RawRow { /** 焊墊身分鍵（連板含子板），點選時用它，不用焊墊名稱 */ key: string; board: string; pad: string; comp: string; group: string; vals: number[]; defects: string[] }
+/** key：點這一列的焊墊時要選的位置（與位置圖同一種鍵） */
+export interface RawRow { key: string; board: string; pad: string; comp: string; group: string; vals: number[]; defects: string[] }
 
 export interface DetailView {
   metric: string;
@@ -90,15 +91,17 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   const hasPad = A.rows.some(realXY);
   const level: "pad" | "comp" | "none" = hasPad ? "pad" : A.rows.some(compXY) ? "comp" : "none";
   const figOf = (r: Row) => (r.figure == null ? "" : String(r.figure));
-  const nameOf = (r: Row) => (level === "comp" ? r.comp || r.pad : r.pad);
+  const mapLevel = level === "comp" ? "comp" : "pad";
   // D1：連板同名焊墊／元件在不同子板是不同身分，鍵含 figure；無子板維持原名稱鍵（相容既有呼叫端）
-  const keyOf = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), level, nameOf(r)]) : nameOf(r));
-  const labelOf = (r: Row) => nameOf(r) + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
-  // 直方圖清單、散佈點等呼叫端傳的是焊墊名稱；key 不是位置圖身分鍵時（只有元件座標、或連板複合鍵），
-  // 換成該列的身分鍵，位置圖才標得到、單一焊墊區才開得出來（健檢 M8、D1）
-  const pad = padIn != null && !A.rows.some((r) => keyOf(r) === padIn)
-    ? (() => { const same = keyMatches(padIn), hit = A.rows.find((r) => same(r) && (board == null || r.board === board)) || A.rows.find(same); return hit ? keyOf(hit) : padIn; })()
-    : padIn;
+  const keyOf = (r: Row) => spotKeyOf(r, mapLevel);
+  const labelOf = (r: Row) => spotLabel(r, mapLevel === "comp" ? r.comp || r.pad : r.pad);
+  // 直方圖清單、散佈點與 3D 選的是焊墊；不是位置圖的鍵時（只有元件座標），換成該列在位置圖上的鍵，
+  // 位置圖才標得到、單一焊墊區才開得出來（健檢 M8、D1）
+  let pad = padIn;
+  if (padIn != null && !A.rows.some((r) => keyOf(r) === padIn)) {
+    const hit = findSpotRow(A.rows, padIn, board);
+    if (hit) pad = keyOf(hit);
+  }
   const xyOf = (r: Row) => (level === "comp" ? { x: num(r.componentX), y: num(r.componentY) } : { x: num(r.x), y: num(r.y) });
   const mapRows = level === "none" ? [] : A.rows.filter((r) => (level === "pad" ? realXY(r) : compXY(r)));
   const tgt = A.hasSpec ? specTgtFallback(A.sp, A.gMean) : A.gMean;
@@ -189,7 +192,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   // 原始資料：選了焊墊看它各板的列；否則選了板看該板；都沒選看範圍內全部
   const rawSrc = padView ? scopeRows : boardOk ? inScope.filter((r) => r.board === boardOk) : inScope;
   const raw = rawSrc.slice(0, RAW_LIMIT).map((r) => ({
-    key: padKey(r),
+    key: keyOf(r),
     board: r.board,
     pad: r.pad,
     comp: r.comp || "",

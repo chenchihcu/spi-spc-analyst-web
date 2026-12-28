@@ -1,4 +1,4 @@
-// 連板的焊墊統計以「子板＋焊墊」為一個位置（v10.204.0，使用者要求針對單一位置焊墊分析製程穩定性）。
+// 連板的焊墊統計以「子板＋焊墊」為一個位置（v10.205.0，使用者要求針對單一位置焊墊分析製程穩定性）。
 // 預期值都由下方 V 的定義手算，不取程式輸出。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -74,4 +74,20 @@ test("沒有子板或只有一個子板時，焊墊維持原名稱", async () =>
     assert.equal(x.padCpk.total, 12);
     assert.ok(x.box.every((b) => /^U1-\d+$/.test(b.lab)));
   }
+});
+
+test("面積比散布：依子板分開；只有合併計算時才提示「開離目標最遠的子板」", async () => {
+  const E = await loadEngine(), ar = (run) => E.computeDeepExt(run, FULL, { metric: "volume", bins: 10, alignBoard: null, rel: "radar" }).ar;
+  const sized = (run) => ({ ...run, rows: run.rows.map((r) => ({ ...r, apl: 0.5, apw: 0.5, apL: 0.5, apW: 0.5, w: 0.5, d: 0.5, shape: "rect", dimAssumed: false })) });
+  const split = ar(sized(panelRun(E, { id: 7 }))), merged = ar(sized(panelRun(E, { panels: 4, id: 8 })));
+  assert.deepEqual([split.merged, split.pads.length], [false, 24]);
+  near(split.pads.find((p) => p.pad === "U1-1 · 子板 2").te, 40, "子板 2 的平均體積");
+  assert.deepEqual([merged.merged, merged.pads.length], [true, 12]);
+});
+
+test("點統計圖的長條：分開時開那個子板，合併時開離目標最遠的子板", async () => {
+  const E = await loadEngine(), sub2 = JSON.stringify(["2", "pad", "U1-1"]);
+  assert.equal(E.spotOfPad(panelRun(E, { id: 9 }), FULL, "volume", "U1-1 · 子板 2"), sub2);
+  assert.equal(E.spotOfPad(panelRun(E, { id: 10 }), FULL, "volume", "U1-1 · 子板 1"), JSON.stringify(["1", "pad", "U1-1"]));
+  assert.equal(E.spotOfPad(panelRun(E, { panels: 4, id: 11 }), FULL, "volume", "U1-1"), sub2);
 });

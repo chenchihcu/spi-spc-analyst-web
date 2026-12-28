@@ -6,6 +6,7 @@
    - 機台體積和 面積 × 高度 對不上的焊墊只標記，不改形狀。 */
 import type { Row, Spec } from "../domain/state.mjs";
 import { SIM3D_CAP, downsampleNote, sampleIndices } from "./downsample.mts";
+import { compSpotKey, findSpotRow, padSpotKey, spotLabel } from "./spot.mts";
 
 /** 焊墊位置從哪裡來 */
 export type PosBasis = "measured" | "gerber" | "gerber-part" | "chip" | "grid";
@@ -131,36 +132,6 @@ const compOf = (r: Row) => (r.comp != null && r.comp !== "" ? String(r.comp) : r
 const figOf = (r: Row) => (r.figure == null ? "" : String(r.figure));
 const padId = (r: Row) => figOf(r) + "\0" + compOf(r) + "\0" + r.pad;
 const compId = (r: Row) => figOf(r) + "\0" + compOf(r);
-// D1：對外身分鍵與板面圖（detail.mts）同一格式，無子板維持原名稱
-export const padKey = (r: Row): string => (figOf(r) ? JSON.stringify([figOf(r), "pad", r.pad]) : r.pad);
-const compKey = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), "comp", compOf(r)]) : compOf(r));
-const figLabel = (r: Row, name: string) => name + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
-
-/** 身分鍵拆成子板與名稱；不是複合鍵時 figure 為 null（只有名稱，分不出子板） */
-export function keyParts(key: string): { figure: string | null; name: string } {
-  try {
-    const a = JSON.parse(key) as unknown[];
-    if (Array.isArray(a) && a.length === 3 && (a[1] === "pad" || a[1] === "comp")) return { figure: String(a[0]), name: String(a[2]) };
-  } catch { /* 一般名稱 */ }
-  return { figure: null, name: key };
-}
-/** 給人看的名稱（畫面與讀屏器不得露出複合鍵） */
-export const keyLabel = (key: string): string => { const k = keyParts(key); return k.name + (k.figure ? ` · 子板 ${k.figure}` : ""); };
-/** 統計頁帶來的是顯示名稱（padPosOf 的「焊墊 · 子板 n」） */
-const isPos = (r: Row, key: string) => figLabel(r, r.pad) === key;
-/** 這一列是不是鍵所指的焊墊或零件；鍵帶子板時子板也要相同 */
-export const keyMatches = (key: string): ((r: Row) => boolean) => { const { figure, name } = keyParts(key); return (r) => ((r.pad === name || r.comp === name) && (figure == null || figOf(r) === figure)) || (figure == null && isPos(r, key)); };
-/** 跨頁帶來的鍵在模型裡是哪一顆零件、哪個焊墊。先比對身分鍵；只有名稱時依目前的板找，沒有才取第一個同名的 */
-export function linkedItem(m: SimModel, key: string, board: string | null): { comp: number; item: number | null } | null {
-  const i = m.items.findIndex((x) => x.kind === "pad" && x.key === key);
-  if (i >= 0) return { comp: m.compOf[i], item: i };
-  const c = m.comps.findIndex((x) => x.key === key);
-  if (c >= 0) return { comp: c, item: null };
-  const { name } = keyParts(key), hit = keyMatches(key);
-  let at: [Row, number] | null = null;
-  for (const e of m.byRow) if (hit(e[0])) { at ||= e; if (board == null || e[0].board === board) { at = e; break; } }
-  return at ? { comp: m.compOf[at[1]], item: m.items[at[1]].kind === "pad" && (at[0].pad === name || isPos(at[0], key)) ? at[1] : null } : null;
-}
 
 /** 找出體積和 面積 × 高度 對不上的焊墊。只有整個檔案的體積都是算出來的時候才有意義；體積另外量測的檔案本來就會有差異，不標 */
 export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: boolean; ratio: Map<string, number>; odd: Map<string, number>; steady: Set<string> } {
@@ -214,7 +185,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         if (i === undefined) {
           i = items.length;
           index.set(cid, i); cids.push(compId(r));
-          items.push({ kind: "block", key: compKey(r), label: figLabel(r, compOf(r)), comp: compOf(r), group: r.group, x: r.componentX as number, y: r.componentY as number, side: 1, n: 0, thk, odd: null, nOdd: 0 });
+          items.push({ kind: "block", key: compSpotKey(r), label: spotLabel(r, compOf(r)), comp: compOf(r), group: r.group, x: r.componentX as number, y: r.componentY as number, side: 1, n: 0, thk, odd: null, nOdd: 0 });
           count.blocks++;
         }
         const b = items[i] as SimBlock;
@@ -222,7 +193,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         if (k != null) { b.nOdd++; b.odd = k; }
       } else {
         i = items.length; cids.push(compId(r));
-        items.push({ kind: "pad", key: padKey(r), label: figLabel(r, r.pad), comp: compOf(r), group: r.group, x: g.x, y: g.y, rot: g.rot, L: g.L, W: g.W, round: g.round, apArea: g.area, padL: g.padL, padW: g.padW, padRound: g.padRound, thk, pos: g.pos, size: g.size, odd: k });
+        items.push({ kind: "pad", key: padSpotKey(r), label: spotLabel(r, r.pad), comp: compOf(r), group: r.group, x: g.x, y: g.y, rot: g.rot, L: g.L, W: g.W, round: g.round, apArea: g.area, padL: g.padL, padW: g.padW, padRound: g.padRound, thk, pos: g.pos, size: g.size, odd: k });
         count.pads++;
         if (g.pos === "measured") count.measured++; else if (g.pos === "gerber") count.gerber++; else if (g.pos === "gerber-part") count.gerberPart++; else if (g.pos === "chip") count.chip++; else count.grid++;
         if (g.size === "assumed") count.sizeAssumed++; else if (g.size === "chip") count.sizeChip++;
@@ -254,6 +225,19 @@ function compsOf(items: SimItem[], cids: string[], drift: Set<string>): { comps:
   });
   comps.forEach((c, k) => { c.x = (ext[k].x0 + ext[k].x1) / 2; c.y = (ext[k].y0 + ext[k].y1) / 2; });
   return { comps, compOf: idx };
+}
+
+/** 跨頁的選取鍵在模型裡是哪一顆零件、哪一個焊墊。模型以方塊代表整顆零件時（只有元件座標），焊墊鍵也找得到它的零件。
+ *  item 是畫出來的焊墊或代表零件的方塊；pad 是要標示的焊墊鍵；選的是零件時兩者為 null。對不到回 null */
+export function simFind(m: SimModel, key: string): { comp: number; item: number | null; pad: string | null } | null {
+  const i = m.items.findIndex((x) => x.kind === "pad" && x.key === key);
+  if (i >= 0) return { comp: m.compOf[i], item: i, pad: key };
+  const c = m.comps.findIndex((x) => x.key === key || x.comp === key);
+  if (c >= 0) return { comp: c, item: null, pad: null };
+  const r = findSpotRow(m.byRow.keys(), key);
+  if (!r) return null;
+  const at = m.byRow.get(r) as number;
+  return { comp: m.compOf[at], item: at, pad: padSpotKey(r) };
 }
 
 /** 全板地形的柱寬（mm）：示意，不壓到隔壁零件 */
@@ -382,7 +366,7 @@ export function terrain(m: SimModel, boards: readonly string[], o: { metric: Ter
   return { cols, metric: o.metric, base: o.base, peers, noPeer };
 }
 
-export interface PartPad { /** 身分鍵（連板含 figure，與板面圖同一格式） */ key: string; pad: string; mean: number; min: number; max: number; minBoard: string; maxBoard: string; badBoards: number; item: number }
+export interface PartPad { /** 選取鍵（連板含子板） */ key: string; pad: string; mean: number; min: number; max: number; minBoard: string; maxBoard: string; badBoards: number; item: number }
 export interface PartView { comp: number; pads: PartPad[]; trend: { board: string; mean: number; min: number; max: number }[]; badBoards: string[] }
 
 /** 每顆零件在每片板的列；第一次用到才整理，之後點零件不必重掃全部量測列 */
@@ -405,7 +389,7 @@ export function partView(m: SimModel, comp: number, boards: readonly string[], m
     for (const r of own.get(b) || []) {
       const i = m.byRow.get(r) as number;
       let p = at.get(r.pad);
-      if (!p) at.set(r.pad, (p = { key: padKey(r), pad: r.pad, mean: NaN, min: Infinity, max: -Infinity, minBoard: "", maxBoard: "", badBoards: 0, item: i, s: 0, n: 0 }));
+      if (!p) at.set(r.pad, (p = { key: padSpotKey(r), pad: r.pad, mean: NaN, min: Infinity, max: -Infinity, minBoard: "", maxBoard: "", badBoards: 0, item: i, s: 0, n: 0 }));
       if (codesOf(r).length) { p.badBoards++; bad = true; }
       const v = r[metric];
       if (!isNum(v)) continue;

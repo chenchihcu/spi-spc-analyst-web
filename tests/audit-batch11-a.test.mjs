@@ -2,7 +2,7 @@
 // B1 無規格分享不得旁路中央閘門：外部 cfg 缺規格來源／料號規格無 id 一律正規化為無規格，
 //    無規格回合不得建立分享包，開啟分享不得直接進分析。
 // D1 連板子板 figure 複合鍵：同名焊墊／元件在不同子板是不同身分，板面圖與代表焊墊不得合併。
-// B18 Worker 逾時回 timeout（呼叫端不得自動同步凍結）；cancel 計算中工作要真的 stop Worker。
+// B18 Worker 逾時回 timeout（呼叫端不得自動同步凍結）；取消的舊計算不得一直堵住新計算。
 // FE7 CSV 未閉合引號拋錯揭露，不得靜默吞掉後段列。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -88,22 +88,24 @@ test("B18：Worker 逾時回 timeout 而非 fallback，呼叫端不自動同步"
   assert.match(app, /timeout/, "prepareIssues 逾時須揭露／重試，不得直接進同步計算");
 });
 
-test("B18：cancel 計算中工作真的 stop Worker，後續工作可重建", async () => {
+test("B18：取消後還在算的舊工作擋住新工作時，收尾時間一到就換掉 Worker", async () => {
+  // #413 審查後改為：取消不立刻換 Worker（量測列與問題清單會不見），有新工作在等、超過收尾時間才換
   const E = await loadEngine();
   let made = 0, terminated = 0;
   const factory = () => { made++; return { postMessage() {}, terminate() { terminated++; } }; };
-  E.__setCalcWorkerFactoryForTest(factory, 5000);
+  const until = async (fn) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > 5000) throw new Error("逾時"); await new Promise((r) => setTimeout(r, 5)); } };
+  E.__setCalcWorkerFactoryForTest(factory, 5000, 30);
   try {
     const base = E.sampleRuns()[0];
     const a = E.calcInBackground("computeView", [base], [FULL]);
-    // 等 pump 把工作送出（load 分批讓出主執行緒）
-    await new Promise((r) => setTimeout(r, 20));
+    await until(() => made === 1);
+    await new Promise((r) => setTimeout(r, 20)); // 等 pump 把工作送出（load 分批讓出主執行緒）
     a.cancel();
-    assert.equal((await a.promise).via, "stale");
-    assert.equal(terminated, 1, "計算中 cancel 必須 terminate Worker");
+    assert.equal((await a.promise).via, "stale", "取消立刻有結果");
+    assert.equal(terminated, 0, "沒有人在等時不換");
     const b = E.calcInBackground("computeView", [base], [FULL]);
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(made, 2, "後續工作重建 Worker，不被舊工作堵住");
+    await until(() => made === 2);
+    assert.equal(terminated, 1, "不回應的舊工作不會一直堵住後面的");
     b.cancel();
     await b.promise;
   } finally { E.__setCalcWorkerFactoryForTest(null); }

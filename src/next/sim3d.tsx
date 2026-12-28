@@ -7,7 +7,8 @@ import { createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } f
 import { useCalc } from "./use-calc.tsx";
 import type { Run, Scope, Sim3dTerrain, Sim3dView, SimColor, SimViewer } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
-import { SIM_STAMP, blockCoverageNote, keyLabel, linkedItem } from "../app/sim3d.mts";
+import { SIM_STAMP, blockCoverageNote, simFind } from "../app/sim3d.mts";
+import { spotName } from "../app/spot.mts";
 import type { TerrainBase, TerrainMetric } from "../app/sim3d.mts";
 import { fmt, errText } from "../app/format.mts";
 import { Defects, Extremes, PartCharts, PartStats, Profile, Readout, Seg } from "./sim3d-part.tsx";
@@ -166,11 +167,10 @@ export function Sim3dPage(props: {
     lastKey.current = lk.key;
     if (lk.key == null && had != null) { setComp(null); setItem(null); setPad(null); }
     if (!model || lk.key == null) return;
-    const hit = linkedItem(model, lk.key, props.board ?? null);
-    if (!hit) return;
-    const c = hit.comp, i = hit.item;
-    setComp(c);
-    if (i != null) { setItem(i); setPad(model.items[i].key); } else if (c !== comp) { setItem(null); setPad(null); }
+    const at = simFind(model, lk.key);
+    if (!at) return;
+    setComp(at.comp);
+    if (at.pad != null) { setItem(at.item); setPad(at.pad); } else if (at.comp !== comp) { setItem(null); setPad(null); }
   }, [model, lk.key]);
   /** 選一顆零件（可再指定焊墊），同步至「3 板與焊墊細節」 */
   const choose = (c: number | null, i: number | null = null, name: string | null = null) => {
@@ -227,7 +227,7 @@ export function Sim3dPage(props: {
     }
   };
   // D9 讀屏播報：檢視模式、資料範圍與目前選到的零件／焊墊
-  const liveText = view ? `${mode === "terrain" ? "全板地形" : "焊墊錫膏"}，${view.name}${comp != null && model && model.comps[comp] ? `，已選零件 ${model.comps[comp].label}${pad ? `，焊墊 ${keyLabel(pad)}` : ""}` : "，未選零件"}` : "";
+  const liveText = view ? `${mode === "terrain" ? "全板地形" : "焊墊錫膏"}，${view.name}${comp != null && model && model.comps[comp] ? `，已選零件 ${model.comps[comp].label}${pad ? `，焊墊 ${spotName(pad)}` : ""}` : "，未選零件"}` : "";
 
   return (
     <section className="page sim3d-page" aria-labelledby="h-sim3d">

@@ -10,6 +10,7 @@ import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
 import { calcCpkVal, specTgtFallback } from "../domain/scope.mjs";
+import { compSpotKey, padSpotKey, worstSpotKey } from "../app/spot.mts";
 
 /** 盒鬚圖的排列：Ppk 由低到高（最差的在前），算不出 Ppk 的排最後、保持資料順序 */
 const worstFirst = (a) => { const v = (b) => (Number.isFinite(b.ppk) ? b.ppk : Infinity); return [...a].sort((x, y) => { const p = v(x), q = v(y); return p === q ? 0 : p - q; }); };
@@ -23,12 +24,24 @@ export function runFacts(run) {
   let f = FACTS.get(run.rows);
   if (f) return f;
   const boards = new Set(), groups = new Set(), comps = new Set();
-  let inferred = null; // 板號是推定的：每板幾個焊墊；以前記在全域，換到別的回合仍沿用上一次匯入的結果
-  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); if (r.boardInferred && !inferred) inferred = r.boardInferredN || 1; }
-  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length, inferred });
+  let subBoards = false, inferred = null; // 板號是推定的：每板幾個焊墊；以前記在全域，換到別的回合仍沿用上一次匯入的結果
+  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); if (r.figure != null && r.figure !== "") subBoards = true; if (r.boardInferred && !inferred) inferred = r.boardInferredN || 1; }
+  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length, inferred, subBoards });
   FACTS.set(run.rows, f);
   return f;
 }
+
+/** 有沒有連板子板（同名焊墊在不同子板是不同位置） */
+export const hasSubBoards = (run) => runFacts(run).subBoards;
+/** 散佈點的 [板號, 焊墊]；有子板時第三個是選取鍵，名稱分不出子板 */
+const pointId = (r) => { const key = padSpotKey(r); return key !== r.pad ? [String(r.board), String(r.pad), key] : [String(r.board), String(r.pad)]; };
+/** 只有焊墊名稱的統計（Ppk 排行、面積比、問題證據）點選時要開哪個位置；見 worstSpotKey */
+export const spotOfPad = isolated((run, scope, metric, pad, board) => {
+  if (!hasSubBoards(run)) return pad;
+  const { rows } = setScope(run, scope, { metric });
+  const inS = rows.filter(inScopeS), r = inS.find((x) => x.pad === pad);
+  return worstSpotKey(inS, pad, metric, r ? specTgtFallback(specOfGroup(S, r.group, metric), mean(inS.filter((x) => x.pad === pad && Number.isFinite(x[metric])).map((x) => x[metric]))) : NaN, board || null);
+});
 
 // 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
 // 只認量測列會在改設定後沿用舊問題卡（健檢 H3），所以再以回合設定（run.cfg）與高度單位的簽章區分。
@@ -272,7 +285,7 @@ function computeIssueExtRaw(run, scope, pick) {
   // 散佈圖：範圍內有高度與面積的焊墊，約畫 1500 點；正常與不良同一個比例抽樣，紅點多寡才看得出實際不良率
   const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), cl = clsOf(S);
   // okIds／badIds：與 ok／bad 同順序的 [板號, 焊墊]，供提示與點選開到該焊墊
-  const sm = scatterSample(hv, (r) => cl(r).length > 0, 1500), xy = (r) => [r.area, r.height], id = (r) => [String(r.board), String(r.pad)];
+  const sm = scatterSample(hv, (r) => cl(r).length > 0, 1500), xy = (r) => [r.area, r.height], id = pointId;
   const scatter = { ok: sm.ok.map(xy), bad: sm.bad.map(xy), okIds: sm.ok.map(id), badIds: sm.bad.map(id), n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: sm.text };
   const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
   // 失效模式交叉比對：全板問題清單的 meta.modes
@@ -323,6 +336,7 @@ function computeDeepExtRaw(run, scope, pick) {
   const vs = S.specs.volume, vTgt = specTgtFallback(vs, 100);
   const arReal = V.arPads.filter((p) => !p.assumed);
   const ar = {
+    merged: padPosOf(S.rows).merged,
     pads: arReal.map((p) => ({ group: p.group, pad: p.pad, ar: p.ar, te: p.te, cv: p.cv, thk: p.thk, level: arPadLevel(p, vTgt) })),
     nEst: V.arPads.length - arReal.length,
     srcs: [...new Set(arReal.map((p) => p.ap.src))],
@@ -349,12 +363,17 @@ function computeDeepExtRaw(run, scope, pick) {
   const offLim = Math.min(lim(S.specs.offx), lim(S.specs.offy));
   const vec = ab && !ab.noCoords ? S.rows.filter((r) => r.board === ab.board && inScopeS(r) && r.offx != null && r.offy != null && realXY(r)).map((r) => ({ x: r.x, y: r.y, dx: r.offx, dy: r.offy, bad: Math.hypot(r.offx, r.offy) > offLim })) : [];
   const align = { rows: alignRows, board: ab ? ab.board : null, vec };
-  // LISA 空間群聚
+  // LISA 空間群聚。同名焊墊在多個子板時核心只留一點，畫在最先出現的座標；選取鍵取座標相同的那個子板
+  const lisaPts = (pts, comp) => {
+    const at = new Map();
+    if (hasSubBoards(run)) for (const r of rows) { const [x, y, name] = comp ? [r.componentX, r.componentY, r.comp || r.pad] : [r.x, r.y, r.pad], k = `${name}\0${x}\0${y}`; if (!at.has(k)) at.set(k, comp ? compSpotKey(r) : padSpotKey(r)); }
+    return pts.map((p) => { const pad = String(p.pad ?? ""), key = at.get(`${pad}\0${p.x}\0${p.y}`); return { x: p.x, y: p.y, quad: p.quad, pad, ...(key ? { key } : {}) }; });
+  };
   let lisa;
   if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
   else {
     const sa = A.spatialAutocorr || { valid: false, reason: "有效座標數不足" };
-    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", sampled: !!sa.sampled, sampledN: sa.sampledN ?? sa.n ?? (sa.lisa || []).length, totalN: sa.totalN ?? sa.n ?? (sa.lisa || []).length, counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad, pad: String(p.pad ?? "") })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
+    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", sampled: !!sa.sampled, sampledN: sa.sampledN ?? sa.n ?? (sa.lisa || []).length, totalN: sa.totalN ?? sa.n ?? (sa.lisa || []).length, counts: sa.counts, pts: lisaPts(sa.lisa || [], sa.coordLevel === "comp") } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
   }
   // 形貌指標（與現行版相同：範圍內全部量測列）
   const R = S.rows;
@@ -375,7 +394,7 @@ function computeDeepExtRaw(run, scope, pick) {
   // 關係圖
   const D = relChartData(S, normalizeRel(pick.rel));
   const rel = D.empty ? { kind: normalizeRel(pick.rel), empty: D.empty } : D.kind === "specScatter"
-    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]), okIds: D.okPts.map((p) => [String(p.r.board), String(p.r.pad)]), badIds: D.badPts.map((p) => [String(p.r.board), String(p.r.pad)]) }
+    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]), okIds: D.okPts.map((p) => pointId(p.r)), badIds: D.badPts.map((p) => pointId(p.r)) }
     : { kind: D.kind, sub: D.sub, msg: D.msg, dims: D.dims, dimLabels: D.dimLabels, series: D.series.map((e) => ({ label: e.label, bad: !!e.bad, raw: e.raw, data: e.data })) };
   return { metric: m, unit: metricUnit(m, S), ar, orient, bull, prof, bins, stroke, wipe, align, lisa, morph, pause, rel };
 }
