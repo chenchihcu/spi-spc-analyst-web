@@ -162,8 +162,9 @@ test("預覽頁：載入 → 填製程資料 → 1 總覽 → 2 單項分析 →
     const btn = (txt) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(txt));
     await until(() => btn("載入範例資料"), "載入頁");
     const steps = [...document.querySelectorAll(".order .step")].map((b) => b.textContent.trim());
-    assert.deepEqual(steps, ["載入資料", "1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]);
+    assert.deepEqual(steps, ["載入資料", "1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "3D 錫膏模擬", "比較與報告"]);
     assert.ok(btn("1 總覽").disabled, "還沒載入時不能進第 1 層");
+    assert.ok(btn("3D 錫膏模擬").disabled, "還沒載入時不能進 3D 錫膏模擬");
     assert.equal(btn("1 總覽").title, "載入資料並開始分析後可用", "停用分頁說明原因");
 
     const { APP_VERSION } = await import("../lib/version.mjs");

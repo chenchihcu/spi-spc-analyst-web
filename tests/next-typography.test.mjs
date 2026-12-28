@@ -101,7 +101,7 @@ test("3D 匯出圖的 canvas 文字用介面字型 token", () => {
   for (const m of src.matchAll(/g\.font = ([^;]+);/g)) assert.match(m[1], /^font\(/, "canvas 字型寫死：" + m[1]);
 });
 
-test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁籤，畫面上每段文字的字級、字重、字型都在規則內", async () => {
+test("逐頁掃描：載入頁、5 個彈出視窗、6 個分析分頁與其頁籤，畫面上每段文字的字級、字重、字型都在規則內", async () => {
   const { JSDOM } = await import("jsdom");
   const { renderNextHtml } = await import("../tools/build-next.mjs");
   const page = await renderNextHtml({ minify: false });
@@ -159,7 +159,7 @@ test("逐頁掃描：載入頁、5 個彈出視窗、5 個分析步驟與其頁�
     btn("填入範例值").click();
     await until(() => btn("③") && !btn("③").disabled, "開始分析");
     btn("③").click();
-    for (const s of ["1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "比較與報告"]) {
+    for (const s of ["1 總覽", "2 單項分析", "3 板與焊墊細節", "4 關聯分析", "3D 錫膏模擬", "比較與報告"]) {
       await until(() => btn(s) && !btn(s).disabled, s);
       btn(s).click();
       await settled(d.defaultView);
