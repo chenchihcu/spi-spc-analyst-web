@@ -105,3 +105,40 @@ test("C2 layout競態：舊檔案選擇晚到不得覆寫新選擇", async () =>
     assert.ok(!card.textContent.includes("slow-old.gtp"), "舊選擇晚到應丟棄");
   } finally { dom.window.close(); }
 });
+
+test("座標清單重查成功後，上一次的讀取失敗訊息要消失；清空料號時也一樣", async () => {
+  let fail = true;
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  const place = { id: "p".repeat(22), kind: "placement", part: "P2", rev: "A", side: "TOP", lifecycle: "active", isDefault: true };
+  const dom = new JSDOM(await renderNextHtml({ minify: false }), {
+    runScripts: "dangerously", url: "https://preview.test/", pretendToBeVisual: true,
+    beforeParse(w) {
+      Object.assign(w, { TextDecoder, Response, DecompressionStream, Blob });
+      Object.defineProperty(w, "crypto", { configurable: true, value: webcrypto });
+      w.fetch = async (u) => {
+        if (!String(u).includes("places_for=")) return json({ records: [], parts: [], me: "a@x.tw", isAdmin: false });
+        return fail ? json({ error: "暫時無法讀取" }, 503) : json({ placements: [place] });
+      };
+    },
+  });
+  const w = dom.window, d = w.document;
+  try {
+    (await until(() => [...d.querySelectorAll("button")].find((b) => b.textContent.trim() === "上傳至雲端"), "上傳按鈕")).click();
+    const modal = await until(() => d.querySelector("[aria-labelledby=h-upload-modal]"), "上傳視窗");
+    const part = [...modal.querySelectorAll(".field")].find((l) => l.textContent.startsWith("產品料號")).querySelector("input");
+    const setPart = (v) => { Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, "value").set.call(part, v); part.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const errText = () => modal.querySelector("p.err")?.textContent || "";
+    setPart("P1");
+    await until(() => errText().includes("座標檔清單讀取失敗"), "讀取失敗訊息");
+    fail = false;
+    setPart("P2");
+    await until(() => modal.querySelector(`option[value="${place.id}"]`), "重查成功的座標檔");
+    assert.equal(errText(), "", "重查成功後不留舊錯誤");
+    fail = true;
+    setPart("P3");
+    await until(() => errText().includes("座標檔清單讀取失敗"), "再次讀取失敗");
+    setPart("");
+    await until(() => modal.textContent.includes("請先填寫產品料號"), "清空料號後的提示");
+    assert.equal(errText(), "", "清空料號後不留舊錯誤");
+  } finally { dom.window.close(); }
+});

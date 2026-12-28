@@ -1,6 +1,6 @@
 /* core/issues-scan.mjs：極端焊墊掃描、檢定界限與擦拭／刮刀週期的模擬校正 */
 import { specFor, wipeScan, tP } from "./advanced.mjs";
-import { sd, pearson } from "./stats-base.mjs";
+import { sd, pearson, padPosOf } from "./stats-base.mjs";
 import { hasTwoSpec, hasLsl, hasUsl } from "../domain/scope.mjs";
 import { specOfGroup } from "../domain/state.mjs";
 import { isoStat, detrend, winsor } from "./issues-stats.mjs";
@@ -8,7 +8,7 @@ import { inv4 } from "./nonnormal.mjs";
 
 /* 掃描單一量測項目：回傳各群組統計（n≥10）與候選（超規，或 |z|≥5 且偏離 ≥ max(0.10×規格寬, 3×解析度)） */
 function isoScan(R,st,k,gIdx){const byG=new Map();if(gIdx){for(const g of Object.keys(gIdx)){const a=gIdx[g].filter(r=>r[k]!=null&&isFinite(r[k]));if(a.length)byG.set(g,a)}}else{for(const r of R){if(r[k]==null||!isFinite(r[k]))continue;let a=byG.get(r.group);if(!a)byG.set(r.group,a=[]);a.push(r)}}
-  const cells=[],cands=[];const hasStep=k==="height"&&st.step&&st.step.on;
+  const pos=padPosOf(R).of,cells=[],cands=[];const hasStep=k==="height"&&st.step&&st.step.on;
   for(const[g,rs]of byG){if(rs.length<10)continue;const S=isoStat(rs.map(r=>r[k]));if(!(S.sg>0))continue;cells.push({g,k,n:rs.length,...S});
     const defSp=specOfGroup(st,g,k);const span=defSp&&hasTwoSpec(defSp)&&defSp.usl>defSp.lsl?defSp.usl-defSp.lsl:NaN;
     const eff=Math.max(isFinite(span)?.10*span:0,3*S.res),lsl=hasLsl(defSp)?defSp.lsl:-Infinity,usl=hasUsl(defSp)?defSp.usl:Infinity,invSg=1/S.sg;
@@ -19,16 +19,16 @@ function isoScan(R,st,k,gIdx){const byG=new Map();if(gIdx){for(const g of Object
       if(over||(Math.abs(z)>=5&&Math.abs(diff)>=eff))grpCands.push({r,g,k,x,z,over,sp,S})}
     if(!grpCands.length)continue;
     /* 跨板同焊墊自身基準複核（D-30）：常態波動或長期跨板偏離焊墊不得誤判為單板突發孤立焊墊 */
-    const candPads=new Set(grpCands.map(c=>c.r.pad)),padVals=new Map(),padOosBoards=new Map();
-    for(const r of rs){if(!candPads.has(r.pad))continue;
-      let a=padVals.get(r.pad);if(!a)padVals.set(r.pad,a=[]);a.push(r[k]);
+    const candPads=new Set(grpCands.map(c=>pos(c.r))),padVals=new Map(),padOosBoards=new Map();
+    for(const r of rs){const p=pos(r);if(!candPads.has(p))continue;
+      let a=padVals.get(p);if(!a)padVals.set(p,a=[]);a.push(r[k]);
       const sp=hasStep?specFor(r,k,st):defSp,x=r[k];
       const ov=hasStep?!!(sp&&((hasLsl(sp)&&x<sp.lsl)||(hasUsl(sp)&&x>sp.usl))):(x<lsl||x>usl);
-      if(ov){let bs=padOosBoards.get(r.pad);if(!bs)padOosBoards.set(r.pad,bs=new Set());bs.add(r.board)}
+      if(ov){let bs=padOosBoards.get(p);if(!bs)padOosBoards.set(p,bs=new Set());bs.add(r.board)}
     }
     const padStat=new Map();
     for(const[p,vs]of padVals){if(vs.length>=5)padStat.set(p,{n:vs.length,S:isoStat(vs),oosB:(padOosBoards.get(p)||new Set()).size})}
-    for(const c of grpCands){const ps=padStat.get(c.r.pad);
+    for(const c of grpCands){const ps=padStat.get(pos(c.r));
       if(ps){const zSelf=ps.S.sg>0?(c.x-ps.S.m)/ps.S.sg:(c.x===ps.S.m?0:Infinity*Math.sign(c.x-ps.S.m));c.zSelf=zSelf;
         if(!c.over){if(Math.abs(zSelf)<3)continue}
         else if(Math.abs(zSelf)<2.5||(ps.oosB>=2&&Math.abs(c.z)<5&&Math.abs(zSelf)<4))continue}

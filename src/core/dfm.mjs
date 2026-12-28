@@ -2,7 +2,7 @@
 import { aperture, areaRatio, aspectRatio, geomAssumed, maxThkForAR } from "./advanced.mjs";
 import { anStore, cacheKeyOf, clsOf, clsSig, f } from "./analyze.mjs";
 import { med, robust } from "./issues.mjs";
-import { mean, minMax, padReps, sd } from "./stats-base.mjs";
+import { mean, minMax, padPosOf, padReps, sd } from "./stats-base.mjs";
 import { calcCpkVal, scopeFilter, scopeIsNarrow, specTgtFallback } from "../domain/scope.mjs";
 import { S, padThk } from "../domain/state.mjs";
 /* ============ DFM 開孔修改建議 ============ */
@@ -10,13 +10,13 @@ import { S, padThk } from "../domain/state.mjs";
 function dfmTable(st){const R=st.rows;if(!R.length)return[];const s=anStore(R),sig=clsSig(st)+cacheKeyOf(st.aperture||null);
   if(!(s.dfm&&s.dfm.sig===sig))s.dfm={sig,res:dfmTable0(st,R,clsOf(st))};return s.dfm.res.slice()}
 function scopedDfmTable(st=S){const D=dfmTable(st);if(!scopeIsNarrow(st))return D;const gs=new Set(st.rows.filter(scopeFilter(st)).map(r=>r.group));return D.filter(d=>gs.has(d.group))}
-function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st.specs.volume,vt=specTgtFallback(sp,100);
+function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st.specs.volume,vt=specTgtFallback(sp,100),pos=padPosOf(R).of;
   return groups.map(g=>{const all=R.filter(r=>r.group===g),one=padReps(all);if(!one.length)return null;
     /* 0.7 mm 估算幾何不計入面積比／寬厚比（與 detectIssues 同一規則）；全群組皆為估算時為 NaN，風險分數不計幾何項 */
     const geo=one.filter(r=>!geomAssumed(r,st)),noGeo=!geo.length,gx=noGeo?one:geo;
     const ar=noGeo?NaN:Math.min(...geo.map(r=>areaRatio(r,st))),asp=noGeo?NaN:Math.min(...geo.map(r=>aspectRatio(r,st))),tmax=noGeo?NaN:Math.min(...geo.map(r=>maxThkForAR(r,st))),thk=Math.max(...one.map(r=>padThk(r,st))),ap=aperture(gx[0],st);
     const tv=all.map(r=>r.volume).filter(v=>v!=null),te=tv.length?mean(tv):NaN,cv=tv.length>1?sd(tv)/te*100:NaN;
-    const pads={};all.forEach(r=>{if(r.volume!=null)(pads[r.pad]=pads[r.pad]||[]).push(r.volume)});
+    const pads={};all.forEach(r=>{if(r.volume==null)return;const p=pos(r);(pads[p]=pads[p]||[]).push(r.volume)});
     const cpks=Object.values(pads).filter(v=>v.length>=5).map(v=>{const{m,s}=robust(v);return calcCpkVal(m,s,sp)}).filter(isFinite),cpk=cpks.length?med(cpks):NaN;
     const cls=all.map(clsF),nd=cls.filter(c=>c.length).length,ppm=nd/all.length*1e6,brg=cls.filter(c=>c.includes("BRG")).length,ins=cls.filter(c=>c.includes("INS")).length;
     const sc={ar:isFinite(ar)?Math.max(0,(.8-ar)/.14)*3:0,asp:isFinite(asp)?Math.max(0,(1.7-asp)/.2)*2:0,te:isFinite(te)?Math.abs(te-vt)/10:0,cv:isFinite(cv)?Math.max(0,(cv-8)/4):0,cpk:isFinite(cpk)?Math.max(0,1.33-cpk)*3:0,d:Math.log10(1+ppm)/2};

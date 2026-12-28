@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -10,6 +10,7 @@ import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
 import { calcCpkVal, specTgtFallback } from "../domain/scope.mjs";
+import { compSpotKey, padSpotKey, worstSpotKey } from "../app/spot.mts";
 
 /** 盒鬚圖的排列：Ppk 由低到高（最差的在前），算不出 Ppk 的排最後、保持資料順序 */
 const worstFirst = (a) => { const v = (b) => (Number.isFinite(b.ppk) ? b.ppk : Infinity); return [...a].sort((x, y) => { const p = v(x), q = v(y); return p === q ? 0 : p - q; }); };
@@ -23,12 +24,24 @@ export function runFacts(run) {
   let f = FACTS.get(run.rows);
   if (f) return f;
   const boards = new Set(), groups = new Set(), comps = new Set();
-  let inferred = null; // 板號是推定的：每板幾個焊墊；以前記在全域，換到別的回合仍沿用上一次匯入的結果
-  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); if (r.boardInferred && !inferred) inferred = r.boardInferredN || 1; }
-  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length, inferred });
+  let subBoards = false, inferred = null; // 板號是推定的：每板幾個焊墊；以前記在全域，換到別的回合仍沿用上一次匯入的結果
+  for (const r of run.rows) { boards.add(r.board); groups.add(r.group); if (r.comp) comps.add(r.comp); if (r.figure != null && r.figure !== "") subBoards = true; if (r.boardInferred && !inferred) inferred = r.boardInferredN || 1; }
+  f = Object.freeze({ boards: Object.freeze([...boards]), groups: Object.freeze([...groups].sort((a, b) => a.localeCompare(b, "zh-Hant", { numeric: true }))), comps: comps.size, pads: run.rows.length, inferred, subBoards });
   FACTS.set(run.rows, f);
   return f;
 }
+
+/** 有沒有連板子板（同名焊墊在不同子板是不同位置） */
+export const hasSubBoards = (run) => runFacts(run).subBoards;
+/** 散佈點的 [板號, 焊墊]；有子板時第三個是選取鍵，名稱分不出子板 */
+const pointId = (r) => { const key = padSpotKey(r); return key !== r.pad ? [String(r.board), String(r.pad), key] : [String(r.board), String(r.pad)]; };
+/** 只有焊墊名稱的統計（Ppk 排行、面積比、問題證據）點選時要開哪個位置；見 worstSpotKey */
+export const spotOfPad = isolated((run, scope, metric, pad, board) => {
+  if (!hasSubBoards(run)) return pad;
+  const { rows } = setScope(run, scope, { metric });
+  const inS = rows.filter(inScopeS), r = inS.find((x) => x.pad === pad);
+  return worstSpotKey(inS, pad, metric, r ? specTgtFallback(specOfGroup(S, r.group, metric), mean(inS.filter((x) => x.pad === pad && Number.isFinite(x[metric])).map((x) => x[metric]))) : NaN, board || null);
+});
 
 // 問題清單快取：量測列 → { 設定簽章 → 問題清單 }。detectIssues 會讀規格、鋼板厚度、刮刀方向、開孔、階梯區等設定，
 // 只認量測列會在改設定後沿用舊問題卡（健檢 H3），所以再以回合設定（run.cfg）與高度單位的簽章區分。
@@ -204,7 +217,7 @@ function computeControlExtRaw(run, scope, pick) {
  *  各塊與現行版「製程能力」頁同一組函式與分組方式。pick：{ metric, boxBy: board|group|pad, win } */
 function computeCapExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
-  const A = analyze(S), m = A.m;
+  const A = analyze(S), m = A.m, padPos = padPosOf(S.rows);
   // 常態機率圖：與現行版相同，最多畫約 500 點
   const all = A.rows.map((r) => r[m]).sort((a, b) => a - b), n = all.length, step = Math.max(1, Math.floor(n / 500)), qq = [];
   for (let i = 0; i < n; i += step) qq.push({ z: invPhi((i + 0.5) / n), v: all[i] });
@@ -216,17 +229,17 @@ function computeCapExtRaw(run, scope, pick) {
   if (pick.boxBy === "group") {
     box = worstFirst(A.groups.map((g) => ({ ...five(g.g, A.rows.filter((r) => r.group === g.g).map((r) => r[m]).filter((v) => v != null && isFinite(v)).sort((a, b) => a - b)), ppk: calcCpkVal(g.mean, g.sd, specOfGroup(S, g.g, m)) })));
   } else if (pick.boxBy === "pad") {
-    const pm = new Map();
-    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; let a = pm.get(r.pad); if (!a) pm.set(r.pad, (a = [])); a.push(r[m]); }
+    const pm = new Map(), pos = padPos.of;
+    for (const r of A.rows) { if (r[m] == null || !isFinite(r[m])) continue; const p = pos(r); let a = pm.get(p); if (!a) pm.set(p, (a = [])); a.push(r[m]); }
     box = [];
-    const pg = new Map(A.rows.map((r) => [r.pad, r.group]));
+    const pg = new Map(A.rows.map((r) => [pos(r), r.group]));
     for (const [p, vals] of pm.entries()) if (vals.length >= 3) { vals.sort((a, b) => a - b); box.push({ lab: p, n: vals.length, min: vals[0], max: vals[vals.length - 1], med: quant(vals, 0.5), q1: quant(vals, 0.25), q3: quant(vals, 0.75), out: false, ppk: calcCpkVal(mean(vals), sd(vals), specOfGroup(S, pg.get(p), m)) }); }
     boxTotal = box.length;
     box = worstFirst(box).slice(0, 30);
   } else box = A.byBoard.map((b) => ({ lab: b.board, n: b.n, min: b.min, max: b.max, med: b.med, q1: b.q1, q3: b.q3, out: A.xOut.has(b.board) }));
   // 焊墊 Ppk 排行（前 15）
   const V = advAnalyze(S, A);
-  const padCpk = { total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
+  const padCpk = { merged: padPos.merged, total: V.padCpk.length, below133: V.padCpk.filter((p) => p.cpk < 1.33).length, top: V.padCpk.slice(0, 15).map((p) => ({ pad: p.pad, cpk: p.cpk, mean: p.mean, sd: p.sd, group: p.group })) };
   // 分側 PPM／DPMO：逐列用該群組的規格，與總覽的超規 % 同一個算法
   const specOfRow = (r) => specOfGroup(S, r.group, m), srows = S.rows.filter((r) => inScopeS(r));
   const sided = formatSidedPpmBlock(computeSidedPpmBlock(srows, null, m, { boards: [...new Set(srows.map((r) => r.board))], specFor: specOfRow }), fmtPpm);
@@ -272,7 +285,7 @@ function computeIssueExtRaw(run, scope, pick) {
   // 散佈圖：範圍內有高度與面積的焊墊，約畫 1500 點；正常與不良同一個比例抽樣，紅點多寡才看得出實際不良率
   const hv = S.heightUnit === "unknown" ? [] : S.rows.filter((r) => inScopeS(r) && r.height != null && r.area != null), cl = clsOf(S);
   // okIds／badIds：與 ok／bad 同順序的 [板號, 焊墊]，供提示與點選開到該焊墊
-  const sm = scatterSample(hv, (r) => cl(r).length > 0, 1500), xy = (r) => [r.area, r.height], id = (r) => [String(r.board), String(r.pad)];
+  const sm = scatterSample(hv, (r) => cl(r).length > 0, 1500), xy = (r) => [r.area, r.height], id = pointId;
   const scatter = { ok: sm.ok.map(xy), bad: sm.bad.map(xy), okIds: sm.ok.map(id), badIds: sm.bad.map(id), n: hv.length, rHA: A.msa && !A.msa.derived ? A.rHA : NaN, derived: !!(A.msa && A.msa.derived), disclosure: sm.text };
   const xo = [...A.xOut], overlap = { both: xo.filter((b) => A.pOut.has(b)), xOnly: xo.filter((b) => !A.pOut.has(b)), pOnly: [...A.pOut].filter((b) => !A.xOut.has(b)), metric: A.m };
   // 失效模式交叉比對：全板問題清單的 meta.modes
@@ -323,6 +336,7 @@ function computeDeepExtRaw(run, scope, pick) {
   const vs = S.specs.volume, vTgt = specTgtFallback(vs, 100);
   const arReal = V.arPads.filter((p) => !p.assumed);
   const ar = {
+    merged: padPosOf(S.rows).merged,
     pads: arReal.map((p) => ({ group: p.group, pad: p.pad, ar: p.ar, te: p.te, cv: p.cv, thk: p.thk, level: arPadLevel(p, vTgt) })),
     nEst: V.arPads.length - arReal.length,
     srcs: [...new Set(arReal.map((p) => p.ap.src))],
@@ -349,12 +363,17 @@ function computeDeepExtRaw(run, scope, pick) {
   const offLim = Math.min(lim(S.specs.offx), lim(S.specs.offy));
   const vec = ab && !ab.noCoords ? S.rows.filter((r) => r.board === ab.board && inScopeS(r) && r.offx != null && r.offy != null && realXY(r)).map((r) => ({ x: r.x, y: r.y, dx: r.offx, dy: r.offy, bad: Math.hypot(r.offx, r.offy) > offLim })) : [];
   const align = { rows: alignRows, board: ab ? ab.board : null, vec };
-  // LISA 空間群聚
+  // LISA 空間群聚。同名焊墊在多個子板時核心只留一點，畫在最先出現的座標；選取鍵取座標相同的那個子板
+  const lisaPts = (pts, comp) => {
+    const at = new Map();
+    if (hasSubBoards(run)) for (const r of rows) { const [x, y, name] = comp ? [r.componentX, r.componentY, r.comp || r.pad] : [r.x, r.y, r.pad], k = `${name}\0${x}\0${y}`; if (!at.has(k)) at.set(k, comp ? compSpotKey(r) : padSpotKey(r)); }
+    return pts.map((p) => { const pad = String(p.pad ?? ""), key = at.get(`${pad}\0${p.x}\0${p.y}`); return { x: p.x, y: p.y, quad: p.quad, pad, ...(key ? { key } : {}) }; });
+  };
   let lisa;
   if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
   else {
     const sa = A.spatialAutocorr || { valid: false, reason: "有效座標數不足" };
-    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", sampled: !!sa.sampled, sampledN: sa.sampledN ?? sa.n ?? (sa.lisa || []).length, totalN: sa.totalN ?? sa.n ?? (sa.lisa || []).length, counts: sa.counts, pts: (sa.lisa || []).map((p) => ({ x: p.x, y: p.y, quad: p.quad, pad: String(p.pad ?? "") })) } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
+    lisa = sa.valid ? { valid: true, moranI: sa.moranI, zScore: sa.zScore, pPerm: sa.pPerm ?? null, sig: !!sa.isSignificant, comp: sa.coordLevel === "comp", sampled: !!sa.sampled, sampledN: sa.sampledN ?? sa.n ?? (sa.lisa || []).length, totalN: sa.totalN ?? sa.n ?? (sa.lisa || []).length, counts: sa.counts, pts: lisaPts(sa.lisa || [], sa.coordLevel === "comp") } : { valid: false, reason: sa.reason || spatialChartUnavailableText().long };
   }
   // 形貌指標（與現行版相同：範圍內全部量測列）
   const R = S.rows;
@@ -375,7 +394,7 @@ function computeDeepExtRaw(run, scope, pick) {
   // 關係圖
   const D = relChartData(S, normalizeRel(pick.rel));
   const rel = D.empty ? { kind: normalizeRel(pick.rel), empty: D.empty } : D.kind === "specScatter"
-    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]), okIds: D.okPts.map((p) => [String(p.r.board), String(p.r.pad)]), badIds: D.badPts.map((p) => [String(p.r.board), String(p.r.pad)]) }
+    ? { kind: D.kind, sub: D.sub, msg: D.msg, ok: D.okPts.map((p) => [p.x, p.y]), bad: D.badPts.map((p) => [p.x, p.y]), okIds: D.okPts.map((p) => pointId(p.r)), badIds: D.badPts.map((p) => pointId(p.r)) }
     : { kind: D.kind, sub: D.sub, msg: D.msg, dims: D.dims, dimLabels: D.dimLabels, series: D.series.map((e) => ({ label: e.label, bad: !!e.bad, raw: e.raw, data: e.data })) };
   return { metric: m, unit: metricUnit(m, S), ar, orient, bull, prof, bins, stroke, wipe, align, lisa, morph, pause, rel };
 }

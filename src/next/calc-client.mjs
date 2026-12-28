@@ -1,7 +1,8 @@
 /* 背景計算的主執行緒端（健檢 M10）：回合超過 2 萬筆時，統計計算送背景執行緒，畫面不會停住。
    - 量測列分批送出（每批之間讓出主執行緒），每份只送一次、留在背景；之後只送設定。
-   - 一次只送一件，其餘在這裡排隊：操作改變時，還沒開始的舊計算直接取消。
-   - 背景不能用或失敗回 fallback 由呼叫端改同步；逾時回 timeout，呼叫端不得自動同步（大資料會凍結畫面），須揭露並讓使用者重試。 */
+   - 一次只送一件，其餘在這裡排隊：操作改變時，還沒開始的舊計算直接取消；正在算的那一件先讓它算完（結果不用），
+     背景與裡面的量測列、問題清單都保留。它擋住新計算超過 STALE_MS 才換掉背景。
+   - 背景不能用或失敗回 fallback 由呼叫端改同步；逾時回 timeout，呼叫端不得自動同步（大資料會凍結畫面），須揭露並讓使用者重試或選「仍要計算」。 */
 import { S } from "../core/core.mjs";
 import { acceptIssues, hasIssues } from "./engine-calc.mjs";
 import { isXlsx, readRows } from "./engine-read.mjs";
@@ -50,7 +51,13 @@ let running = null;
 let seq = 0;
 let genN = 0;
 let factory = null; // 測試注入假 Worker
-let timeoutMs = 30000; // 送出後多久沒有任何回應就當作卡死；問題偵測的階段訊息會重新計時
+/* 送出後多久沒有任何回應就當作卡死；問題偵測的階段訊息會重新計時。
+   較慢的裝置 30 秒可能算不完：逾時後按「重試」放寬到下一級，選「仍要計算」直接到最後一級。放寬後這次開啟網站都沿用 */
+const LIMITS_MS = [30000, 120000, 600000];
+const STALE_MS = 5000; // 已取消、還在算的工作最多再擋住新計算多久
+let limits = LIMITS_MS;
+let staleMs = STALE_MS;
+let level = 0;
 const GEN = new WeakMap(); // 量測列 → 世代編號
 
 /* 背景執行緒跑的就是首頁這一份程式（main.tsx 在沒有畫面的環境改啟動 calc-host），不另外內嵌一份：
@@ -76,8 +83,21 @@ function stopWorker(next = null) {
   if (w && typeof w.terminate === "function") { try { w.terminate(); } catch { /* 已終止 */ } }
 }
 
+/** 逾時的錯誤：code 為 slow，畫面據此提供「重試」與「仍要計算」 */
+export function slowError(what) {
+  const last = level >= limits.length - 1;
+  return Object.assign(new Error(`${what}超過 ${waitText(limits[level])}沒有回應，已停止。${last ? "可以再試一次，或縮小板序範圍、改用筆數較少的檔案" : `可以重試（會等久一點），或選「仍要計算」等到算完（最長 ${waitText(limits[limits.length - 1])}，期間其他操作可以繼續）`}`), { code: "slow" });
+}
+const waitText = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} 分鐘` : `${Math.round(ms / 1000)} 秒`);
+export const isSlow = (e) => !!e && typeof e === "object" && e.code === "slow";
+/** 放寬等待上限：toEnd 直接用最長的一級（仍要計算），否則放寬一級（重試） */
+export function waitLonger(toEnd) {
+  level = toEnd ? limits.length - 1 : Math.min(level + 1, limits.length - 1);
+}
+
 function finish(job, r) {
   clearTimeout(job.timer);
+  clearTimeout(job.staleTimer);
   if (running === job) running = null;
   job.resolve(r);
   pump();
@@ -89,7 +109,7 @@ function onBroken() {
   const jobs = running ? [running, ...queue] : queue;
   running = null;
   queue = [];
-  for (const j of jobs) { clearTimeout(j.timer); j.resolve({ via: "fallback" }); }
+  for (const j of jobs) { clearTimeout(j.timer); clearTimeout(j.staleTimer); j.resolve({ via: "fallback" }); }
 }
 
 function getWorker() {
@@ -99,7 +119,7 @@ function getWorker() {
     w.onmessage = (e) => {
       const d = e.data || {}, job = running;
       if (w !== worker || !job || d.seq !== job.seq) return; // 已取代或逾時的結果直接丟棄
-      if (d.op === "stage") { arm(job); if (job.onStage) job.onStage(d.i, d.n, d.t); return; }
+      if (d.op === "stage") { arm(job); if (job.onStage && !job.stale) job.onStage(d.i, d.n, d.t); return; }
       if (d.op === "part") { arm(job); for (const r of d.part) job.rows.push(r); return; }
       if (d.op === "result" && job.read) { GEN.set(job.rows, job.gen); keep(w, job.gen); }
       finish(job, d.op === "result" ? { via: "worker", out: d.out } : { via: "fallback", err: d });
@@ -118,7 +138,19 @@ function arm(job) {
     if (running !== job) return;
     stopWorker(); // 卡死的 Worker 不留，下一件重建
     finish(job, { via: "timeout" }); // B18：逾時不降級同步，避免主執行緒凍結
-  }, timeoutMs);
+  }, limits[level]);
+}
+
+/** 已取消的工作還在算、後面又有人在等：給它 staleMs 收尾，時間到仍有人在等才換掉背景 */
+function hurry() {
+  const job = running;
+  if (!job || !job.stale || job.staleTimer || !queue.length) return;
+  job.staleTimer = setTimeout(() => {
+    job.staleTimer = null;
+    if (running !== job || !queue.length) return;
+    stopWorker();
+    finish(job, { via: "stale" });
+  }, staleMs);
 }
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
@@ -163,6 +195,7 @@ async function pump() {
   try {
     if (!(await load(w, job.runs))) return; // 換掉背景的那一方已處理這件
     if (running !== job) return;
+    if (job.stale) { finish(job, { via: "stale" }); return; } // 送量測列時就取消了：列留在背景，不必再算
     arm(job);
     if (job.read) w.postMessage({ op: "read", seq: job.seq, gen: job.gen, bytes: job.read.bytes, opt: job.read.opt, size: PART_ROWS });
     else w.postMessage({ op: "call", seq: job.seq, fn: job.fn, base: baseState(), runs: job.runs.map(runRef), args: job.args });
@@ -176,10 +209,11 @@ function request(fn, runs, args, extra) {
   const promise = new Promise((resolve) => { job.resolve = resolve; });
   queue.push(job);
   pump();
+  hurry();
   return { job, promise };
 }
 
-/** 取消：排隊中的移除；計算中的讓它算完但不採用（除非 stop：整個背景換新，不讓它堵住後面的） */
+/** 取消：排隊中的移除；計算中的讓它算完但不採用（見 hurry），stop 時立刻把整個背景換新 */
 function cancel(job, stop) {
   if (queue.includes(job)) {
     queue = queue.filter((j) => j !== job);
@@ -187,6 +221,10 @@ function cancel(job, stop) {
   } else if (running === job && stop) {
     stopWorker();
     finish(job, { via: "stale" });
+  } else if (running === job && !job.stale) {
+    job.stale = true;
+    job.resolve({ via: "stale" });
+    hurry();
   }
 }
 
@@ -196,8 +234,7 @@ function cancel(job, stop) {
  */
 export function calcInBackground(fn, runs, args) {
   const { job, promise } = request(fn, runs, args);
-  // B18：cancel 計算中工作要真的 stop（terminate Worker），不讓舊計算堵住後面的工作
-  return { promise, cancel: () => cancel(job, true) };
+  return { promise, cancel: () => cancel(job, false) };
 }
 
 /**
@@ -214,7 +251,7 @@ export async function readMeasure(bytes, opt) {
     S.boardInferred = boardInferred; // 與同步讀檔相同：沒有板號欄時記下推定的每板焊墊數
     return { rows, ...out };
   }
-  if (r.via === "timeout") throw new Error("背景讀檔逾時，已停止；不改用同步讀取以免畫面凍結，請重試或改用較小的檔案");
+  if (r.via === "timeout") throw slowError("背景讀檔"); // 不改用同步讀取以免畫面凍結
   if (r.err && r.err.asked) throw Object.assign(new Error(r.err.err), r.err.code ? { code: r.err.code } : {});
   return readRows(bytes, opt);
 }
@@ -238,12 +275,27 @@ export async function prepareIssues(run, scope, onStage) {
   return r.via;
 }
 
-/** 測試注入假 Worker 工廠（傳 null 還原）；正式路徑不呼叫 */
-export function __setCalcWorkerFactoryForTest(f, ms) {
+/**
+ * 匯出與 AI 用：問題清單還沒算好時先在背景算，不在主執行緒算（會凍結畫面）。
+ * 例如範圍只選幾片板時匯出全板的 DFM，全板的清單可能還沒算過。背景不能用時照舊同步。
+ */
+export async function ensureIssues(run, scope) {
+  const via = await prepareIssues(run, scope);
+  if (via === "stale") throw new Error("問題偵測被新的操作取代，請再按一次");
+  if (via === "timeout") {
+    waitLonger(true);
+    throw new Error(`問題清單在背景計算太久，已停止。再按一次會等到算完（最長 ${waitText(limits[level])}，期間其他操作可以繼續）`);
+  }
+}
+
+/** 測試注入假 Worker 工廠（傳 null 還原）；正式路徑不呼叫。ms 為逾時（數字或各級陣列），stale 為取消後的收尾時間 */
+export function __setCalcWorkerFactoryForTest(f, ms, stale) {
   factory = f;
-  timeoutMs = ms || 30000;
+  limits = Array.isArray(ms) ? ms : ms ? [ms] : LIMITS_MS;
+  staleMs = stale ?? STALE_MS;
+  level = 0;
   stopWorker();
-  if (running) clearTimeout(running.timer);
+  if (running) { clearTimeout(running.timer); clearTimeout(running.staleTimer); }
   running = null;
   queue = [];
 }

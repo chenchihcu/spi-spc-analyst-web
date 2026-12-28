@@ -1,6 +1,6 @@
 /* core/detect-setup.mjs：問題偵測的準備——索引、快取、不良板界限與產生問題卡的輔助函式 */
 import { hpctOf } from "./analyze.mjs";
-import { mean } from "./stats-base.mjs";
+import { mean, padPosOf } from "./stats-base.mjs";
 import { laneySigmaZ } from "../../lib/special-fns.mjs";
 import { hasTwoSpec, classify } from "../domain/scope.mjs";
 import { padThk, METRICS, metricUnit } from "../domain/state.mjs";
@@ -11,7 +11,7 @@ import { topList } from "./num-fmt.mjs";
 function setupDetect(st){
   const R=st.rows;
   const stOff=!st.step||!st.step.on,baseThk=st.stencil||120;for(const r of R)if(st.heightUnit!=="unknown"&&r.height!=null)r.hpct=hpctOf(r.height,stOff?baseThk:padThk(r,st));else delete r.hpct;
-  const boards=[...new Set(R.map(r=>r.board))],groups=[...new Set(R.map(r=>r.group))],nb=boards.length,nPads=new Set(R.map(r=>r.pad)).size;
+  const boards=[...new Set(R.map(r=>r.board))],groups=[...new Set(R.map(r=>r.group))],nb=boards.length,padPos=padPosOf(R).of,nPads=new Set(R.map(padPos)).size;
   const MS=["volume",st.heightUnit!=="unknown"&&R.some(r=>r.height!=null)?"hpct":null,"area","offx","offy"].filter(k=>k&&R.some(r=>r[k]!=null));
   const lab=k=>METRICS[k].short,u=k=>metricUnit(k,st),isOff=k=>k==="offx"||k==="offy",sgn=v=>v>0?"+":"";
   const spanOf=k=>{const s=st.specs[k];return s&&hasTwoSpec(s)&&s.usl>s.lsl?s.usl-s.lsl:NaN};
@@ -68,5 +68,5 @@ function setupDetect(st){
   const evBars=(title,labels,values,hi,unit,ref)=>({type:"bars",title,labels,values,hi,unit,ref:ref||[]});
   const gRows=new Map(groups.map(g=>[g,[]]));for(const r of R)gRows.get(r.group).push(r);   // 群組索引（列順序與逐群組篩選相同）
   const gmC={},grpMed=k=>gmC[k]||(gmC[k]=groups.map(x=>med(gRows.get(x).map(r=>r[k]).filter(v=>v!=null))));
-  return{st,R,boards,groups,nb,nPads,MS,lab,u,isOff,sgn,spanOf,idx,boardRows,bad,fmtBoards,topList,refOf,subOf,ACT,F,add,bPos,dg,dOf,pOut,boardMeans,evSeries,evBars,gRows,grpMed}}
+  return{st,R,boards,groups,nb,nPads,padPos,MS,lab,u,isOff,sgn,spanOf,idx,boardRows,bad,fmtBoards,topList,refOf,subOf,ACT,F,add,bPos,dg,dOf,pOut,boardMeans,evSeries,evBars,gRows,grpMed}}
 export { setupDetect };

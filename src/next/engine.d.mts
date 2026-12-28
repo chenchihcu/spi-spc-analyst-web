@@ -167,6 +167,16 @@ export function isBigRuns(runs: readonly Run[]): boolean;
 export function calcKeyOf(args: readonly unknown[], idOf: (o: object) => number): string;
 /** 在背景執行 engine-calc 的計算函式；fallback＝背景不能用或失敗（呼叫端改同步），timeout＝逾時（不得自動同步），stale＝已取消 */
 export function calcInBackground(fn: string, runs: readonly Run[], args: readonly unknown[]): { promise: Promise<{ via: "worker"; out: unknown } | { via: "fallback" } | { via: "timeout" } | { via: "stale" }>; cancel: () => void };
+/** 背景計算逾時的錯誤（code 為 slow）：畫面提供「重試」與「仍要計算」 */
+export function slowError(what: string): Error;
+export function isSlow(e: unknown): boolean;
+/** 放寬背景計算的等待上限；toEnd 為 true 時直接用最長的一級 */
+export function waitLonger(toEnd?: boolean): void;
+/** 有沒有連板子板 */
+export function hasSubBoards(run: Run): boolean;
+/** 只有焊墊名稱的統計點選時的選取鍵；連板時是平均離目標最遠的子板 */
+export function spotOfPad(run: Run, scope: Scope, metric: string, pad: string, board?: string | null): string;
+export type PointId = [board: string, pad: string, key?: string];
 /** 大量資料先在背景執行緒算好問題清單進快取；回傳 cache／sync／worker／fallback／timeout／stale */
 export function prepareIssues(run: Run, scope: Scope, onStage?: (i: number, n: number, t: string) => void): Promise<string>;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
@@ -195,7 +205,8 @@ export interface CapExt {
   boxTotal: number;
   /** 盒子依 Ppk 由低到高排列（有規格時） */
   boxBySpec: boolean;
-  padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
+  /** merged：連板但每個子板不到 5 片，同名焊墊合併計算 */
+  padCpk: { merged: boolean; total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;
@@ -216,7 +227,7 @@ export interface FailureMode { name: string; verdict: string; rules: string[]; d
 export interface DiagCell { n: number; bad: number; rate: number | null; missing: number; noSpec: number; partial: number }
 export interface DiagTotal { n: number; bad: number; rate: number | null }
 export interface IssueExt {
-  scatter: { ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; n: number; rHA: number; derived: boolean; disclosure: string };
+  scatter: { ok: [number, number][]; bad: [number, number][]; /** [板號, 焊墊]，有子板時加選取鍵 */ okIds: PointId[]; badIds: PointId[]; n: number; rHA: number; derived: boolean; disclosure: string };
   overlap: { both: string[]; xOnly: string[]; pOnly: string[]; metric: string };
   fm: FailureMode[];
   diag: {
@@ -234,7 +245,7 @@ export function computeIssueExt(run: Run, scope: Scope, pick: { metric: string; 
 export interface OrientStat { mean: number; sd: number; n: number; ciHalf: number }
 export interface DeepExt {
   metric: string; unit: string; bins: number;
-  ar: { pads: { group: string; pad: string; ar: number; te: number; cv: number; thk: string | number; level: "ng" | "warn" | "ok" }[]; nEst: number; srcs: string[]; single: boolean; lsl: number | null; usl: number | null; tgt: number;
+  ar: { merged: boolean; pads: { group: string; pad: string; ar: number; te: number; cv: number; thk: string | number; level: "ng" | "warn" | "ok" }[]; nEst: number; srcs: string[]; single: boolean; lsl: number | null; usl: number | null; tgt: number;
     groups: { g: string; n: number; nGeo: number; allAssumed: boolean; shape: string; apL: number; apW: number; src: string; thk: string | number; ar: number; asp: number; vol: number; te: number; cv: number; st: string; txt: string }[] };
   orient: { insufficient?: boolean; reason?: string; singleAxisOnly?: boolean; message?: string; dimSource?: string; sqDir?: string; diff?: number; p?: number; cohenD?: number; parallel?: OrientStat; perpendicular?: OrientStat; square?: OrientStat | null };
   bull: { insufficient?: boolean; reason?: string; n?: number; sampled?: boolean; shownCount?: number; specBox?: { x0: number; y0: number; x1: number; y1: number } | null; scatter?: { x: number; y: number; s?: string }[];
@@ -244,10 +255,10 @@ export interface DeepExt {
   stroke: { labels: string[]; fromField: boolean; why: string; ma: number; mb: number; ea: number; eb: number; t: number; df: number; p: number; d: number };
   wipe: { N: number; p: number; first: string; rows: { k: number; mean: number; p: number }[] };
   align: { rows: { board: string; tx: number; ty: number; thDeg: number; ex: number; ey: number; resid: number; noCoords: boolean; xc: number; yc: number; tags: string[] }[]; board: string | null; vec: { x: number; y: number; dx: number; dy: number; bad: boolean }[] };
-  lisa: { valid: false; reason: string } | { valid: true; moranI: number; zScore: number; pPerm: number | null; sig: boolean; comp: boolean; sampled: boolean; sampledN: number; totalN: number; counts: { HH: number; LL: number; LH: number; HL: number; NS: number }; pts: { x: number; y: number; quad: string; pad: string }[] };
+  lisa: { valid: false; reason: string } | { valid: true; moranI: number; zScore: number; pPerm: number | null; sig: boolean; comp: boolean; sampled: boolean; sampledN: number; totalN: number; counts: { HH: number; LL: number; LH: number; HL: number; NS: number }; pts: { x: number; y: number; quad: string; pad: string; key?: string }[] };
   morph: { has: boolean; nBm: number; nPk: number; thr: { bm: number; pk: number }; minBm: number; maxPk: number; avgCp: number; avgCv: number; bad: { board: string; pad: string; group: string; bm: number | null; pk: number | null; cp: number | null; cv: number | null }[] };
   pause: { applicable: boolean; reason?: string; has: boolean; /** 首片平均體積下降 %；沒有體積資料時為 null */ drop?: number | null; action?: string; events: { prev: string; post: string; min: number }[] };
-  rel: { kind: string; empty: { sub: string; msg: string } } | { kind: "specScatter"; sub: string; msg: string; ok: [number, number][]; bad: [number, number][]; okIds: [string, string][]; badIds: [string, string][]; empty?: undefined }
+  rel: { kind: string; empty: { sub: string; msg: string } } | { kind: "specScatter"; sub: string; msg: string; ok: [number, number][]; bad: [number, number][]; okIds: PointId[]; badIds: PointId[]; empty?: undefined }
     | { kind: "parallel" | "radar"; sub: string; msg: string; dims: string[]; dimLabels: string[]; series: { label: string; bad: boolean; raw: number[]; data: number[] }[]; empty?: undefined };
 }
 export interface ProfAxis { degenerate: boolean; slopePer100mm: number; p: number; r2?: number; bins: { center: number; n: number; mean: number | null; ciLo: number | null; ciHi: number | null; fwdMean: number | null; revMean: number | null }[] }

@@ -44,17 +44,14 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    const f = getFetch();
-    if (!f || !part.trim()) {
-      setPlaces([]);
-      setPlaceId("");
-      return;
-    }
-    let live = true;
-    // 條件一變就清掉舊清單與舊選擇：讀取完成前不得用舊料號的座標檔送出
+    // 條件一變就清掉舊清單、舊選擇與上次的讀取錯誤：讀取完成前不得用舊料號的座標檔送出
     setPlaces([]);
     setPlaceId("");
     setPlacesErr(false);
+    setErr((old) => (old.startsWith("座標檔清單讀取失敗") ? "" : old));
+    const f = getFetch();
+    if (!f || !part.trim()) return;
+    let live = true;
     listPlaces(f, part, side, rev)
       .then((list) => {
         if (!live) return;

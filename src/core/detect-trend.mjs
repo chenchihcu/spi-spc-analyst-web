@@ -9,7 +9,7 @@ import { genRow, poissonSf } from "./issues-scan.mjs";
 
 /* 階段 4：持續漂移 */
 function detectDrift(C){
-  const{st,MS,boardMeans,nb,spanOf,fmtBoards,add,boards,lab,subOf,R,topList,groups,nPads,u,sgn,isOff,ACT,evSeries,bad,F,evBars,ISO,refOf}=C;
+  const{st,MS,boardMeans,nb,spanOf,fmtBoards,add,boards,lab,subOf,R,topList,groups,nPads,u,sgn,isOff,ACT,evSeries,bad,F,evBars,ISO,refOf,padPos}=C;
   // 3. 持續漂移：CUSUM（板平均先縮尾，避免單板突發觸發），回推變化起點
   for(const k of MS){const bm=boardMeans(k);if(nb<8||bm.some(v=>!isFinite(v)))continue;
     const w=winsor(bm),mr=w.slice(1).map((v,i)=>Math.abs(v-w[i])),sB=mean(mr)/1.128,mu=mean(w);if(!(sB>0))continue;
@@ -33,8 +33,8 @@ function detectDrift(C){
   // M-09 重複犯焊墊（≥k 片板不良，預設 k=3）
   {const badByPad=new Map();
     for(const r of R){if(bad(r)){
-      let pEntry=badByPad.get(r.pad);
-      if(!pEntry)badByPad.set(r.pad,pEntry={pad:r.pad,refdes:r.comp||r.refdes,group:r.group,r,boards:new Set(),rows:[]});
+      const pad=padPos(r);let pEntry=badByPad.get(pad);
+      if(!pEntry)badByPad.set(pad,pEntry={pad,refdes:r.comp||r.refdes,group:r.group,r,boards:new Set(),rows:[]});
       pEntry.boards.add(r.board);pEntry.rows.push(r);
     }}
     const offenders=[];
@@ -100,14 +100,14 @@ function detectDrift(C){
   // D-30 孤立極端焊墊：(b) 系統性／焊墊位置卡排除 → (c) 趨勢漂移卡排除 → 剩餘候選依 6.1 超規數 Poisson 檢定組裝卡片
   {const sysCards=F.filter(x=>x.sig&&x.sig.t==="sys"),padCards=F.filter(x=>x.sig&&x.sig.t==="pad"),driftCards=F.filter(x=>x.sig&&x.sig.t==="drift"),repCards=F.filter(x=>x.sig&&x.sig.t==="repeated");
     const rem=[];
-    for(const c of ISO.left){const tag=`${c.r.board}/${c.r.pad}`;
+    for(const c of ISO.left){const pad=padPos(c.r),tag=`${c.r.board}/${pad}`;
       // (b) 同項目、該群組有系統性能力卡且 |z|<5；或同／跨項目（跨項目須 |zSelf|<5）同一焊墊有焊墊位置長期偏離卡；或同一焊墊有 M-09 重複犯焊墊卡
       const sc2=Math.abs(c.z)<5?sysCards.find(x=>x.sig.k===c.k&&x.sig.g===c.g):null;
       if(sc2){if(!sc2.explained_pads.includes(tag))sc2.explained_pads.push(tag);continue}
       const zPadChk=c.zSelf!=null&&isFinite(c.zSelf)?Math.abs(c.zSelf):Math.abs(c.z);
-      const pc=padCards.find(x=>x.sig.pads&&x.sig.pads.includes(c.r.pad)&&(x.sig.k===c.k||zPadChk<5));
+      const pc=padCards.find(x=>x.sig.pads&&x.sig.pads.includes(pad)&&(x.sig.k===c.k||zPadChk<5));
       if(pc){if(!pc.explained_pads.includes(tag))pc.explained_pads.push(tag);continue}
-      const rc=repCards.find(x=>x.sig.pads&&x.sig.pads.includes(c.r.pad));
+      const rc=repCards.find(x=>x.sig.pads&&x.sig.pads.includes(pad));
       if(rc){if(!rc.explained_pads.includes(tag))rc.explained_pads.push(tag);continue}
       // (c) 同項目有涵蓋該板的趨勢／漂移卡，偏離方向與趨勢相同，且 |z|<5
       const bi=boards.indexOf(c.r.board),dev=c.x-c.S.m;
@@ -131,13 +131,13 @@ function detectDrift(C){
       ks.sort((a,b)=>((a.lv==="ng")!==(b.lv==="ng")?(a.lv==="ng"?-1:1):Math.abs(b.z)-Math.abs(a.z)));   // 嚴重子項在前，同等級再依 |z|（括號不可省：=== 與 !== 同優先序、由左至右結合）
       const cardLv=ks.some(c=>c.lv==="ng")?"ng":"warn",zmax=Math.max(...ks.map(c=>Math.abs(c.z)));
       const bIdxs=[...new Set(ks.map(c=>boards.indexOf(c.r.board)).filter(i=>i>=0))],bStr=topList(bIdxs.map(i=>boards[i]),10);
-      const gList=[...new Set(ks.map(c=>c.g))],ents=[...bIdxs.map(i=>"b:"+boards[i]),...gList.map(g=>"g:"+g),...ks.map(c=>"p:"+c.r.pad)];
-      const rowFacts=ks.slice(0,10).map(c=>`${lab(k)}｜${c.r.board}｜${c.g}｜${c.r.pad}｜${c.cmpStr}｜z = ${f(c.z,2)}（${c.lv==="ng"?"嚴重":"警示"}）`);
+      const gList=[...new Set(ks.map(c=>c.g))],ents=[...bIdxs.map(i=>"b:"+boards[i]),...gList.map(g=>"g:"+g),...ks.map(c=>"p:"+padPos(c.r))];
+      const rowFacts=ks.slice(0,10).map(c=>`${lab(k)}｜${c.r.board}｜${c.g}｜${padPos(c.r)}｜${c.cmpStr}｜z = ${f(c.z,2)}（${c.lv==="ng"?"嚴重":"警示"}）`);
       if(ks.length>10)rowFacts.push(`另 ${ks.length-10} 筆極端焊墊（共 ${ks.length} 筆）`);
       if(faNote)rowFacts.push(faNote);
       const pVals=[...cellP.entries()].map(([g,x])=>({g,...x})).sort((a,b)=>a.pv-b.pv);
       const pStr=pVals.length?topList(pVals.map(x=>`${x.g}: Poisson p=${x.pv<.0001?x.pv.toExponential(2):f(x.pv,4)}（λ=${x.lam<.001?x.lam.toExponential(2):f(x.lam,4)}, k=${x.k}, 門檻 ${thr<.0001?thr.toExponential(2):f(thr,4)}）`),10):"不適用（僅 |z|≥5 候選）";
-      const uniqPads=[...new Set(ks.map(c=>c.r.pad))];
+      const uniqPads=[...new Set(ks.map(c=>padPos(c.r)))];
       add({lv:cardLv,cat:"孤立極端焊墊",sig:{t:"iso",k,boards:bIdxs.map(i=>boards[i]),pads:uniqPads,rows:ks},
         title:`${lab(k)}有 ${ks.length} 處孤立極端焊墊（${ks.slice(0,3).map(c=>`${c.r.board}/${c.r.pad}`).join("、")}${ks.length>3?"…":""}）`,
         ents:[...new Set(ents)],score:zmax+ks.length*.2,
@@ -158,7 +158,7 @@ function detectDrift(C){
 
 /* 階段 5：雙變數離群 */
 function detectPairOutliers(C){
-  const{MS,F,groups,gIdx,bad,add,lab,nb,subOf,refOf,topList,u,ACT,evBars}=C;
+  const{MS,F,groups,gIdx,bad,add,lab,nb,subOf,refOf,topList,u,ACT,evBars,padPos}=C;
   // M-18 雙變數離群值偵測 (FastMCD 2D)
   {const hM=MS.includes("hpct")?"hpct":"height",mcdPairs=[["area",hM],["area","offx"],["area","offy"]],padMs=["area",hM,"offx","offy"];
     // explained_pads 是「板/焊墊」；MCD 用焊墊跨板平均，只要該焊墊已被焊墊位置、重複犯或孤立極端卡涵蓋即排除，避免已知異常重複列出
@@ -174,8 +174,8 @@ function detectPairOutliers(C){
       const gRows=gIdx[g]||[];
       const padMap={};
       for(const r of gRows){
-        if(!padMap[r.pad])padMap[r.pad]={r,vals:{area:[],height:[],hpct:[],offx:[],offy:[]}};
-        for(const m of padMs){if(r[m]!=null&&isFinite(r[m]))padMap[r.pad].vals[m].push(r[m])}
+        const pad=padPos(r);if(!padMap[pad])padMap[pad]={r,pad,vals:{area:[],height:[],hpct:[],offx:[],offy:[]}};
+        for(const m of padMs){if(r[m]!=null&&isFinite(r[m]))padMap[pad].vals[m].push(r[m])}
       }
       const pads=Object.values(padMap);
       if(pads.length<30)continue;
@@ -189,13 +189,13 @@ function detectPairOutliers(C){
         for(const out of res.outliers){
           const pObj=validPads[out.index];
           const r=pObj.r;
-          if(isoPadSet.has(r.pad))continue;
-          outItems.push({r,pad:r.pad,board:r.board,x:out.point,d2:out.d2});
+          if(isoPadSet.has(pObj.pad))continue;
+          outItems.push({r,pad:pObj.pad,board:r.board,x:out.point,d2:out.d2});
         }
         if(!outItems.length)continue;
         outItems.sort((a,b)=>b.d2-a.d2);
         const cardLv="info";
-        const outPadSet=new Set(outItems.map(o=>o.pad)),hasOosOut=gRows.some(r=>outPadSet.has(r.pad)&&bad(r));
+        const outPadSet=new Set(outItems.map(o=>o.pad)),hasOosOut=gRows.some(r=>outPadSet.has(padPos(r))&&bad(r));
         const mcdCause=hasOosOut?"多變數空間組合異常（部份離群焊墊亦曾出現單項超規），可能為局部脫模拉扯、溢錫／連錫或鋼網開孔局部損傷":"焊墊各單項測量值均在規格內，但多變數空間組合異常（例如面積偏大伴隨高度偏低，或偏移異常），可能為局部脫模拉扯或鋼網開孔局部損傷";
         const thr=res.threshold,thrS=f(thr,2),thrNote=thr>MCD_CHI2+.005?`小樣本校準門檻（n=${validPads.length}），χ² 漸近值 18.42`:"χ²₀.₉₉₉₉(2)";
         add({

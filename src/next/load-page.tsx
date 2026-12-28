@@ -5,7 +5,7 @@ import type { TraceInfo } from "../app/trace.mts";
 import { checkTrace, TRACE_FIELDS } from "../app/trace.mts";
 import { placeLight } from "../app/place-match.mts";
 import type { LegacyRecord, Run } from "./engine.mjs";
-import { legacyRecords, legacyFile, runFacts, placeFromRecord } from "./engine.mjs";
+import { waitLonger, legacyRecords, legacyFile, runFacts, placeFromRecord } from "./engine.mjs";
 import type { SavedSpec, Opened, CloudRecord } from "./cloud.mts";
 import { listPlaces, fetchBytes, pageMeasurements, openRecord } from "./cloud.mts";
 import { errText } from "../app/format.mts";
@@ -126,12 +126,29 @@ function RunItem(props: { run: Run; current: boolean; onPick: () => void; onRemo
   );
 }
 
-/** 本機量測檔缺資料時請使用者補填：加工廠橫排要鋼板厚度、高度欄沒標單位要選 µm／mm */
+/** 讀檔時要使用者決定的事。背景讀檔逾時可以再等；缺資料時請使用者補填：加工廠橫排要鋼板厚度、高度欄沒標單位要選 µm／mm */
 function FileAskBox(props: { ask: FileAsk; onAnswer: (more: FileOpt) => void; onCancel: () => void }) {
   const [thk, setThk] = useState("");
   const [aps, setAps] = useState<Record<string, { L: string; W: string }>>({});
   const n = Number(thk);
   const ok = thk.trim() !== "" && Number.isFinite(n) && n >= 30 && n <= 300;
+  if (props.ask.need === "slow")
+    return (
+      <div className="ask" role="group" aria-label="讀檔時間較長" data-testid="file-ask">
+        <p>
+          {props.ask.name}：{props.ask.msg}
+        </p>
+        <button type="button" className="btn" onClick={() => { waitLonger(false); props.onAnswer({}); }}>
+          重試
+        </button>
+        <button type="button" className="btn" onClick={() => { waitLonger(true); props.onAnswer({}); }} data-testid="calc-anyway">
+          仍要計算
+        </button>
+        <button type="button" className="btn ghost" onClick={props.onCancel}>
+          取消
+        </button>
+      </div>
+    );
   if (props.ask.need === "decimal_sep")
     return (
       <div className="ask" role="group" aria-label="數值的逗號" data-testid="file-ask">
@@ -329,7 +346,7 @@ export function LoadPage(props: {
               {props.notes.length > 0 ? (
                 props.notes.map((n) => <li key={n}>{(/無法|沒有|不套用|要等/.test(n) ? "△ " : "✓ ") + n}</li>)
               ) : (
-                <li>{run.sample ? "✓ 規格：內建示範規格" : "△ 規格：本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
+                <li>{run.sample ? "✓ 規格：內建示範規格" : run.cfg.specSrc === "part" ? "✓ 規格：料號規格" : "△ 規格：分享連結與本機檔案先用示範規格；要用料號規格請從雲端紀錄開啟"}</li>
               )}
               {(run.readNotes || []).map((n) => <li key={n}>△ {n}</li>)}
             </ul>

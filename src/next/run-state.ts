@@ -22,10 +22,10 @@ export const withThk = (r: Run): RunMeta => ({ ...NO_META, trace: { ...EMPTY_TRA
 export interface LocalPlace { rec: CloudRecord; parsed: PlaceRes; side: "TOP" | "BOT" }
 export type FileOpt = ReadOpt;
 /** 讀檔時要使用者回答的問題（engine 丟出的 code） */
-export type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order" | "aperture" | "columns";
+export type FileNeed = "stencil" | "height_unit" | "decimal_sep" | "date_order" | "aperture" | "columns" | "slow";
 export const fileNeed = (e: unknown): FileNeed | null => {
   const c = e && typeof e === "object" ? (e as { code?: string }).code : "";
-  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" || c === "aperture" || c === "columns" ? c : null;
+  return c === "stencil" || c === "height_unit" || c === "decimal_sep" || c === "date_order" || c === "aperture" || c === "columns" || c === "slow" ? c : null;
 };
 /** 振順豐格式缺開孔尺寸的項目（鍵為封裝或位號） */
 export interface MissingAperture { ref: string; pkg?: string; key: string }
