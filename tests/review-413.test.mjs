@@ -357,6 +357,27 @@ test("B18：問題偵測逾時有「重試」與「仍要計算」；選仍要�
   } finally { p.dom.window.close(); }
 });
 
+test("B18：某個範圍偵測逾時後離開再回來會重新偵測，算好就收掉逾時說明並顯示各頁", async () => {
+  const st = { hold: false, calls: [] }, p = await slowPage(st);
+  try {
+    await p.start();
+    await until(() => p.d.querySelector("[data-testid=headline]"), "總覽", 60000);
+    const to = () => [...p.d.querySelectorAll(".scope select")].at(-1);
+    const pick = (v) => { to().value = v; to().dispatchEvent(new p.dom.window.Event("change", { bubbles: true })); };
+    const timedOut = () => p.d.querySelector("[data-testid=detect-timeout]"), shown = () => !timedOut() && p.d.querySelector("[data-testid=headline]") && !/背景計算/.test(p.d.querySelector("main").textContent);
+    const full = to().value, part = [...to().options].map((o) => o.value).find((v) => v !== full && Number(v) >= 6);
+    st.hold = st.read = true;
+    pick(part);
+    await until(timedOut, "逾時說明");
+    st.hold = st.read = false;
+    pick(full);
+    await until(shown, "回到原範圍");
+    pick(part);
+    await until(() => to().value === part && shown(), "同一範圍重新算好", 20000);
+    assert.deepEqual(p.errors, []);
+  } finally { p.dom.window.close(); }
+});
+
 test("B18：各頁計算逾時時一次說明，不用一件一件等到逾時；仍要計算後顯示結果", async () => {
   const st = { hold: false, calls: [] }, p = await slowPage(st);
   try {

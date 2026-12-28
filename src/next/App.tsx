@@ -103,6 +103,7 @@ export function App() {
     if (!run || !started || run.rows.length <= WORKER_MIN_ROWS) return;
     let alive = true;
     setDetectStage("");
+    setDetectErr(null); // 重新偵測就收掉上一次的逾時說明，否則回到同一範圍算好了仍擋住各頁
     prepareIssues(run, scope, (i, n, t) => { if (alive) setDetectStage(`${i}/${n}：${t}`); })
       // B18：timeout 不進同步計算（會凍結畫面），由使用者選重試或仍要計算；fallback（背景不可用）才走同步
       .then((via) => { if (!alive || via === "stale") return; if (via === "timeout") setDetectErr({ key: detectKey, why: slowError("背景問題偵測") }); else setDetectReady(detectKey); })
