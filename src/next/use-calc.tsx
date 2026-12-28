@@ -64,12 +64,22 @@ export function useCalcs<K extends CalcName>(runs: readonly Run[], jobs: Jobs<K>
   useEffect(() => {
     if (!missing.length) return;
     let alive = true;
+    const stored = new Set<CalcName>();
     const calls = missing.map((m) => {
       const c = E.calcInBackground(m.name, runs, m.args);
       const done = c.promise.then((r) => {
         if (!alive || r.via === "stale") return;
-        // B18：逾時不自動同步（大資料同步會凍結畫面），揭露錯誤讓使用者重試；其餘 fallback 才同步
-        cache.current.set(m.name, { runs, key: m.key, retry, ...(r.via === "worker" ? { value: r.out, err: null } : r.via === "timeout" ? { value: null, err: new Error("背景計算逾時，已停止；不改用同步計算以免畫面凍結，請按重試") } : runSync(m.name, runs, m.args)) });
+        // B18：逾時不自動同步（大資料同步會凍結畫面），改由使用者選「重試」或「仍要計算」；其餘 fallback 才同步。
+        // 一件逾時，同一頁其餘的也不再等，否則要一件一件各等到逾時才看得到說明
+        if (r.via === "timeout") {
+          const err = E.slowError("背景計算");
+          for (const x of missing) if (!stored.has(x.name)) { stored.add(x.name); cache.current.set(x.name, { runs, key: x.key, retry, value: null, err }); }
+          for (const x of calls) x.cancel();
+          return;
+        }
+        if (stored.has(m.name)) return;
+        stored.add(m.name);
+        cache.current.set(m.name, { runs, key: m.key, retry, ...(r.via === "worker" ? { value: r.out, err: null } : runSync(m.name, runs, m.args)) });
       });
       return { cancel: c.cancel, done };
     });
@@ -77,7 +87,8 @@ export function useCalcs<K extends CalcName>(runs: readonly Run[], jobs: Jobs<K>
     Promise.all(calls.map((c) => c.done)).then(() => { if (alive) startTransition(() => setDone((n) => n + 1)); });
     return () => {
       alive = false;
-      for (const c of calls) c.cancel();
+      // 由後往前取消：先移掉排隊中的，最後才是正在算的那一件，不會一件一件接著開始又取消
+      for (const c of [...calls].reverse()) c.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [want, retry]);

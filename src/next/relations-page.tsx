@@ -15,7 +15,7 @@ import { ScatterHACard, FmCard } from "./diag-cards.tsx";
 
 const XV_LABEL: Record<string, string> = { ok: "一致", warn: "注意", ng: "異常", na: "不適用" };
 
-export function RelationsPage(props: { big: boolean; rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; onPad?: (board: string | null, pad: string) => void }) {
+export function RelationsPage(props: { big: boolean; rel: RelationsView; metrics: MetricSummary[]; setMetric: (m: string) => void; issx: IssueExt | null; deep: DeepExt | null; deepSel: DeepSel; setDeepSel: (s: DeepSel) => void; panel?: boolean; onPad?: (board: string | null, pad: string) => void }) {
   const { rel } = props;
   return (
     <section className="page l4" aria-labelledby="h-l4">
@@ -93,7 +93,7 @@ export function RelationsPage(props: { big: boolean; rel: RelationsView; metrics
           <FmCard fm={props.issx.fm} />
         </div>
       )}
-      {props.deep && <DeepCards big={props.big} x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} onPad={props.onPad} />}
+      {props.deep && <DeepCards big={props.big} x={props.deep} sel={props.deepSel} setSel={props.setDeepSel} panel={props.panel} onPad={props.onPad} />}
     </section>
   );
 }

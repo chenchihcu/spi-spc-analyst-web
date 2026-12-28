@@ -7,7 +7,7 @@ import type { TraceInfo } from "../app/trace.mts";
 import type { ChartKind } from "../app/item.mts";
 import { isChartKind } from "../app/item.mts";
 import type { Run, Scope, NonNormalMode, AoiRow, GrrData, AiEntry } from "./engine.mjs";
-import { runFacts, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, shareSnapshotNoteOf, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
+import { runFacts, hasSubBoards, spotOfPad, slowError, WORKER_MIN_ROWS, prepareIssues, withStencil, layoutSummary, withPartSpec, aiSetup, runsFromShare, viewFromShare, shareSnapshotNoteOf, doeSampleRun, runFromFile, withPreservedCfg, renameRun, sampleRuns } from "./engine.mjs";
 import type { DeepSel } from "./deep.tsx";
 import { ChartTip } from "./charts.tsx";
 import type { Opened, SavedSpec } from "./cloud.mts";
@@ -95,17 +95,19 @@ export function App() {
   const [detectRetry, setDetectRetry] = useState(0);
   const detectKey = run && started ? `${run.id}|${scope.from}-${scope.to}|${JSON.stringify(run.cfg)}|${run.heightUnit || ""}|${detectRetry}` : "";
   const [detectReady, setDetectReady] = useState("");
-  const [detectErr, setDetectErr] = useState("");
+  const [detectErr, setDetectErr] = useState<{ key: string; why: unknown } | null>(null);
+  const detectFailed = !!detectErr && detectKey !== "" && detectErr.key === detectKey;
   const [detectStage, setDetectStage] = useState("");
-  const detectPending = !!run && started && run.rows.length > WORKER_MIN_ROWS && detectReady !== detectKey && detectErr !== detectKey;
+  const detectPending = !!run && started && run.rows.length > WORKER_MIN_ROWS && detectReady !== detectKey && !detectFailed;
   useEffect(() => {
     if (!run || !started || run.rows.length <= WORKER_MIN_ROWS) return;
     let alive = true;
     setDetectStage("");
+    setDetectErr(null); // 重新偵測就收掉上一次的逾時說明，否則回到同一範圍算好了仍擋住各頁
     prepareIssues(run, scope, (i, n, t) => { if (alive) setDetectStage(`${i}/${n}：${t}`); })
-      // B18：timeout 不進同步計算（會凍結畫面），揭露並提供重試；fallback（背景不可用）才走同步
-      .then((via) => { if (!alive || via === "stale") return; if (via === "timeout") setDetectErr(detectKey); else setDetectReady(detectKey); })
-      .catch(() => { if (alive) setDetectErr(detectKey); });
+      // B18：timeout 不進同步計算（會凍結畫面），由使用者選重試或仍要計算；fallback（背景不可用）才走同步
+      .then((via) => { if (!alive || via === "stale") return; if (via === "timeout") setDetectErr({ key: detectKey, why: slowError("背景問題偵測") }); else setDetectReady(detectKey); })
+      .catch((e) => { if (alive) setDetectErr({ key: detectKey, why: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detectKey]);
@@ -118,7 +120,8 @@ export function App() {
   const [nnMode, setNnMode] = useState<NonNormalMode>("");
   const [deepSel, setDeepSel] = useState<DeepSel>({ bins: 10, alignBoard: null, rel: "specScatter" });
   // 各頁只算自己要用的；超過 2 萬筆時在背景算（use-calc.tsx）
-  const on = !!run && started && !detectPending;
+  // 偵測逾時就先不算各頁：各頁也要用問題清單，會在背景從頭再偵測一次、再逾時一次
+  const on = !!run && started && !detectPending && !detectFailed;
   const l2 = on && layer === "l2", l3 = on && layer === "l3", l4 = on && layer === "l4";
   const calc = useCalcs(run ? [run] : [], {
     computeView: on ? [scope] : null,
@@ -290,7 +293,7 @@ export function App() {
         if (list[0].cfg.specSrc === "none") {
           setStarted(false);
           setLayer("load");
-          setLoadError("分享內容沒有規格，不能直接判定；請先套用料號規格再開始分析");
+          setLoadError("分享內容沒有規格，不能直接判定，這裡也無法補上；請向分享者索取套用料號規格後重新建立的連結");
         } else {
           setStarted(true);
           setLayer("l1");
@@ -618,10 +621,9 @@ export function App() {
               <p>正在偵測問題（{run.rows.length.toLocaleString("zh-Hant")} 筆，背景計算）{detectStage ? ` ${detectStage}` : ""}…</p>
             </div>
           )}
-          {layer !== "load" && run && detectErr === detectKey && detectKey !== "" && (
-            <div className="card" role="alert" data-testid="detect-timeout">
-              <p>背景問題偵測逾時，已停止；不改用同步計算以免畫面凍結。</p>
-              <button type="button" className="btn" onClick={() => setDetectRetry((n) => n + 1)}>重試背景偵測</button>
+          {layer !== "load" && run && detectFailed && (
+            <div data-testid="detect-timeout">
+              <ErrorCard what="問題偵測" error={detectErr.why} keep="已載入的資料仍保留；也可以回到「載入資料」。" onRetry={() => setDetectRetry((n) => n + 1)} />
             </div>
           )}
           {layer !== "load" && run && calcErr != null && (
@@ -651,7 +653,7 @@ export function App() {
                     if (t.chart && isChartKind(t.chart)) setChart(t.chart);
                     if (t.group) setScope((s) => ({ ...s, group: t.group!, comp: null }));
                     if (t.layer === "l2" && t.pad) setPad(t.pad);
-                    if (t.layer === "l3") { if (t.board) setBoard(t.board); setSpot(t.pad); }
+                    if (t.layer === "l3") { if (t.board) setBoard(t.board); setSpot(t.pad && spotOfPad(run, scope, t.metric || metric, t.pad, t.board)); }
                     go(t.layer);
                   }}
                   onMode={(code) => {
@@ -684,8 +686,9 @@ export function App() {
                     setBoard(b);
                     go("l3");
                   }}
+                  panel={hasSubBoards(run)}
                   onPad={(k) => {
-                    setSpot(k);
+                    setSpot(spotOfPad(run, scope, metric, k));
                     go("l3");
                   }}
                   bins={shownBins.current}
@@ -699,7 +702,7 @@ export function App() {
               {layer === "l3" && detail && (
                 <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} onOpen3d={() => go("sim3d")} />
               )}
-              {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
+              {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} panel={hasSubBoards(run)} onPad={(b, p) => { setBoard(b); setSpot(b ? p : spotOfPad(run, scope, "volume", p)); go("l3"); }} />}
               {layer === "sim3d" && (
                 <Sim3dPage run={run} scope={scope} metric={metric} onMetric={setMetric} board={board} onBoard={setBoard} link={{ key: spot, onPick: setSpot }} />
               )}

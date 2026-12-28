@@ -5,6 +5,7 @@
 import type { Analysis, Capability, GroupCap, GroupStat } from "../core/analyze.mjs";
 import { METRICS, metricUnit } from "../domain/state.mjs";
 import type { AnalysisState, Spec } from "../domain/state.mjs";
+import { padSpotKey } from "./spot.mts";
 
 /** 第 2 層提供的管制圖（與現行版同名同算法；X̄-R、U′、G 之後再搬） */
 export const CHART_KINDS = [
@@ -128,14 +129,18 @@ function binning(A: Analysis) {
   return { vals, n, lo, hi, k, w, binOf: (v: number) => Math.min(k - 1, Math.floor((v - lo) / w)) };
 }
 
-export interface BinMember { board: string; pad: string; group: string; v: number }
+/** key：有子板時的選取鍵（名稱分不出子板） */
+export interface BinMember { key?: string; board: string; pad: string; group: string; v: number }
 /** 直方圖第 i 個長條裡的量測列（依數值由小到大，最多 limit 筆）與總筆數 */
 export function binMembers(A: Analysis, i: number, limit = 50): { total: number; lo: number; hi: number; rows: BinMember[] } {
   const bn = binning(A);
   const rows: BinMember[] = [];
   for (const r of A.rows) {
     const v = r[A.m];
-    if (typeof v === "number" && Number.isFinite(v) && bn.binOf(v) === i) rows.push({ board: String(r.board), pad: String(r.pad), group: String(r.group ?? ""), v });
+    if (typeof v === "number" && Number.isFinite(v) && bn.binOf(v) === i) {
+      const key = padSpotKey(r);
+      rows.push({ board: String(r.board), pad: String(r.pad), group: String(r.group ?? ""), v, ...(key !== r.pad ? { key } : {}) });
+    }
   }
   rows.sort((a, b) => a.v - b.v || a.board.localeCompare(b.board, undefined, { numeric: true }) || a.pad.localeCompare(b.pad, undefined, { numeric: true }));
   return { total: rows.length, lo: bn.lo + i * bn.w, hi: bn.lo + (i + 1) * bn.w, rows: rows.slice(0, limit) };
