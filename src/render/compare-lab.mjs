@@ -6,15 +6,12 @@ function buildDoeInteractionChartCfg(pair,respLabel,pal){
   const fa=FACT[pair.a]||{label:pair.a,unit:""},fb=FACT[pair.b]||{label:pair.b,unit:""};
   const palette=[pal.s1,pal.s2,pal.warn,pal.s3,pal.ng,pal.acc];
   const labels=pair.levelsA.map(l=>`${l}${fa.unit?" "+fa.unit:""}`);
-  const datasets=pair.series.map((s,idx)=>({
-    label:`${fb.label} ${s.levelB}${fb.unit?" "+fb.unit:""}`,
-    data:s.means,
-    borderColor:palette[idx%palette.length],
-    backgroundColor:palette[idx%palette.length],
-    borderWidth:2,
-    pointRadius:4,
-    spanGaps:false
-  }));
+  /* A12：畫面有 ±1 SE 誤差棒，PDF cfg 以同色虛線補上（舊版缺，兩邊判讀不一致） */
+  const datasets=pair.series.flatMap((s,idx)=>{
+    const col=palette[idx%palette.length],name=`${fb.label} ${s.levelB}${fb.unit?" "+fb.unit:""}`;
+    const seLine=sign=>({label:`${name} ±1 SE`,data:s.means.map((m,i)=>m!=null&&s.se&&s.se[i]!=null&&Number.isFinite(s.se[i])?m+sign*s.se[i]:null),borderColor:col+"88",borderDash:[3,3],borderWidth:1,pointRadius:0,spanGaps:false});
+    return[{label:name,data:s.means,borderColor:col,backgroundColor:col,borderWidth:2,pointRadius:4,spanGaps:false},seLine(1),seLine(-1)];
+  });
   return{
     type:"line",
     data:{labels,datasets},

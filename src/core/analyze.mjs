@@ -1,6 +1,7 @@
 /* core/analyze.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { calcGChart, calcLaneyUChart } from "../../lib/spi-stats-ext.mjs";
 import { spatialChartUnavailableText } from "../../lib/windows-parity.mjs";
+import { laneySigmaZ } from "../../lib/special-fns.mjs";
 import { msaCheck } from "./advanced.mjs";
 import { analyzePauseDecay, calcMoranAndLISA, calcNonNormalCapability, calcPrinterCorrection, filterFalseNelsonR2 } from "./issues.mjs";
 import { buildSpatialPoints, spatialXY } from "./spatial.mjs";
@@ -103,7 +104,7 @@ function analyzeBase(st){
   const pads=[...new Set(rows.map(r=>r.pad))];   // I-MR 的焊墊清單；所選焊墊的 I-MR 在檢視層計算
   // P' 圖（Laney）：每板焊墊數多、板與板之間本來就有額外變異時，二項式界限會過窄；以標準化值的移動全距估計放大倍數 σz
   const totD=byBoard.reduce((s,b)=>s+b.defects,0),totN=byBoard.reduce((s,b)=>s+b.n,0),pbar=totN?totD/totN:0;
-  const pz=byBoard.map(b=>{const sg=Math.sqrt(pbar*(1-pbar)/b.n)||1e-9;return(b.p-pbar)/sg}),pmr=pz.slice(1).map((z,i)=>Math.abs(z-pz[i])),sigZraw=pmr.length&&pbar>0&&pbar<1?mean(pmr)/1.128:1,sigZ=Math.max(1,sigZraw); // B3：Laney σz 下限 1，只放寬不收窄，避免 σz<1 製造假 OOC
+  const pz=byBoard.map(b=>{const sg=Math.sqrt(pbar*(1-pbar)/b.n)||1e-9;return(b.p-pbar)/sg}),sigZ=pbar>0&&pbar<1?laneySigmaZ(pz):1; // B3/B24：Laney σz 單一來源，下限 1 只放寬不收窄
   const pc={cl:pbar,sigZ,pts:byBoard.map(b=>{const sg=(Math.sqrt(pbar*(1-pbar)/b.n)||1e-9)*(sigZ||1);return{lab:b.board,v:b.p,ucl:Math.min(1,pbar+3*sg),lcl:Math.max(0,pbar-3*sg),z:(b.p-pbar)/sg}})};
   // EWMA（λ=0.2, L=3）與 CUSUM（k=0.5σx̄, h=5σx̄），以每板平均為輸入
   // σ 取自板平均的移動全距（三向管制圖法），避免每板上百焊墊時界限過窄
@@ -249,9 +250,13 @@ function analyzeBase(st){
   const spatialOf=()=>{if(saMemo)return saMemo;
   let spatialAutocorr = { valid: false, reason: "有效座標數不足（需 ≥10）", coordLevel };
   if (coordN >= 10) {
-    const { pts } = buildSpatialPoints(null, m, coordFiltered);
+    const { pts, sampled, sampledN, totalN } = buildSpatialPoints(null, m, coordFiltered);
     spatialAutocorr = calcMoranAndLISA(pts, 6);
     spatialAutocorr.coordLevel = coordLevel;
+    // B9：抽樣揭露以建點階段的總數為準（Moran 只看到抽樣後 pts）
+    spatialAutocorr.sampled = sampled || spatialAutocorr.sampled;
+    spatialAutocorr.sampledN = spatialAutocorr.n ?? sampledN;
+    spatialAutocorr.totalN = totalN;
   }
   return saMemo=spatialAutocorr};
 
@@ -347,19 +352,22 @@ function crossValidate(A){
 }
 /* AD 檢定結論：p 為 NaN（樣本不足或零變異）時不可寫成「偏離常態」 */
 const adVerdict=ad=>!ad||!isFinite(ad.p)?"樣本不足":ad.p>=.05?"未拒絕常態":"偏離常態";
-const fmtPpm=v=>!isFinite(v)?"—":v>=1000?Math.round(v).toLocaleString():v>=1?v.toFixed(0):v.toFixed(2);
+const fmtPpm=v=>!isFinite(v)?"—":v>=1000?Math.round(v).toLocaleString("zh-Hant"):v>=1?v.toFixed(0):v.toFixed(2);
 const stabilityText=A=>A&&A.stable===null?`無法判定${A.xs&&A.xs.reason?`：${A.xs.reason}`:""}`:A&&A.stable?"穩定":"未穩定";
 const stabilityCaveat=A=>A&&A.stable===null?`製程穩定性${stabilityText(A)}，能力僅供參考 · `:A&&A.stable===false?"製程未穩定，僅供參考 · ":"";
 
 function formatUtc8Date(date, fmt="YYYY/MM/DD HH:mm:ss"){
-  const t = typeof date === "number" ? date : (date ? date.getTime() : Date.now());
+  /* N23：無效日期（NaN／Infinity／Invalid Date／null）fail-visible 回「—」，不輸出 NaN-NaN-NaN 冒充日期 */
+  const t = typeof date === "number" ? date : (date instanceof Date ? date.getTime() : NaN);
+  if(!Number.isFinite(t))return "—";
   const d = new Date(t + 8 * 3600 * 1000);
   const YYYY=String(d.getUTCFullYear()),MM=String(d.getUTCMonth()+1).padStart(2,"0"),DD=String(d.getUTCDate()).padStart(2,"0");
   const HH=String(d.getUTCHours()).padStart(2,"0"),mm=String(d.getUTCMinutes()).padStart(2,"0"),ss=String(d.getUTCSeconds()).padStart(2,"0");
   return fmt.replace("YYYY",YYYY).replace("MM",MM).replace("DD",DD).replace("HH",HH).replace("mm",mm).replace("ss",ss);
 }
 function fmtNowUtc8(d=new Date()){
-  return formatUtc8Date(d, "YYYY-MM-DD HH:mm:ss") + " UTC+8";
+  const s=formatUtc8Date(d, "YYYY-MM-DD HH:mm:ss");
+  return s==="—"?"—":s + " UTC+8";
 }
 /* 料號規格（kind:"spec"）本體：驗證與標準化序列化（鍵排序、無空白）。與伺服器端 lib/part-spec-core.mjs 同一套規則（測試會核對兩邊一致） */
 const PART_SPEC_SCHEMA="spi-part-spec/1",PART_SPEC_METRICS=["volume","hpct","area","offx","offy"],PART_SPEC_MAX_GROUPS=500;
@@ -398,7 +406,8 @@ function partSpecBodyCheck(u8,meta){if(!u8||u8.length>256*1024)return{error:"規
   const chk=partSpecCheck(o);if(chk.error)return chk;if(partSpecCanon(chk.spec)!==text)return{error:"規格檔必須是標準化格式（請由系統產生）"};
   if(chk.spec.part!==meta.part)return{error:"規格檔的產品料號與紀錄欄位不同"};return{spec:chk.spec}}
 /* 料號規格 → 分析狀態：全板 6 項（高度 µm＝鋼板厚度 × 高度 %）、高度 % 界限（htol）、群組覆寫補齊成完整規格（specsG） */
-const specWin=x=>{const lsl=isNumLim(x.lsl)?x.lsl:null,usl=isNumLim(x.usl)?x.usl:null;return{lsl,usl,tgt:isNumLim(x.tgt)?x.tgt:(lsl!==null&&usl!==null?+((lsl+usl)/2).toFixed(3):null)}};
+/* N13：目標空白保留 null，不合成 LSL/USL 中點冒充使用者規格（下游需要基準時各自以 specTgtFallback 明示替代值；Ca 的規格中心另以中點計算，不受影響） */
+const specWin=x=>{const lsl=isNumLim(x.lsl)?x.lsl:null,usl=isNumLim(x.usl)?x.usl:null;return{lsl,usl,tgt:isNumLim(x.tgt)?x.tgt:null}};
 /* 高度 µm → 高度 %：保留完整精度（不四捨五入到 0.1，否則與以 µm 比較的不良分類在界限上不一致），只在 1e-6 去除浮點誤差（例：102 不會變成 101.99999999999999） */
 const hpctOf=(h,t)=>Math.round(h*1e8/t)/1e6;
 /* 高度 % 界限換算 µm：不四捨五入到 0.1 µm（否則不良分類與以高度 % 計算的能力頁在界限上判定不一致），toFixed(6) 只去除浮點誤差 */

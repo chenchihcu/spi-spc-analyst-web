@@ -44,6 +44,7 @@ export function ZoneDraw(props: { run: Run; onApply: (next: Run, note: string) =
     props.onApply(next, i === null ? "已新增框選的區域，請在表格填厚度" : `${m.rects[i].name} 的範圍已更新`);
   };
   const box = (r: ZoneRect) => ({ x: X(Math.min(r.x0, r.x1)), y: Y(Math.max(r.y0, r.y1)), width: Math.abs(r.x1 - r.x0) * k, height: Math.abs(r.y1 - r.y0) * k });
+  const originIn = b.x0 <= 0 && 0 <= b.x1 && b.y0 <= 0 && 0 <= b.y1;
 
   return (
     <div data-testid="zone-draw">
@@ -67,7 +68,16 @@ export function ZoneDraw(props: { run: Run; onApply: (next: Run, note: string) =
           </g>
         ))}
         {drag && <rect className="new" {...box(drag)} />}
+        <text x={W - PAD} y={H - 2} textAnchor="end">X →</text>
+        <text x={PAD} y={14}>Y ↑</text>
+        {originIn && (
+          <g>
+            <circle className="origin" cx={X(0)} cy={Y(0)} r={3} />
+            <text x={Math.min(X(0) + 5, W - 92)} y={Math.max(Y(0) - 5, 12)}>原點 (0, 0)</text>
+          </g>
+        )}
       </svg>
+      <p className="mute small">板圖方向：X 向右增加、Y 向上增加；原點與量測資料相同（X＝0、Y＝0），不在板圖左上角{originIn ? "，圖上已標原點" : "，原點不在目前板圖範圍內"}。</p>
       {m.level === "comp" && <p className="mute small">座標檔只有元件中心，元件中心在框內就整顆算進這個區域。</p>}
     </div>
   );

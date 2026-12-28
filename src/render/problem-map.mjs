@@ -1,11 +1,13 @@
 /* render/problem-map.mjs */
-import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
+import { resolveReportIdentity, shaCover } from "./report-identity.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
 import { buildDoeInteractionChartCfg } from "./compare-lab.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "./issues.mjs";
 import { simImage } from "./sim3d-view.mjs";
 import { loadScript } from "./view3d.mjs";
+import { wrapPdfText } from "./pdf-text.mjs";
 import { ctlStatus } from "../app/ctl-status.mts";
 import { APP, getExtStats, zoneCounts } from "../next/shell.mjs";
 
@@ -199,8 +201,9 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   const zCnt=S.step&&S.step.on?zoneCounts():null;
   const stepCovered=zCnt?Object.values(zCnt.c).reduce((a,b)=>a+b,0):0;
   const scRows=S.rows.filter(inScopeS),spGrp=scopeSpecGroup(S);
-  const lot=(src&&src.lot)||S.source||"—",part=(src&&src.part)||"—",side=(src&&src.side)||"—";
-  const sha=ctx.sha||(src&&src.sha256)||"—";
+  // 料號／批號與檔名共用同一識別解析（缺值封面顯示「—」、檔名 NA）
+  const id=resolveReportIdentity(src, S),lot=id.lot||"—",part=id.part||"—",side=(src&&src.side)||"—";
+  const sha=shaCover(ctx.sha||(src&&src.sha256));
   const nowStr=formatUtc8Date(new Date(),"YYYY/MM/DD HH:mm:ss");
 
   const chs=opts.chapters||ALL_CHAPTERS;
@@ -210,9 +213,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   function missing(name,why){
     const reason=why instanceof Error?why.message:String(why||"原因不明");
     missingParts.push(name);
-    checkBreak(8);
-    printText(`${name}無法產生（${reason.slice(0,60)}），本報告未包含。`,14,curY,{size:8,color:[184,51,42]});
-    curY+=6;
+    printPara(`${name}無法產生（${reason}），本報告未包含。`,14,{size:8,color:[184,51,42]});
+    curY+=1.5;
   }
 
   let curY=22;
@@ -257,24 +259,41 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     if(run)doc.text(run,curX,y);
   }
 
+  /* 長文換行（C7）：doc.text 不自動換行，長段落以前衝出右邊界。依目前字型量測寬度換行，
+     逐行 checkBreak 跨頁，並自行推進 curY（呼叫端不再手加行高）。右邊界 196mm。 */
+  function printPara(str,x,pOpts={}){
+    const size=pOpts.size||8.5,lineH=size*0.352778*1.45;
+    doc.setFont("NotoSansTC",pOpts.bold?"bold":"normal");doc.setFontSize(size);
+    for(const line of wrapPdfText(str,196-x,t=>doc.getTextWidth(t))){
+      checkBreak(lineH+2);
+      printText(line,x,curY,pOpts);
+      curY+=lineH;
+    }
+  }
+
+  /* 表格（C7）：儲存格換行不截斷、列高依最多行數；資料列跨頁時在新頁重複表頭。 */
   function drawTable(headers,rows,widths){
-    const totalW=widths.reduce((a,b)=>a+b,0),rowH=6.5;
+    const totalW=widths.reduce((a,b)=>a+b,0);
+    function cellLines(cells,isHeader){
+      doc.setFont("NotoSansTC",isHeader?"bold":"normal");doc.setFontSize(isHeader?8.5:8);
+      return cells.map((c,i)=>wrapPdfText(String(c??""),widths[i]-2,t=>doc.getTextWidth(t)));
+    }
     function renderRow(cells,isHeader){
-      checkBreak(rowH+2);
+      const wrapped=cellLines(cells,isHeader);
+      const nLines=Math.max(1,...wrapped.map(w=>w.length));
+      const rowH=Math.max(6.5,nLines*4.2+2.3);
+      if(curY+rowH>275&&!isHeader){doc.addPage();curY=22;renderRow(headers,true)}
+      else checkBreak(rowH+2);
       if(isHeader){
         doc.setFillColor(242,246,250);doc.rect(14,curY-4.5,totalW,rowH,"F");
         doc.setDrawColor(210,220,230);doc.rect(14,curY-4.5,totalW,rowH,"S");
       }
       let x=14;
       for(let i=0;i<cells.length;i++){
-        let t=String(cells[i]??"");
-        const maxW=widths[i]-2;
-        while(t.length>1&&doc.getTextWidth(t)>maxW)t=t.slice(0,-1);
-        if(t!==String(cells[i]??"")&&t.length>2)t=t.slice(0,-1)+"…";
-        printText(t,x+1,curY,{bold:isHeader,size:isHeader?8.5:8});
+        wrapped[i].forEach((line,k)=>printText(line,x+1,curY+k*4.2,{bold:isHeader,size:isHeader?8.5:8}));
         x+=widths[i];
       }
-      doc.setDrawColor(230,235,240);doc.line(14,curY+2,14+totalW,curY+2);curY+=rowH;
+      doc.setDrawColor(230,235,240);doc.line(14,curY+rowH-4.5,14+totalW,curY+rowH-4.5);curY+=rowH;
     }
     renderRow(headers,true);
     for(const r of rows)renderRow(r,false);
@@ -299,7 +318,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       ["試產回合",S.source,"批號",lot],
       ["產品料號",part,"面別",side],
       ["廠商工單",swo,"外包工單",owo],
-      ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,"資料指紋",String(sha).slice(0,24)+"…"],
+      ["鋼板厚度",`${S.stencil} µm${S.step&&S.step.on?`（階梯 ${S.step.zones.length} 區，涵蓋 ${stepCovered} 焊墊${stepCovered===0?" ⚠️ 未涵蓋焊墊":""}）`:""}`,sha.label,sha.text],
       ["樣本數",`${A.boards.length} 板 · ${A.pads.length} 焊墊 · 範圍內 ${scRows.length} 筆（匯入共 ${S.rowsTotal ?? S.rows.length} 筆）`,"判定規格",specSrcText()]
     ],[30,60,30,62]);
   }
@@ -309,7 +328,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     drawSectionHeader("一","執行摘要");
     printText(`整體判定：${ov.label}（${ov.level==="ok"?"正常":ov.level==="warn"?"警示":"異常"}）`,14,curY,{bold:true,size:10});
     curY+=5;
-    for(const r of (ov.reasons||["製程穩定且能力足夠"])){checkBreak(5);printText(`• ${r}`,16,curY,{size:8.5});curY+=4.5}
+    for(const r of (ov.reasons||["製程穩定且能力足夠"]))printPara(`• ${r}`,16,{size:8.5});
     curY+=2;
     const pL=res.problemLevels;
     const worstGrp=repCapRows(A).rows[0];
@@ -331,7 +350,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   if(chs[3]){
     drawSectionHeader("二",`問題偵測清單（共 ${F.length} 項）`);
     if(F.length){
-      const pRows=F.map(x=>[`#${x.id}`,LVL[x.lv],x.cat,x.metric,x.boards,x.observed,String(x.cause||"—").slice(0,30)]);
+      const pRows=F.map(x=>[`#${x.id}`,LVL[x.lv],x.cat,x.metric,x.boards,x.observed,String(x.cause||"—")]);
       drawTable(["#","等級","面向","項目","板號","觀測值","推論摘要"],pRows,[12,16,26,26,26,30,46]);
     }else{printText("未偵測到顯著異常問題。",14,curY,{size:9});curY+=6}
   }
@@ -339,10 +358,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   // 4. 管制圖
   if(chs[4]){
     drawSectionHeader("三","統計製程管制圖");
-    printText(`製程穩定性：${stabilityText(A)}；本圖固定為 X̄ 圖（每板平均，項目：${metricLbl(A)}），不隨畫面所選管制圖種類變動。`,14,curY,{size:8});
-    curY+=4.5;
-    printText(`與管制狀態判定同一張圖；界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3)}）。`,14,curY,{size:8});
-    curY+=5;
+    printPara(`製程穩定性：${stabilityText(A)}；本圖固定為 X̄ 圖（每板平均，項目：${metricLbl(A)}），不隨畫面所選管制圖種類變動。與管制狀態判定同一張圖；界限為 CL ± 3σ̂板平均（${xbarSigTxt(A,3)}）。`,14,{size:8});
+    curY+=1;
     try{
       const ctrlUrl=repCtrlUrl(A,imgExtra);
       checkBreak(68);
@@ -356,9 +373,9 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
       const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const uc=getExtStats("uchart",()=>calcLaneyUChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const extRows=[
-        ["G 圖（高良率間隔）",gc&&!gc.insufficient?`良率 ${f(gc.yieldPct,2)}%，平均間隔 ${f(gc.gMean,1)} 焊墊，叢發 ${gc.burstCount} 次`:"不良次數 < 2，不適用"],
+        ["G 圖（高良率間隔）",gc&&!gc.insufficient?`良率 ${f(gc.yieldPct,2)}%，平均間隔 ${f(gc.gMean,1)} 焊墊，叢發 ${gc.burstCount} 次；${gc.censorNote||""}`:"不良次數 < 2，不適用"],
         ["Laney U′ 圖",uc&&!uc.insufficient?`平均 ${f(uc.uBarPer1k,2)} 缺點／千焊墊，過度離散 σz = ${f(uc.sigmaZ,2)}`:"無有效板序資料"],
-        ["板序 ACF 獨立性",acf&&!acf.insufficient?`r₁ = ${f(acf.acf[0],3)}，Ljung-Box Q = ${f(acf.lbQ,2)}（p = ${acf.lbP<0.001?"<0.001":f(acf.lbP,3)}）`:"板數不足 6 片，不適用"]
+        ["板序 ACF 獨立性",acf&&!acf.insufficient?`r₁ = ${f(acf.acf[0],3)}，Ljung-Box Q = ${f(acf.lbQ,2)}（p = ${acf.lbP<0.001?"<0.001":f(acf.lbP,3)}）${acf.missingN?`；缺板 ${acf.missingN} 片，lag 以板序距離計`:""}`:"板數不足 6 片，不適用"]
       ];
       drawTable(["擴充管制診斷","統計摘要"],extRows,[46,136]);
     }catch(e){missing("擴充管制診斷",e)}
@@ -369,12 +386,11 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     drawSectionHeader("四","製程能力分析");
     const capT=repCapRows(A),capRows=capT.rows.map(g=>[g.g,String(g.n),f(g.mu,1),f(g.sw,2),f(g.sl,2),isFinite(g.cp)?f(g.cp,2):"—",isFinite(g.cpk)?f(g.cpk,2):"—",isFinite(g.ppk)?f(g.ppk,2):"—",fmtPpm(g.ppmObs)]);
     drawTable(["群組","n","平均","σ_w","σ_o","Cp","Cpk","Ppk","超規 PPM"],capRows,[30,16,20,20,20,19,19,19,19]);
-    if(capT.total>capT.rows.length){printText(`依 ${capT.metric.toUpperCase()} 由低到高列出前 ${capT.rows.length} 個群組（共 ${capT.total} 個）`,14,curY,{size:8,color:[100,100,100]});curY+=5}
+    if(capT.total>capT.rows.length)printPara(`依 ${capT.metric.toUpperCase()} 由低到高列出前 ${capT.rows.length} 個群組（共 ${capT.total} 個）`,14,{size:8,color:[100,100,100]});
     try{
       const histUrl=repHistUrl(A,imgExtra);
       checkBreak(69);
-      printText(`直方圖（項目：${metricLbl(A)}，n=${A.rows.length}；${A.hasSpec?"紅線 LSL／USL、灰虛線為目標 T":"無規格界限"}）`,14,curY,{size:8});
-      curY+=4;
+      printPara(`直方圖（項目：${metricLbl(A)}，n=${A.rows.length}；${A.hasSpec?"紅線 LSL／USL、灰虛線為目標 T":"無規格界限"}）`,14,{size:8});
       doc.addImage(histUrl,imgFmt,14,curY,182,58);
       curY+=62;
     }catch(e){missing("直方圖",e)}
@@ -386,8 +402,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const cfg=buildCaCpChartCfg(cacp,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
-        printText(`製程能力四象限圖（${unitLbl}：健康 ${cacp.counts.healthy}、偏心 ${cacp.counts.offCenter}、變異大 ${cacp.counts.highVar}、雙失控 ${cacp.counts.both}）`,14,curY,{size:8});
-        curY+=4;
+        printPara(`製程能力四象限圖（${unitLbl}：健康 ${cacp.counts.healthy}、偏心 ${cacp.counts.offCenter}、變異大 ${cacp.counts.highVar}、雙失控 ${cacp.counts.both}）`,14,{size:8});
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
@@ -401,15 +416,14 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const cfg=buildRollingCpkChartCfg(roll,printPal);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
-        printText(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，逐群組計算、取最差群組":""}）`,14,curY,{size:8});
-        curY+=4;
+        printPara(`滑動視窗 Ppk 趨勢圖（視窗 ${roll.windowSize} 板${roll.slope!=null?`，斜率 ${f(roll.slope,3)}/板`:""}${roll.byGroup?"，逐群組計算、取最差群組":""}）`,14,{size:8});
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
     }catch(e){missing("滑動視窗 Ppk 趨勢圖",e)}
     const normPdf=`常態性檢定：Anderson-Darling p ${A.ad.p<.001?"< 0.001":"= "+f(A.ad.p,3)}（${adVerdict(A.ad)}）${A.sw&&A.sw.valid?`；Shapiro-Wilk W = ${f(A.sw.w,4)}，p ${A.sw.p<.001?"< 0.001":"= "+f(A.sw.p,3)}`:""}`;
-    printText(normPdf,14,curY,{size:8,color:[100,100,100]});
-    curY+=6;
+    printPara(normPdf,14,{size:8,color:[100,100,100]});
+    curY+=2;
   }
 
   // 6. 不良柏拉圖
@@ -437,8 +451,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         curY+=62;
       }catch(e){missing("柏拉圖",e)}
     }else{printText("沒有判定不良的焊墊",14,curY,{size:9});curY+=6}
-    printText("一個焊墊可有多種不良，處數 ≥ 不良焊墊數。",14,curY,{size:8});
-    curY+=6;
+    printPara("一個焊墊可有多種不良，處數 ≥ 不良焊墊數。",14,{size:8});
+    curY+=2;
   }
 
   // 7. 交叉驗證與 3D 快照
@@ -460,8 +474,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         curY+=ih+4;
       }else missing("3D 快照",snap.reason);
     }catch(e){missing("3D 快照",e)}
-    printText("失效模式交叉比對規則庫：整合 R001–R030 規則，需 ≥2 個獨立面向佐證始判定為可能",14,curY,{size:8,color:[100,100,100]});
-    curY+=6;
+    printPara("失效模式交叉比對規則庫：整合 R001–R030 規則，需 ≥2 個獨立面向佐證始判定為可能",14,{size:8,color:[100,100,100]});
+    curY+=2;
     const printPal2={ink:"#4A5568",grid:"#D8DCE2",ng:"#B8332A",ok:"#1F7A4C",warn:"#B5652B",acc:"#2B5A7A",s1:"#2B5A7A",s2:"#3E7CB1",s3:"#1F7A4C",s4:"#B5652B"};
     const uRep=metricUnit(A.m,S);
     try{
@@ -470,23 +484,23 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const cfg=buildVarianceChartCfg(vc,printPal2);
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,204,imgExtra);
         checkBreak(44);
-        printText(`變異數分解（${METRICS[A.m].label} · 主導：${vc.dominant.label} ${f(vc.dominant.pct,1)}%）`,14,curY,{size:8});
-        curY+=4;
+        printPara(`平方和佔比（${METRICS[A.m].label} · 佔比最大：${vc.dominant.label} ${f(vc.dominant.pct,1)}% · 非變異成分估計，自由度未校正）`,14,{size:8});
         doc.addImage(url,imgFmt,14,curY,182,34);
         curY+=38;
       }
-    }catch(e){missing("變異數分解圖",e)}
+    }catch(e){missing("平方和佔比圖",e)}
     try{
       const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
       if(offE&&!offE.insufficient){
         const cfg=buildOffsetBullseyeCfg(offE,printPal2);
-        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
-        checkBreak(66);
-        const bkInfo=offE.strokeSplit&&offE.strokeSplit.valid?` · 前／後背隙 ${f(offE.strokeSplit.backlashUm,1)} µm`:"";
-        printText(`二維偏移靶心圖與 95% 信賴橢圓（n=${offE.n}${bkInfo}）`,14,curY,{size:8});
-        curY+=4;
-        doc.addImage(url,imgFmt,14,curY,182,58);
-        curY+=62;
+        /* A12：靶心兩軸同尺度，渲染與放置皆正方形（舊版 1092×348 寬幅把橢圓壓扁，與畫面 SVG 不一致） */
+        const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,560,560,imgExtra);
+        checkBreak(100);
+        const bk=offE.strokeSplit&&offE.strokeSplit.valid?offE.strokeSplit:null;
+        const bkInfo=bk?` · 前／後背隙 ${f(bk.backlashUm,1)} µm，p=${bk.p!=null&&isFinite(bk.p)?(bk.p<0.001?"<0.001":f(bk.p,3)):"—"}${bk.p!=null&&isFinite(bk.p)?(bk.p<0.05?"（有顯著差異）":"（差異不顯著）"):""}`:"";
+        printPara(`二維偏移靶心圖與 95% 預測橢圓（約涵蓋 95% 焊墊，散點全量 n=${offE.n}${bkInfo}${offE.overall&&offE.overall.singular?" · 偏移共線，橢圓無法繪製":""}）`,14,{size:8});
+        doc.addImage(url,imgFmt,59,curY,92,92);
+        curY+=96;
       }
     }catch(e){missing("二維偏移靶心圖",e)}
     try{
@@ -497,21 +511,22 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const uX=renderOffscreenChart(cfgX.type,cfgX.data,cfgX.options,528,276,imgExtra);
         const uY=renderOffscreenChart(cfgY.type,cfgY.data,cfgY.options,528,276,imgExtra);
         checkBreak(56);
-        printText(`板面 X／Y 邊際剖面梯度（來源：${prof.coordLevel==="pad"?"實體焊墊":"元件中心"}）`,14,curY,{size:8});
-        curY+=4;
+        const slP=ax=>!ax||ax.degenerate?"—":`${ax.slopePer100mm>=0?"+":""}${f(ax.slopePer100mm,2)} ${uRep}/100mm（p=${ax.p<0.001?"<0.001":f(ax.p,3)}，r²=${f((ax.r2||0)*100,1)}%）`;
+        printPara(`板面 X／Y 邊際剖面梯度（來源：${prof.coordLevel==="pad"?"實體焊墊":"元件中心"}；PDF 固定 10 區帶，畫面可選 8／10／15；X 斜率 ${slP(prof.xAxis)} · Y 斜率 ${slP(prof.yAxis)}；樣本單位為逐列 ${prof.n} 列＝${prof.nBoards} 板 × ${prof.nPads} 焊墊，同一焊墊跨板重複使 p 偏小，判讀以斜率與 r² 為主）`,14,{size:8});
         doc.addImage(uX,imgFmt,14,curY,88,46);
         doc.addImage(uY,imgFmt,108,curY,88,46);
         curY+=50;
       }
     }catch(e){missing("板面剖面梯度圖",e)}
     try{
-      const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
+      const ori=getExtStats("orient",()=>calcApertureOrientation(orientationWithinGroups(A.rows,A.m).rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120})); /* B10：與偵測/畫面同一口徑 */
       if(ori&&!ori.insufficient&&!ori.singleAxisOnly){
         drawTable(["開孔方向","樣本數","均值","標準差","95% CI"],[
           ["0° 平行刮刀",String(ori.parallel.n),`${f(ori.parallel.mean,2)} ${uRep}`,f(ori.parallel.sd,2),`±${f(ori.parallel.ciHalf,2)}`],
           ["90° 垂直刮刀",String(ori.perpendicular.n),`${f(ori.perpendicular.mean,2)} ${uRep}`,f(ori.perpendicular.sd,2),`±${f(ori.perpendicular.ciHalf,2)}`],
           ["檢定摘要",`刮刀 ${ori.sqDir} 軸`,`差值 ${ori.diff>=0?"+":""}${f(ori.diff,2)} ${uRep}`,`d=${f(ori.cohenD,2)}`,`p=${ori.p<0.001?"<0.001":f(ori.p,3)}`]
         ],[42,26,38,38,38]);
+        printPara("樣本單位為焊墊：每焊墊跨板取平均、只比較同一群組內兩種方向都有的焊墊並扣除群組水準（與問題偵測及畫面同一口徑，均值為扣除群組水準後之值）",14,{size:8});
       }
     }catch(e){missing("開孔方向比較",e)}
     try{
@@ -523,8 +538,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
         const url=renderOffscreenChart(cfg.type,cfg.data,cfg.options,1092,348,imgExtra);
         checkBreak(66);
         const pInfo=pick.noTestReason?pick.noTestReason:`F=${f(pick.F,2)}, p=${pick.p<0.001?"<0.001":f(pick.p,3)}`;
-        printText(`DOE 雙因子交互作用圖（${FACT[pick.a].label} × ${FACT[pick.b].label} · ${pInfo}）`,14,curY,{size:8});
-        curY+=4;
+        printPara(`DOE 雙因子交互作用圖（${FACT[pick.a].label} × ${FACT[pick.b].label} · ${pInfo}；共 ${doeD.interaction.pairs.length} 組，PDF 僅顯示${pick.significant?"第一組顯著交互":"第一組（無顯著交互）"}，畫面顯示全部；虛線為 ±1 SE）`,14,{size:8});
         doc.addImage(url,imgFmt,14,curY,182,58);
         curY+=62;
       }
@@ -535,8 +549,8 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
   if(chs[8]){
     drawSectionHeader("七","DFM 開孔建議");
     const dfmData=scopedDfmTable(S);
-    const dRows=dfmData.map(d=>[d.group,d.padDim,d.apDim,String(d.thk),f(d.ar,2),f(d.asp,2),d.st==="na"?"無法判定":d.geomAssumed?"待確認":d.st==="ok"?"正常":d.st==="warn"?"注意":"風險",`${f(d.tmax,0)} µm`]);
-    drawTable(["群組","焊墊 mm","開孔 mm","厚度","AR","寬厚比","判定","最大厚度"],dRows,[30,26,26,18,18,18,18,28]);
+    const dRows=dfmData.map(d=>[d.group,d.sizeKinds>1?`${d.padDim}（共${d.sizeKinds}種）`:d.padDim,d.apDim,String(d.thk),f(d.ar,2),f(d.asp,2),d.st==="na"?"無法判定":d.geomAssumed?"待確認":d.st==="ok"?"正常":d.st==="warn"?"注意":"風險",`${f(d.tmax,0)} µm`]);
+    drawTable(["群組","代表焊墊 mm","代表開孔 mm","厚度","AR","寬厚比","判定","最大厚度"],dRows,[30,26,26,18,18,18,18,28]);
   }
 
   // 9. 資料範圍揭露：排除筆數照實際範圍與缺值計算（以前硬寫 0 筆／無格式錯誤欄位，與實際不符）
@@ -553,39 +567,30 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     /* 讀檔時略過／覆蓋的筆數不在讀入筆數裡，照讀檔紀錄（readNotes）列出；沒有紀錄就明示無法計算，不以 0 筆呈現 */
     const readNotes=Array.isArray(ctx.readNotes)?ctx.readNotes:null;
     if(readNotes===null){
-      checkBreak(8);
-      printText("匯入時略過筆數無法計算：此回合沒有讀檔紀錄（範例資料或分享連結還原），讀檔時略過／覆蓋多少無從得知，不以 0 筆呈現。",14,curY,{size:8.5,color:[184,51,42]});
-      curY+=6;
+      printPara("匯入時略過筆數無法計算：此回合沒有讀檔紀錄（範例資料或分享連結還原），讀檔時略過／覆蓋多少無從得知，不以 0 筆呈現。",14,{size:8.5,color:[184,51,42]});
+      curY+=2;
     }else if(readNotes.length){
-      checkBreak(8);
-      printText("讀檔時略過／覆蓋／推定（照讀檔紀錄，未計入讀入筆數）：",14,curY,{bold:true,size:8.5});
-      curY+=5;
-      for(const n of readNotes){checkBreak(6);printText(`• ${n}`,16,curY,{size:8.5});curY+=5}
+      printPara("讀檔時略過／覆蓋／推定（照讀檔紀錄，未計入讀入筆數）：",14,{bold:true,size:8.5});
+      for(const n of readNotes)printPara(`• ${n}`,16,{size:8.5});
       curY+=1;
     }else{
-      checkBreak(8);
-      printText("讀檔紀錄：沒有略過、覆蓋或推定。",14,curY,{size:8.5});
-      curY+=6;
+      printPara("讀檔紀錄：沒有略過、覆蓋或推定。",14,{size:8.5});
+      curY+=2;
     }
   }
 
   // 10. 方法附錄與缺字檢核
   if(chs[10]){
     drawSectionHeader("九","方法附錄與缺字檢核紀錄");
-    printText("1. 管制圖與製程能力指標：X̄-S 圖以每板為子群組；Cpk 以組內標準差計算短期能力，Ppk 以整體標準差計算長期能力。",14,curY,{size:8.5});
-    curY+=5;
-    printText("2. 雙重標準差與多重檢定校準 (D-12, D-32, D-64)：單板突發異常採 Bonferroni 校準與自助法校準，消除虛假發現率。",14,curY,{size:8.5});
-    curY+=5;
-    printText("3. 兩類 PPM 定義：預估 PPM 假設常態分佈由 Z 值積分計算；超規 PPM 為實際超規焊墊數除以總焊墊數之實測比率。",14,curY,{size:8.5});
-    curY+=5;
-    printText("4. 擴充統計模型：G 圖採 Benneyan 幾何分布精確界線；Laney U′ 圖以 σz 修正板間過度離散；板序自相關以 Ljung-Box Q 檢定；四象限採規格中點準度 Ca 與精密度 Cp 滿足 Cpk = Cp(1 − |Ca|/100)。",14,curY,{size:8.5});
-    curY+=5;
-    printText("5. 變異、空間與 DOE 進階模型：變異數分解採群組去中心後之巢狀平方和分解；二維偏移採 95% 信賴橢圓（χ²₂=5.991）與雙變量 Hotelling T² 檢定行程背隙；板面 X／Y 剖面僅於具備實體座標時計算；開孔方向效應以 Welch t 檢定與 Cohen's d 比較 0° 與 90°；DOE 交互作用採雙因子變異數分析（2-Way ANOVA F 檢定，缺格子或無重複樣本時僅供視覺判讀）。",14,curY,{size:8.5});
-    curY+=5;
+    printPara("1. 管制圖與製程能力指標：X̄-S 圖以每板為子群組；Cpk 以組內標準差計算短期能力，Ppk 以整體標準差計算長期能力。",14,{size:8.5});
+    printPara("2. 雙重標準差與多重檢定校準 (D-12, D-32, D-64)：單板突發異常採 Bonferroni 校準與自助法校準，消除虛假發現率。",14,{size:8.5});
+    printPara("3. 兩類 PPM 定義：預估 PPM 假設常態分佈由 Z 值積分計算；超規 PPM 為實際超規焊墊數除以總焊墊數之實測比率。",14,{size:8.5});
+    printPara("4. 擴充統計模型：G 圖採 Benneyan 幾何分布精確界線；Laney U′ 圖以 σz 修正板間過度離散；板序自相關以 Ljung-Box Q 檢定；四象限採規格中點準度 Ca 與精密度 Cp 滿足 Cpk = Cp(1 − |Ca|/100)。",14,{size:8.5});
+    printPara("5. 變異、空間與 DOE 進階模型：平方和佔比採群組去中心後之巢狀平方和分解（非變異成分估計，自由度未校正）；二維偏移採 95% 預測橢圓（約涵蓋 95% 焊墊，χ²₂=5.991，未除 n）與雙變量 Hotelling T² 檢定行程背隙；板面 X／Y 剖面僅於具備實體座標時計算；開孔方向效應以 Welch t 檢定與 Cohen's d 比較 0° 與 90°；DOE 交互作用採雙因子變異數分析（2-Way ANOVA F 檢定，缺格子或無重複樣本時僅供視覺判讀）。",14,{size:8.5});
     if(missingGlyphs.size>0){
-      printText(`6. 缺字檢核紀錄（已自動轉換為向量／點陣圖形嵌入，未產生豆腐塊）：${[...missingGlyphs].join("、")}`,14,curY,{size:8.5,color:[180,80,20]});
+      printPara(`6. 缺字檢核紀錄（已自動轉換為向量／點陣圖形嵌入，未產生豆腐塊）：${[...missingGlyphs].join("、")}`,14,{size:8.5,color:[180,80,20]});
     }else{
-      printText("6. 缺字檢核紀錄：全文字元皆符合 Noto Sans TC 嵌入字型，無缺字。",14,curY,{size:8.5,color:[40,140,60]});
+      printPara("6. 缺字檢核紀錄：全文字元皆符合 Noto Sans TC 嵌入字型，無缺字。",14,{size:8.5,color:[40,140,60]});
     }
     curY+=6;
   }

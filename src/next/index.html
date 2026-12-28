@@ -173,6 +173,9 @@ svg circle[data-tip]:hover,svg rect[data-tip]:hover{stroke:var(--ink);stroke-wid
 .ctl .hov,.svgc .hov{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;fill:none}.ctl circle.on,.svgc circle.on{stroke:var(--ink);stroke-width:2}
 .ctl .brush{fill:var(--acc);fill-opacity:.12;stroke:var(--acc);stroke-width:1}svg.ctl.brushable{touch-action:pan-y;cursor:crosshair}svg.ctl.brushable circle.hit{cursor:pointer}
 .zoombar{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:4px 0}
+/* 圖表資料表（A4）：摺疊替代，展開後限高捲動不撐長頁面；summary 觸控熱區由 details.small 規則涵蓋 */
+.chart-table summary{cursor:pointer;color:var(--acc)}.chart-table .scroll{max-height:320px;overflow:auto;margin-top:6px}
+.brush-num{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0}
 svg.svgc{width:100%;height:auto;display:block}.svgc text{font-size:var(--chart-fs);fill:var(--chart-axis)}.svgc .axis{stroke:var(--mute)}.svgc .atitle{fill:var(--mute)}
 .svgc .bar{fill:var(--acc)}.svgc .bad{fill:var(--bad)}.svgc .mute-bar{fill:var(--mute);opacity:.55}.svgc .na-bar{stroke:var(--mute);stroke-width:1}.svgc .na-bg{fill:var(--panel)}.svgc .na-line{stroke:var(--mute);stroke-width:2}.svgc .ln{stroke:var(--acc);stroke-width:2;stroke-linejoin:round}.svgc .pt{fill:var(--acc)}.svgc circle.bad{cursor:pointer;stroke:var(--bg);stroke-width:1.5}
 .svgc .cl,.svgc .ref{stroke:var(--mute);stroke-width:1.5;fill:none}.svgc .lim{stroke:var(--bad);stroke-width:1.5;stroke-dasharray:6 4;fill:none}.svgc .dot{fill:var(--acc)}.svgc.dense .dot,.svgc.dense .dot2{opacity:.6}
@@ -203,7 +206,7 @@ td.bad-t{color:var(--bad)}ul.acts{margin:0;padding-left:16px}ul.acts li{margin:2
 .field textarea{width:100%;box-sizing:border-box;line-height:var(--lh-body);resize:vertical}
 .btn.sm{padding:3px 10px;line-height:var(--lh-tight)}.bmap{width:100%;height:auto;display:block;touch-action:pan-y}.bmap.zoomed{touch-action:none;cursor:grab}.bmap .board{vector-effect:non-scaling-stroke}
 .bmap .board{fill:var(--panel);stroke:var(--line)}
-.bmap .gerber{pointer-events:none}.bmap .gerber path{vector-effect:non-scaling-stroke}.bmap .gerber .pads{fill:var(--mute);fill-opacity:.35}.bmap rect.geo,.bmap circle.geo{fill-opacity:.75}.bmap .gerber .edge{fill:none;stroke:var(--mute);stroke-width:1}.zmap{width:100%;height:auto;display:block;background:var(--panel);border:1px solid var(--line);border-radius:6px}.zmap.draw{touch-action:none;cursor:crosshair}.zmap .pts{fill:var(--mute);fill-opacity:.55}.zmap .zone{fill:var(--acc);fill-opacity:.14;stroke:var(--acc);stroke-width:1.5}.zmap .new{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 4}.zmap text{fill:var(--ink);font-size:var(--fs-ui)}
+.bmap .gerber{pointer-events:none}.bmap .gerber path{vector-effect:non-scaling-stroke}.bmap .gerber .pads{fill:var(--mute);fill-opacity:.35}.bmap rect.geo,.bmap circle.geo{fill-opacity:.75}.bmap .gerber .edge{fill:none;stroke:var(--mute);stroke-width:1}.zmap{width:100%;height:auto;display:block;background:var(--panel);border:1px solid var(--line);border-radius:6px}.zmap.draw{touch-action:none;cursor:crosshair}.zmap .pts{fill:var(--mute);fill-opacity:.55}.zmap .zone{fill:var(--acc);fill-opacity:.14;stroke:var(--acc);stroke-width:1.5}.zmap .new{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 4}.zmap text{fill:var(--ink);font-size:var(--fs-ui)}.zmap .origin{fill:var(--ink)}
 .bmap .grab{fill:transparent;stroke:none}
 .bmap g.spot path{vector-effect:non-scaling-stroke}
 .bmap .spot{stroke:var(--line);stroke-width:.6;cursor:pointer;vector-effect:non-scaling-stroke}
@@ -258,7 +261,9 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 .report-doc table{border-collapse:collapse;width:100%;font-size:var(--fs-ui)}.report-doc th,.report-doc td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
 .report-doc td.num,.report-doc th.num{text-align:right}.report-doc table.kv th{width:7em;white-space:nowrap}
 /* 寬表格在卡片內左右捲；列印時不能捲，改為完整顯示 */
+@page{size:A4;margin:14mm}
 @media print{.scroll{overflow:visible}.top,.trace,.side-nav,.scope,.no-print,.ver{display:none!important}.body{display:block}.main{padding:0}
+  thead{display:table-header-group}tr{break-inside:avoid}h2{break-after:avoid}
   .report-doc{border:0;padding:0;color:#000;background:#fff}.report-doc *{color:#000!important;border-color:#bbb!important}}
 @media(max-width:760px){.body{grid-template-columns:1fr}.side-nav{border-right:0;border-bottom:1px solid var(--line)}.problems li{grid-template-columns:14px minmax(0,1fr) auto}.problems .ptitle,.problems li>.mute{grid-column:2/-1}.stats{grid-template-columns:auto minmax(0,1fr)}.gbars li{grid-template-columns:minmax(0,1fr) auto}.gbars .track{grid-column:1/-1;grid-row:2}}
 /* 手機與窄平板：頁籤獨立一列、可左右捲，不和右上按鈕擠在同一列 */

@@ -28,7 +28,7 @@ import { BASE_METRICS, apertureMapOf, tableOf, thkOk } from "./engine-read.mjs";
 import { readMeasure } from "./calc-client.mjs";
 export { boardVsAll, compLabel, compsOf, computeAoi, computeBinRows, computeCapExt, computeCompare, computeControlExt, computeDeepExt, computeDetail, computeDfm, computeDoe, computeGrr, computeIssueExt, computeItem, mailFacts, computeNonNormal, computeRelations, computeStatsList, computeView, runFacts } from "./engine-calc.mjs";
 export { columnsOf, tableOf } from "./engine-read.mjs";
-export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, prepareIssues } from "./calc-client.mjs";
+export { WORKER_MIN_ROWS, __setCalcWorkerFactoryForTest, calcInBackground, calcKeyOf, isBigRuns, prepareIssues } from "./calc-client.mjs";
 // 製程知識庫規則由基礎設施層下載（統計核心不做網路讀取，健檢 M12）
 loadSpiKbRules();
 
@@ -170,6 +170,7 @@ export function stencilView(run) {
     cfg: { ...R.c },
     ap: R.noGeo ? null : { shape: R.a.shape, L: R.a.L, W: R.a.W, src: R.a.src },
     arMin: R.arMin, arMax: Math.max(...R.ars), asp: R.asp, tmax: R.tmax, thk: R.thk, st: R.st, tip: R.tip,
+    sizeKinds: R.sizeKinds, wRange: R.wRange, dRange: R.dRange,
   }));
   const geo = run.cfg.geometryPads && run.cfg.geometryPads.length ? computePadCoverage(run.cfg.geometryPads, [...new Set(run.rows.map((r) => r.pad))]) : null;
   const step = st.step || { on: false, zones: [] };
@@ -459,10 +460,10 @@ export function renameRun(run, name) {
 /** 回合比較的 Markdown（與現行版「試產回合比較報告」同一份內容） */
 function compareMd(runA, runB, metric) {
   const full = { group: "ALL", comp: null, from: 1, to: 0 };
-  setScope(runA, full, {});
-  const sa = { ...S }, FA = issuesOf(sa.rows);
-  setScope(runB, full, {});
-  const sb = { ...S }, FB = issuesOf(sb.rows);
+  const sigA = setScope(runA, full, {}).sig;
+  const sa = { ...S }, FA = issuesOf(sa.rows, sigA, sa);
+  const sigB = setScope(runB, full, {}).sig;
+  const sb = { ...S }, FB = issuesOf(sb.rows, sigB, sb);
   const m = runA.metrics.includes(metric) && runB.metrics.includes(metric) ? metric : "volume";
   return XP.compareMdFile({ ra: runA, rb: runB, R: compareRuns(sa, sb, m), FA, FB }, m);
 }
@@ -487,10 +488,10 @@ export async function exportFile(run, scope, kind, opts = {}) {
   S.ai = aiEntry ? `${aiStamp}\n\n${aiEntry.text}` : (typeof opts.ai === "string" ? opts.ai : "");
   if (kind === "cmp-md") return opts.cmp ? compareMd(opts.cmp.a, opts.cmp.b, opts.cmp.metric) : null;
   const board = kind === "dfm-csv" || kind === "dfm-md" || kind === "correction-json";
-  const { rows } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
+  const { rows, sig } = setScope(run, board ? FULL : scope, { metric: opts.metric || "volume" });
   S.runPart = (opts.src && opts.src.part) || ""; // 規格料號與這筆紀錄的料號不同時，匯出檔要寫明
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
   // 現行版一定有目前的板（預設最差板）：PDF 的 3D 快照與 3D 快照檔都畫這一片
   const bs = S.A.boards || [];
   S.board = opts.board && bs.includes(opts.board) ? opts.board : S.A.worst ? S.A.worst.board : bs[0] || null;
@@ -580,7 +581,18 @@ export function shareDisclosureOf(run, aoi, scope) {
   if (scope && scope.comp) out.push(`目前選了元件${part ? ` ${part.label}` : ""}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   else if (scope && scope.group && scope.group !== "ALL") out.push(`目前選了群組 ${scope.group}，連結仍含全部 ${(run && run.rows ? run.rows.length : 0).toLocaleString("zh-Hant")} 筆列`);
   out.push("鋼板檔本身不隨連結分享");
+  // F07：分享是建立當下的快照，不是即時連結；之後更新不反映、舊連結不自動失效，建立前先揭露
+  out.push("連結是建立當下的快照，之後資料或規格更新不會反映到此連結；要分享新內容需重新建立連結，舊連結不會自動失效，需自行撤銷");
   return out;
+}
+
+/** 開啟分享連結時的快照揭露（F07）：內容是建立當下的副本，不是即時資料。
+ *  created 來自分享內容（別人給的）：不合理的值（非有限、過舊、未來）一律寫建立時間未記錄，不照單全收。 */
+export function shareSnapshotNoteOf(d, now = Date.now()) {
+  const created = d && typeof d === "object" ? Number(d.created) : NaN;
+  const ok = Number.isFinite(created) && created > Date.UTC(2000, 0, 1) && created <= now + 86400_000;
+  const when = ok ? `建立於 ${new Date(created).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false })}（Asia/Taipei）` : "建立時間未記錄";
+  return `這是分享連結的快照內容（${when}），不是即時資料：分享後來源資料或規格若有更新，不會反映在這裡；需要最新內容請向分享者索取新連結。`;
 }
 
 /* ---------- 3D 錫膏模擬：資料由 render/sim3d-view.mjs 產生（互動檢視、快照與 PDF 同一份），畫面在 sim3d.tsx ---------- */
@@ -610,9 +622,9 @@ export async function loadThree() {
 export { createViewer, diag3D };
 /* ---------- AI 診斷：請求、串流與去識別化沿用現行版 ui/ai.mjs（aiAnalyzeStream，同一份程式） ---------- */
 function prepAi(run, scope, metric) {
-  const { rows } = setScope(run, scope, { metric });
+  const { rows, sig } = setScope(run, scope, { metric });
   S.A = analyze(S);
-  S.F = issuesOf(rows);
+  S.F = issuesOf(rows, sig);
 }
 /** 目前的 AI 設定（服務商與模型，存在瀏覽器，與現行版共用） */
 export function aiSetup() {

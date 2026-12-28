@@ -46,13 +46,13 @@ export function AcfCard(props: { ext: ControlExt; label: string }) {
       ) : (
         <>
           <p className="small" data-testid="acf-summary">
-            {a.n} 片板，Ljung-Box Q＝{fmt(a.lbQ ?? NaN, 2)}（p {a.lbP != null && a.lbP < 0.001 ? "< 0.001" : `＝${fmt(a.lbP ?? NaN, 3)}`}）。
+            {a.n} 片板{a.missingN ? `（缺板 ${a.missingN} 片，lag 以板序距離計，未壓縮）` : ""}，Ljung-Box Q＝{fmt(a.lbQ ?? NaN, 2)}（p {a.lbP != null && a.lbP < 0.001 ? "< 0.001" : `＝${fmt(a.lbP ?? NaN, 3)}`}）。
             {acfVerdict(a.lbP, a.sigLags)}
           </p>
           <h3 className="sub">ACF</h3>
-          <Bars labels={labs} values={a.acf} band={a.ci95} lo={-1} hi={1} yTitle="自相關" label={`${props.label} 板序自相關`} testid="acf-bars" />
+          <Bars labels={labs} values={a.acf} band={a.ci95} lo={-1} hi={1} yTitle="自相關" xTitle="落後期" label={`${props.label} 板序自相關`} testid="acf-bars" />
           <h3 className="sub">PACF</h3>
-          <Bars labels={labs} values={a.pacf} band={a.ci95} lo={-1} hi={1} yTitle="偏自相關" label={`${props.label} 板序偏自相關`} testid="pacf-bars" />
+          <Bars labels={labs} values={a.pacf} band={a.ci95} lo={-1} hi={1} yTitle="偏自相關" xTitle="落後期" label={`${props.label} 板序偏自相關`} testid="pacf-bars" />
           <Legend>虛線是 ±95% 信賴帶（±{fmt(a.ci95 ?? NaN, 3)}），紅色長條超出信賴帶</Legend>
         </>
       )}
@@ -89,7 +89,7 @@ export function T2Card(props: { ext: ControlExt; dims: string; setDims: (d: stri
           <p className="small" data-testid="t2-summary">
             <span className={"pill " + (n ? "ng" : "ok")}>{n ? `異常 ${n} 片板` : "全數受控"}</span> 維度 {t.p} 個，{t.m} 片板，UCL＝{fmt(t.uclPhase1, 3)}
           </p>
-          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} yTitle="T²" label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} link />
+          <LineLimit labels={t.pts.map((p) => p.board)} values={t.pts.map((p) => p.T2)} limit={t.pts.map((p) => p.ucl)} limitLabel={`UCL ${fmt(t.pts.length ? t.pts[t.pts.length - 1].ucl : NaN)}`} flag={t.pts.map((p) => p.ooc)} yTitle="T²" xTitle="板號" label="Hotelling T² 各板統計量" testid="t2-chart" digits={2} onPoint={props.onBoard} link />
           <Legend>實線是各板 T²，虛線是 UCL，紅點超過 UCL；點一下開到「3 板與焊墊細節」</Legend>
         </>
       )}
@@ -215,6 +215,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
       <g className="xl">
         {xLabels(pts.map((_, i) => x(i)), pts.map((p) => p.lab), 2, W - 2).map((l) => (
           <text key={l.i} x={l.x} y={H - 8} textAnchor="middle">
+            {l.t !== l.full && <title>{l.full}</title>}
             {l.t}
           </text>
         ))}

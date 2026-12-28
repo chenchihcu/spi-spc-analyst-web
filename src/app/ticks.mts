@@ -31,9 +31,9 @@ export function tickShown(i: number, n: number, step: number): boolean {
 /**
  * 類別軸標籤的位置（A5、T4）：依 tickPlan 每隔 step 個取一個、最後一個一定取；
  * 每個標籤置中於資料點，超出 [left, right] 時往內推；與前一個標籤間距不足 6px 時略過（最後一個優先保留）。
- * 回傳要畫的標籤：資料序號、置中用的 x、顯示文字。
+ * 回傳要畫的標籤：資料序號、置中用的 x、顯示文字與全名（截斷時渲染端以 <title> 揭露全名）。
  */
-export function xLabels(xs: number[], labels: string[], left: number, right: number, maxChars = 8): { i: number; x: number; t: string }[] {
+export function xLabels(xs: number[], labels: string[], left: number, right: number, maxChars = 8): { i: number; x: number; t: string; full: string }[] {
   const n = xs.length;
   if (!n) return [];
   const slot = n > 1 ? Math.abs(xs[n - 1] - xs[0]) / (n - 1) : right - left;
@@ -53,7 +53,7 @@ export function xLabels(xs: number[], labels: string[], left: number, right: num
     out.push(b);
   }
   out.push(last);
-  return out.map(({ i, x, t }) => ({ i, x, t }));
+  return out.map(({ i, x, t }) => ({ i, x, t, full: String(labels[i]) }));
 }
 
 /**

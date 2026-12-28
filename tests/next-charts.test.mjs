@@ -242,7 +242,7 @@ test("第 4 批 製程跡象：面積比、靶心、剖面、刮刀、擦拭、�
     // 開孔方向：範例沒有開孔尺寸，兩邊都說不適用
     const o = hook.calcApertureOrientation(A.rows, A.m, st.sqDir === "X" ? "X" : "Y", { stencilUm: st.stencil || 120 });
     assert.equal(o.insufficient, true);
-    assert.equal(txt(q("orient-na")).replace(/^不適用\s*/, ""), o.reason);
+    assert.equal(txt(q("orient-na")).replace(/^不適用\s*/, ""), "無同一群組內兩種開孔方向都有的焊墊（或缺少開孔長寬尺寸），無法在扣除群組差異後分析方向效應"); // B10：UI 走群組內口徑，reason 與 lib 直呼不同
 
     // 靶心：n、質心或前後行程質心差
     const b = hook.calcOffsetEllipse(A.rows, st.specs);
@@ -383,7 +383,11 @@ test("第 5a 批 改善與實驗：開孔建議、閉環補償、SPI×AOI、DOE�
     });
     assert.equal(d.querySelectorAll("[data-testid=doe-combos] tbody tr").length, D.combos.length);
     assert.match(txt(q("doe-best")), new RegExp(`體積 ${fmt(D.combos[0].vol, 1)}%、CV ${fmt(D.combos[0].cv, 1)}%`));
-    if (D.interaction && !D.interaction.insufficient) assert.equal(d.querySelectorAll("[data-testid=doe-inter-chart]").length, D.interaction.pairs.length);
+    if (D.interaction && !D.interaction.insufficient) {
+      const interCharts = [...d.querySelectorAll('svg[data-testid^="doe-inter-chart-"]')];
+      assert.equal(interCharts.length, D.interaction.pairs.length);
+      assert.equal(new Set(interCharts.map((el) => el.dataset.testid)).size, interCharts.length, "DOE 交互圖 testid 不得重複");
+    }
   } finally {
     dom.window.close();
     ref.window.close();

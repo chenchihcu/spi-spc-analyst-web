@@ -32,6 +32,61 @@ function ringLines(out, x, z, r, yB, yT, seg = 16) {
   }
 }
 
+/* ── 原點、X/Y 軸與比例尺（D3）────────────────────────────────────
+   板角（模型最小 x、最小 y）放原點標記與 X/Y 箭頭，旋轉或截圖後仍判讀得出方向；
+   比例尺是板面上的固定長度線段（scene 單位＝mm），標示 mm 與實際長度一致，隨縮放一起縮放。
+   文字用線段字形平貼板面，不需字型/貼圖，Node 測試可直接檢查幾何。 */
+const GLYPH = {
+  X: [[[0, 0], [0.6, 1]], [[0, 1], [0.6, 0]]],
+  Y: [[[0, 1], [0.3, 0.55]], [[0.6, 1], [0.3, 0.55]], [[0.3, 0.55], [0.3, 0]]],
+  O: [[[0.15, 0], [0.45, 0]], [[0.45, 0], [0.6, 0.2]], [[0.6, 0.2], [0.6, 0.8]], [[0.6, 0.8], [0.45, 1]], [[0.45, 1], [0.15, 1]], [[0.15, 1], [0, 0.8]], [[0, 0.8], [0, 0.2]], [[0, 0.2], [0.15, 0]]],
+  0: [[[0.15, 0], [0.45, 0]], [[0.45, 0], [0.6, 0.2]], [[0.6, 0.2], [0.6, 0.8]], [[0.6, 0.8], [0.45, 1]], [[0.45, 1], [0.15, 1]], [[0.15, 1], [0, 0.8]], [[0, 0.8], [0, 0.2]], [[0, 0.2], [0.15, 0]]],
+  1: [[[0.15, 0.8], [0.35, 1]], [[0.35, 1], [0.35, 0]], [[0.1, 0], [0.6, 0]]],
+  2: [[[0, 0.8], [0.15, 1]], [[0.15, 1], [0.45, 1]], [[0.45, 1], [0.6, 0.8]], [[0.6, 0.8], [0.6, 0.55]], [[0.6, 0.55], [0, 0]], [[0, 0], [0.6, 0]]],
+  5: [[[0.6, 1], [0, 1]], [[0, 1], [0, 0.55]], [[0, 0.55], [0.45, 0.55]], [[0.45, 0.55], [0.6, 0.4]], [[0.6, 0.4], [0.6, 0.15]], [[0.6, 0.15], [0.45, 0]], [[0.45, 0], [0, 0]]],
+  ".": [[[0.25, 0], [0.35, 0]]],
+  m: [[[0, 0], [0, 0.6]], [[0, 0.6], [0.25, 0.6]], [[0.25, 0.6], [0.25, 0]], [[0.25, 0.6], [0.5, 0.6]], [[0.5, 0.6], [0.5, 0]]],
+};
+/** 比例尺長度：不超過板寬 1/3、上限 20mm，取最接近板寬 1/5 的整齊長度 */
+export const scaleBarMm = (w) => [20, 10, 5, 2, 1, 0.5].filter((v) => v <= Math.max(0.5, w / 3)).sort((a, b) => Math.abs(a - w / 5) - Math.abs(b - w / 5))[0] || 0.5;
+function addAxes(THREE, root, box, color) {
+  const w = box.x1 - box.x0, d = box.y1 - box.y0, cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+  const X = (x) => x - cx, Z = (y) => cy - y, Y = 0.06; // 模型 +y = scene -z
+  const inset = Math.min(2, w * 0.04, d * 0.04) || 0.1;
+  const ox = box.x0 + inset, oy = box.y0 + inset;
+  const L = Math.min(18, Math.max(0.8, Math.min(w, d) * 0.25), Math.max(0.8, w - inset * 2), Math.max(0.8, d - inset * 2));
+  const seg = (out, x1, y1, x2, y2) => { add(out, X(x1), Y, Z(y1)); add(out, X(x2), Y, Z(y2)); };
+  const glyph = (out, text, gx, gy, size) => { let px = gx; for (const ch of text) { for (const [[a, b], [c, e]] of GLYPH[ch] || []) seg(out, px + a * size, gy + b * size, px + c * size, gy + e * size); px += 0.75 * size; } return px - gx; };
+  const node = (name, pos, userData) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 }));
+    ln.name = name; ln.renderOrder = 3; ln.frustumCulled = false; ln.userData = userData; root.add(ln);
+    return ln;
+  };
+  // 原點：圈＋十字＋O 字形（模型座標 ox,oy，userData 揭露實際值，不假裝是 0,0）
+  const org = [], r = Math.min(1.2, L * 0.16, inset / 1.6);
+  for (let i = 0; i < 20; i++) { const a = (i / 20) * 2 * Math.PI, b = ((i + 1) / 20) * 2 * Math.PI; seg(org, ox + r * Math.cos(a), oy + r * Math.sin(a), ox + r * Math.cos(b), oy + r * Math.sin(b)); }
+  seg(org, ox - r * 1.5, oy, ox + r * 1.5, oy); seg(org, ox, oy - r * 1.5, ox, oy + r * 1.5);
+  glyph(org, "O", ox + r * 1.8, oy + r * 1.8, Math.min(2.2, L * 0.22));
+  node("origin", org, { x: ox, y: oy, inset });
+  // X/Y 箭頭：箭身＋箭頭＋字形，方向與模型座標一致
+  const ax = [], ah = Math.min(2.4, L * 0.28);
+  seg(ax, ox, oy, ox + L, oy); seg(ax, ox + L, oy, ox + L - ah, oy + ah * 0.45); seg(ax, ox + L, oy, ox + L - ah, oy - ah * 0.45);
+  seg(ax, ox, oy, ox, oy + L); seg(ax, ox, oy + L, ox + ah * 0.45, oy + L - ah); seg(ax, ox, oy + L, ox - ah * 0.45, oy + L - ah);
+  const gs = Math.min(2.6, L * 0.26);
+  glyph(ax, "X", Math.min(ox + L + gs * 0.3, box.x1 - gs), oy - gs * 0.5, gs);
+  glyph(ax, "Y", ox - gs * 0.5, Math.min(oy + L + gs * 0.3, box.y1 - gs), gs);
+  node("axes", ax, { origin: { x: ox, y: oy }, xDir: [1, 0], yDir: [0, 1], length: L });
+  // 比例尺：右下角（模型 y 最小側）固定長度線段＋端點刻度＋「Nmm」字形
+  const mm = scaleBarMm(w), bx1 = box.x1 - inset, bx0 = bx1 - mm, by = oy, tick = Math.min(1.4, L * 0.18);
+  const bar = [];
+  seg(bar, bx0, by, bx1, by); seg(bar, bx0, by - tick / 2, bx0, by + tick / 2); seg(bar, bx1, by - tick / 2, bx1, by + tick / 2); seg(bar, (bx0 + bx1) / 2, by - tick / 3, (bx0 + bx1) / 2, by + tick / 3);
+  const label = `${mm}mm`, ls = Math.min(2.2, Math.max(0.7, mm * 0.22));
+  glyph(bar, label, Math.max(box.x0 + inset, bx1 - label.length * 0.75 * ls), by + tick * 0.8, ls);
+  node("scaleBar", bar, { mm, length: mm });
+}
+
 /** 建立場景物件。回傳 { root, set(frame, look), select(i), itemOf(hit), pickables, stats() } */
 export function buildScene(THREE, model, colors) {
   const { items, box } = model, cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
@@ -51,6 +106,7 @@ export function buildScene(THREE, model, colors) {
 
   const board = new THREE.Mesh(new THREE.BoxGeometry(Math.max(box.x1 - box.x0, 1), 1.2, Math.max(box.y1 - box.y0, 1)), flat(colors.board));
   board.position.y = -0.6; board.name = "board"; root.add(board);
+  addAxes(THREE, root, box, colors.edge);
 
   const rect = [], round = [], blocks = [];
   items.forEach((it, i) => (it.kind === "block" ? blocks : it.round ? round : rect).push(i));
@@ -209,6 +265,7 @@ export function buildTerrain(THREE, T, colors) {
   const put = (im, i, x, y, z, sx, sy, sz) => { dummy.position.set(x, y, z); dummy.rotation.set(0, 0, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); };
   const board = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 1), 1.2, Math.max(d, 1)), flat(colors.board));
   board.position.y = -0.6; board.name = "board"; root.add(board);
+  addAxes(THREE, root, box, colors.edge);
   const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), flat(0xffffff), Math.max(1, comps.length));
   bars.name = "bars"; bars.frustumCulled = false; root.add(bars);
   const oddList = comps.flatMap((c, i) => (c.odd ? [i] : [])), frameGeo = new THREE.RingGeometry(0.88 * Math.SQRT2, Math.SQRT2, 4, 1, Math.PI / 4); frameGeo.rotateX(-Math.PI / 2);

@@ -1,14 +1,15 @@
 /* render/advanced.mjs */
 import { f } from "../core/core.mjs";
 import { baseOpts, chartCaptionFontPx } from "../next/shell.mjs";
+import { bullseyeLim } from "../../lib/spi-stats-ext.mjs";
 function buildVarianceChartCfg(vc,pal){
   const cols={group:pal.s1,board:pal.s2,figure:pal.warn,within:pal.s3};
   return{
     type:"bar",
     data:{
-      labels:["變異佔比"],
+      labels:["平方和佔比"],
       datasets:vc.layers.map(l=>({
-        label:`${l.label} ${f(l.pct,1)}%`,
+        label:`${l.label} ${f(l.pct,1)}%${l.pct<0.5?"（未達 0.5%，切片較小）":""}`,
         data:[Number(l.pct.toFixed(2))],
         backgroundColor:cols[l.key]||pal.s2,
         borderWidth:0,
@@ -23,22 +24,14 @@ function buildVarianceChartCfg(vc,pal){
       },
       plugins:{
         legend:{display:true,position:"bottom",labels:{color:pal.ink,boxWidth:10,font:{size:chartCaptionFontPx()}}},
+        subtitle:{display:true,text:"合計 100%，分項經四捨五入至小數一位，加總可能為 99.9% 或 100.1%",color:pal.ink,font:{size:chartCaptionFontPx()}},
         tooltip:{callbacks:{label:i=>`${i.dataset.label}`}}
       }
     })
   };
 }
 function buildOffsetBullseyeCfg(oRes,pal){
-  let maxAbs=20;
-  const bump=(x,y)=>{if(Number.isFinite(x))maxAbs=Math.max(maxAbs,Math.abs(x));if(Number.isFinite(y))maxAbs=Math.max(maxAbs,Math.abs(y));};
-  if(oRes.specBox){bump(oRes.specBox.x0,oRes.specBox.y0);bump(oRes.specBox.x1,oRes.specBox.y1);}
-  for(const p of oRes.scatter)bump(p.x,p.y);
-  if(oRes.overall&&oRes.overall.ellipse)for(const p of oRes.overall.ellipse)bump(p.x,p.y);
-  if(oRes.strokeSplit&&oRes.strokeSplit.valid){
-    if(oRes.strokeSplit.fwd&&oRes.strokeSplit.fwd.ellipse)for(const p of oRes.strokeSplit.fwd.ellipse)bump(p.x,p.y);
-    if(oRes.strokeSplit.rev&&oRes.strokeSplit.rev.ellipse)for(const p of oRes.strokeSplit.rev.ellipse)bump(p.x,p.y);
-  }
-  const lim=Math.ceil(maxAbs*1.12);
+  const lim=bullseyeLim(oRes); /* A12：與畫面 SVG 同一軸範圍公式 */
   const datasets=[];
   if(oRes.specBox){
     const b=oRes.specBox;
@@ -54,17 +47,17 @@ function buildOffsetBullseyeCfg(oRes,pal){
     datasets.push({label:"前行程散點",data:fwdPts,backgroundColor:pal.s1+"40",pointRadius:2,order:4});
     datasets.push({label:"後行程散點",data:revPts,backgroundColor:pal.warn+"40",pointRadius:2,order:4});
     if(oRes.strokeSplit.fwd&&oRes.strokeSplit.fwd.ellipse.length){
-      datasets.push({label:"前行程 95% 橢圓",type:"line",data:oRes.strokeSplit.fwd.ellipse,borderColor:pal.s1,borderWidth:1.8,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"前行程 95% 預測橢圓",type:"line",data:oRes.strokeSplit.fwd.ellipse,borderColor:pal.s1,borderWidth:1.8,pointRadius:0,fill:false,order:2});
     }
     if(oRes.strokeSplit.rev&&oRes.strokeSplit.rev.ellipse.length){
-      datasets.push({label:"後行程 95% 橢圓",type:"line",data:oRes.strokeSplit.rev.ellipse,borderColor:pal.warn,borderWidth:1.8,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"後行程 95% 預測橢圓",type:"line",data:oRes.strokeSplit.rev.ellipse,borderColor:pal.warn,borderWidth:1.8,pointRadius:0,fill:false,order:2});
     }
     datasets.push({label:"前行程質心",data:[{x:oRes.strokeSplit.fwd.mx,y:oRes.strokeSplit.fwd.my}],backgroundColor:pal.s1,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});
     datasets.push({label:"後行程質心",data:[{x:oRes.strokeSplit.rev.mx,y:oRes.strokeSplit.rev.my}],backgroundColor:pal.warn,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});
   }else{
     datasets.push({label:"偏移散點",data:oRes.scatter,backgroundColor:pal.s1+"44",pointRadius:2,order:4});
     if(oRes.overall&&oRes.overall.ellipse.length){
-      datasets.push({label:"95% 信賴橢圓",type:"line",data:oRes.overall.ellipse,borderColor:pal.s1,borderWidth:2,pointRadius:0,fill:false,order:2});
+      datasets.push({label:"95% 預測橢圓（約涵蓋 95% 焊墊）",type:"line",data:oRes.overall.ellipse,borderColor:pal.s1,borderWidth:2,pointRadius:0,fill:false,order:2});
     }
     if(oRes.overall){
       datasets.push({label:"整體質心",data:[{x:oRes.overall.mx,y:oRes.overall.my}],backgroundColor:pal.ng,borderColor:"#fff",borderWidth:1.5,pointRadius:6,pointStyle:"crossRot",order:0});
@@ -87,15 +80,16 @@ function buildOffsetBullseyeCfg(oRes,pal){
   };
 }
 function buildBoardProfileCfg(axisRes,axisLabel,unit,showStroke,pal){
+  /* A12：缺值區帶斷線（spanGaps:false），與畫面 SVG Lines 缺值重起筆一致，不跨缺口連線假裝連續 */
   const labels=axisRes.bins.map(b=>f(b.center,1)+" mm");
   const datasets=[
-    {label:"95% CI 上界",data:axisRes.bins.map(b=>b.ciHi),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:true},
-    {label:"95% CI 下界",data:axisRes.bins.map(b=>b.ciLo),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:true},
-    {label:"區帶均值",data:axisRes.bins.map(b=>b.mean),borderColor:pal.s1,backgroundColor:pal.s1,borderWidth:2,pointRadius:3,spanGaps:true}
+    {label:"95% CI 上界",data:axisRes.bins.map(b=>b.ciHi),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:false},
+    {label:"95% CI 下界",data:axisRes.bins.map(b=>b.ciLo),borderColor:pal.s1+"66",borderDash:[4,4],borderWidth:1,pointRadius:0,spanGaps:false},
+    {label:"區帶均值",data:axisRes.bins.map(b=>b.mean),borderColor:pal.s1,backgroundColor:pal.s1,borderWidth:2,pointRadius:3,spanGaps:false}
   ];
   if(showStroke){
-    datasets.push({label:"前行程",data:axisRes.bins.map(b=>b.fwdMean),borderColor:pal.s2,borderWidth:1.5,borderDash:[5,3],pointRadius:2,spanGaps:true});
-    datasets.push({label:"後行程",data:axisRes.bins.map(b=>b.revMean),borderColor:pal.warn,borderWidth:1.5,borderDash:[2,2],pointRadius:2,spanGaps:true});
+    datasets.push({label:"前行程",data:axisRes.bins.map(b=>b.fwdMean),borderColor:pal.s2,borderWidth:1.5,borderDash:[5,3],pointRadius:2,spanGaps:false});
+    datasets.push({label:"後行程",data:axisRes.bins.map(b=>b.revMean),borderColor:pal.warn,borderWidth:1.5,borderDash:[2,2],pointRadius:2,spanGaps:false});
   }
   return{
     type:"line",

@@ -9,7 +9,10 @@ function mdLite(t){const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;","
   for(let l of t.split("\n")){l=esc(l).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>");if(/^#{1,4}\s/.test(l)){if(inList){html+="</ul>";inList=false}html+="<h4>"+l.replace(/^#+\s/,"")+"</h4>"}else if(/^\s*([-*]|\d+\.)\s/.test(l)){if(!inList){html+="<ul>";inList=true}html+="<li>"+l.replace(/^\s*([-*]|\d+\.)\s/,"")+"</li>"}else if(l.trim()){if(inList){html+="</ul>";inList=false}html+="<p>"+l+"</p>"}}
   return html+(inList?"</ul>":"")}
 /* 報告與 AI 共用：能力細節、X̄ 管制狀態、失效模式交叉比對、多重比較揭露（巢狀層數與字串長度配合 /api/analyze 的限制） */
-function capInfo(A){const c=A.cap;if(!c)return null;const ci=x=>`${f(x.ci[0])}–${f(x.ci[1])}`;
+/* N12：截斷揭露寫進 payload 本體（AI 看得到），不只顯示在畫面狀態列；total>kept 才記一筆 */
+function truncNote(notes,label,total,kept){if(notes&&total>kept)notes.push(`${label}共 ${total} 項，僅送前 ${kept} 項`)}
+function capInfo(A,notes){const c=A.cap;if(!c)return null;const ci=x=>`${f(x.ci[0])}–${f(x.ci[1])}`;
+  if(c.mixed)truncNote(notes,"能力逐群組",c.groups.length,15);
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
   const defPpm=currentAnalysisResult().defectPpm??0;
   return{Cp:+f(c.cp),Cpk:+f(c.cpk),Cpk95信賴區間:ci(c),信賴區間有效板數:c.nb,Pp:+f(c.pp),Ppk:+f(c.ppk),...( !isFinite(c.cpk)&&c.reason?{Cpk無法估計原因:c.reason}:{}),預估PPM:+fmtPpm(c.ppmExp).replace(/,/g,""),...(c.mixed?{全部群組預估PPM:+fmtPpm(c.ppmExpAll).replace(/,/g,""),全部群組超規PPM:+fmtPpm(c.ppmObsAll).replace(/,/g,"")}:{}),不良PPM_全部判定項目:defPpm,[`超規PPM_${mShort}`]:+fmtPpm(c.ppmObs).replace(/,/g,""),
@@ -20,15 +23,21 @@ function fmInfo(){const Me=S.F&&S.F.meta;if(!Me||!Me.modes)return[];return Me.mo
 function mcInfo(){const Me=S.F&&S.F.meta;return Me&&Me.tests?{單板異常檢定次數:Me.tests,每次誤報率:+Me.alpha.toExponential(2),預期誤報數:+f(Me.expFA,2),門檻:"依板數校準（i.i.d. 穩定製程模擬）",涵蓋範圍:"僅單板異常；其他偵測各有誤報率"}:null}
 /* 與伺服器端 lib/analyze-core.mjs 的 SYSTEM_PROMPT 相同的證據規則（測試會核對兩邊一致） */
 const AI_EVIDENCE_RULE="錫膏印刷的失效通常是多因素的：「失效模式交叉比對」是系統依形狀、時間、空間、設計、對位、量測六個獨立面向整理的支持與矛盾證據。判斷根因時，至少兩個獨立面向一致且沒有矛盾證據才可列為「可能原因」；只有單一現象者只能列為「待確認」並說明還缺哪個面向的證據。「管制狀態」顯示製程未穩定時，能力指標只能作參考。「多重比較」為大量檢定下的預期誤報數，單一發現請據此評估是否為假訊號。SPI 量測的是印刷後、貼片前的錫膏；吸嘴、供料器、貼片與回焊不在此資料可解釋範圍，不得列為原因。「開孔」指鋼板開孔，不是 PCB。「焊墊位置」指同一焊墊編號跨板統計，不是 X/Y 偏移；每項問題的量測項目以「量測項目」欄為準。同一份資料衍生的發現（例如重複犯焊墊與同群組焊墊位置 Cpk）不算兩個獨立面向；沒有新證據時不得調高系統標示的信心。空陣列或「無異常」代表已檢查且未觸發，不是缺資料；缺資料會以「無…資料」或「估算」明示。";
-function aiPayload(runName=""){const A=S.A;return{試產回合:runName,量測項目:METRICS[A.m].label,單位:METRICS[A.m].unit,元件群組:isAllGrp(S.group)?"全部":S.group,分析範圍:scopeLabel(S),管制圖:chartName(),規格:A.sp,鋼板厚度µm:S.stencil,階梯鋼板:S.step.on?S.step.zones.map(z=>({區域:z.name,厚度µm:z.t,範圍:z.mode==="group"?"元件群組 "+z.group:`X ${z.x0}~${z.x1} mm, Y ${z.y0}~${z.y1} mm`})):"未啟用",高度規格佔厚度:`${S.htol.lo??"—"}%–${S.htol.hi??"—"}%`,樣本數:A.N,板數:A.boards.length,
-  平均:+f(A.gMean,3),σ組內:+f(A.sigmaW,3),σ整體:+f(A.overallSd,3),能力:capInfo(A),規格來源:specSrcText(),管制狀態:ctrlInfo(A),失效模式交叉比對:fmInfo(),多重比較:mcInfo(),
+function aiPayload(runName=""){const A=S.A,notes=[],findings=scopedFindings();
+  truncNote(notes,"系統偵測問題清單",findings.length,15);
+  const factCut=findings.slice(0,15).filter(x=>!x.aiFacts&&Array.isArray(x.facts)&&x.facts.length>3).length;
+  if(factCut)notes.push(`系統偵測問題清單中 ${factCut} 項的事實僅送前 3 條`);
+  truncNote(notes,"前15不良焊墊",A.defRows.length,15);
+  const adv=advSummary(A,notes),ext=extDiagnosticsSummary(A,notes);
+  return{試產回合:runName,量測項目:METRICS[A.m].label,單位:METRICS[A.m].unit,元件群組:isAllGrp(S.group)?"全部":S.group,分析範圍:scopeLabel(S),管制圖:chartName(),規格:A.sp,鋼板厚度µm:S.stencil,階梯鋼板:S.step.on?S.step.zones.map(z=>({區域:z.name,厚度µm:z.t,範圍:z.mode==="group"?"元件群組 "+z.group:`X ${z.x0}~${z.x1} mm, Y ${z.y0}~${z.y1} mm`})):"未啟用",高度規格佔厚度:`${S.htol.lo??"—"}%–${S.htol.hi??"—"}%`,樣本數:A.N,板數:A.boards.length,
+  平均:+f(A.gMean,3),σ組內:+f(A.sigmaW,3),σ整體:+f(A.overallSd,3),能力:capInfo(A,notes),規格來源:specSrcText(),管制狀態:ctrlInfo(A),失效模式交叉比對:fmInfo(),多重比較:mcInfo(),截斷揭露:notes,
   常態性:{AD:+f(A.ad.A,3),p:+f(A.ad.p,4),SW:A.sw&&A.sw.valid?{W:+f(A.sw.w,4),p:+f(A.sw.p,4)}:null,偏態:+f(A.sk.skew,2),峰度:+f(A.sk.kurt,2)},Nelson:A.nel.rules.filter(r=>r.idx.length&&!r.na).map(r=>({管制圖:chartName(),規則:r.name,點:r.idx.map(i=>A.series[i].lab)})),
   各板:A.byBoard.map(b=>({板:b.board,平均:+f(b.mean,2),σ:+f(b.sd,2),不良:b.defects})),元件群組統計:A.groups.map(g=>({群組:g.g,平均:+f(g.mean,2),σ:+f(g.sd,2)})),
   不良柏拉圖:Object.fromEntries(Object.entries(A.pareto).map(([k,v])=>[DEFECTS[k],v])),交叉驗證:A.xv.rows.map(x=>({面向:x.k,判定:x.st,依據:x.ev})),
-  系統偵測問題清單:scopedFindings().slice(0,15).map(x=>({編號:x.id,嚴重度:LVL[x.lv],面向:x.cat,量測項目:x.metric||"",問題:x.title,事實:x.aiFacts||x.facts.slice(0,3),系統推論:x.cause,信心:x.conf,佐證:x.corrob})),
+  系統偵測問題清單:findings.slice(0,15).map(x=>({編號:x.id,嚴重度:LVL[x.lv],面向:x.cat,量測項目:x.metric||"",問題:x.title,事實:x.aiFacts||x.facts.slice(0,3),系統推論:x.cause,信心:x.conf,佐證:x.corrob})),
   前15不良焊墊:A.defRows.slice(0,15).map(r=>({板:r.board,焊墊:r.pad,體積:r.volume,高度:r.height,面積:r.area,偏移X:r.offx,偏移Y:r.offy,判定:r.codes.map(c=>DEFECTS[c])})),
-  進階:advSummary(A),進階統計診斷:extDiagnosticsSummary(A)}}
-function extDiagnosticsSummary(A){
+  進階:adv,進階統計診斷:ext}}
+function extDiagnosticsSummary(A,notes){
   if(!A||!A.rows||!A.rows.length)return null;
   const acf=getExtStats("acf",()=>calcAcfPacf(A.xs.pts.map(p=>p.v)));
   const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
@@ -39,17 +48,19 @@ function extDiagnosticsSummary(A){
   const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
   const doeD=getExtStats("doeInter",()=>doeAnalyze({...S,rows:A.rows},S.doeResp||"vol"),S.doeResp||"vol");
   const zMap={healthy:"健康",offCenter:"偏心可調",highVar:"變異大",both:"雙失控"};
+  if(acf&&!acf.insufficient)truncNote(notes,"板序自相關顯著落後期",acf.sigLags.length,5);
+  if(cacp&&!cacp.insufficient)truncNote(notes,"能力四象限重點",cacp.pts.filter(p=>p.cpk!=null&&p.cpk<1.33).length,5);
   return{
-    板序自相關:acf&&!acf.insufficient?{r1:+f(acf.acf[0],3),p:+f(acf.lbP,4),顯著落後期:acf.sigLags.slice(0,5)}:null,
-    高良率間隔:gc&&!gc.insufficient?{良率:+f(gc.yieldPct,2),平均間隔:+f(gc.gMean,1),叢發次數:gc.burstCount}:null,
+    板序自相關:acf&&!acf.insufficient?{r1:+f(acf.acf[0],3),p:+f(acf.lbP,4),顯著落後期:acf.sigLags.slice(0,5),缺板:acf.missingN||0}:null,
+    高良率間隔:gc&&!gc.insufficient?{良率:+f(gc.yieldPct,2),平均間隔:+f(gc.gMean,1),叢發次數:gc.burstCount,首尾刪失:[gc.censoredHead,gc.censoredTail],說明:"平均間隔只計完整間隔，不良率以全量校正"}:null,
     能力四象限重點:cacp&&!cacp.insufficient?cacp.pts.filter(p=>p.cpk!=null&&p.cpk<1.33).slice(0,5).map(p=>({名稱:p.key,Ca:+f(p.ca,1),Pp:+f(p.cp,2),Ppk:+f(p.cpk,2),歸類:zMap[p.zone]||""})):[],
-    變異來源佔比:vc&&!vc.insufficient?{主導:vc.dominant.label,各層:vc.layers.map(l=>`${l.label}:${f(l.pct,1)}%`)}:null,
+    平方和佔比:vc&&!vc.insufficient?{說明:"平方和佔比（非變異成分估計，自由度未校正）",佔比最大:vc.dominant.label,各層:vc.layers.map(l=>`${l.label}:${f(l.pct,1)}%`)}:null,
     雙行程偏移背隙:offE&&!offE.insufficient&&offE.strokeSplit&&offE.strokeSplit.valid?{背隙um:+f(offE.strokeSplit.backlashUm,1),p:offE.strokeSplit.p!=null?+f(offE.strokeSplit.p,4):null}:null,
     開孔方向差異:ori&&!ori.insufficient&&!ori.singleAxisOnly?{刮刀軸:ori.sqDir,差值:+f(ori.diff,2),d:+f(ori.cohenD,2),p:+f(ori.p,4)}:null,
     DOE交互作用:doeD&&doeD.interaction&&!doeD.interaction.insufficient?doeD.interaction.pairs.map(p=>({配對:`${FACT[p.a].label}×${FACT[p.b].label}`,p:p.p!=null?+f(p.p,4):null,顯著:p.significant,反應變數:RESP[S.doeResp||"vol"].label})):null
   };
 }
-function advSummary(A){const W=advAnalyze(S,A);return{EWMA越界:A.ewma.filter(p=>p.v>p.ucl||p.v<p.lcl).map(p=>p.lab),CUSUM訊號:A.cusum.pts.filter(p=>p.cp>A.cusum.h||p.cm>A.cusum.h).map(p=>p.lab),
+function advSummary(A,notes){const W=advAnalyze(S,A);truncNote(notes,"最差焊墊Ppk",W.padCpk.length,5);return{EWMA越界:A.ewma.filter(p=>p.v>p.ucl||p.v<p.lcl).map(p=>p.lab),CUSUM訊號:A.cusum.pts.filter(p=>p.cp>A.cusum.h||p.cm>A.cusum.h).map(p=>p.lab),
   面積比:W.arGroups.map(g=>({群組:g.g,開孔mm:g.allAssumed?"未提供":g.shape==="round"?"Ø"+f(g.apL,3):f(g.apL,3)+"×"+f(g.apW,3),開孔來源:g.src,鋼板µm:g.thk,AR:+f(g.ar,2),寬厚比:+f(g.asp,2),AR達066最大厚度µm:+f(g.tmax,0),轉移效率:+f(g.te,1),CV:+f(g.cv,1)})),最差焊墊Ppk:W.padCpk.slice(0,5).map(p=>({焊墊:p.pad,Ppk:+f(p.cpk)})),
   面積比尺寸:(()=>{const a=W.arGroups.filter(g=>g.assumed).map(g=>g.g);return !a.length?"資料提供":a.length===W.arGroups.length?"全部焊墊尺寸未提供，面積比無法判定":`${a.slice(0,10).join("、")}${a.length>10?` 等 ${a.length} 群組`:""} 部分焊墊尺寸未提供，未納入面積比`})(),
   對位資料:(()=>{const n=W.align.length,bad=W.align.filter(a=>Math.max(Math.abs(a.tx),Math.abs(a.ty))>25||a.rotEdge>20||a.strEdge>20).length;return !n?"無偏移量測或座標資料，對位未判定":bad?`有偏移量測（${n} 板），${bad} 板對位異常`:`有偏移量測（${n} 板），已檢查，無對位異常板`})(),
@@ -362,17 +373,18 @@ function aiEvenTake(arr,k){
   }
   return out;
 }
-function aiClip(v,d,maxA,maxT){
-  if(d>AI_FIT_LIMITS.maxDepth)return undefined;
+function aiClip(v,d,maxA,maxT,stats){
+  if(d>AI_FIT_LIMITS.maxDepth){if(stats)stats.depth++;return undefined;}
   if(v==null)return null;
   if(typeof v==="number")return Number.isFinite(v)?v:null;
   if(typeof v==="boolean")return v;
-  if(typeof v==="string")return v.replace(/[\u0000-\u001f]/g," ").slice(0,maxT);
-  if(Array.isArray(v))return v.slice(0,maxA).map(x=>aiClip(x,d+1,maxA,maxT)).filter(x=>x!==undefined);
+  if(typeof v==="string"){const t=v.replace(/[\u0000-\u001f]/g," ");if(stats&&t.length>maxT)stats.text++;return t.slice(0,maxT)}
+  if(Array.isArray(v)){if(stats&&v.length>maxA)stats.array++;return v.slice(0,maxA).map(x=>aiClip(x,d+1,maxA,maxT,stats)).filter(x=>x!==undefined)}
   if(typeof v==="object"){
     const o={};
-    for(const [k,x] of Object.entries(v).slice(0,40)){
-      const c=aiClip(x,d+1,maxA,maxT);
+    const entries=Object.entries(v);if(stats&&entries.length>40)stats.keys++;
+    for(const [k,x] of entries.slice(0,40)){
+      const c=aiClip(x,d+1,maxA,maxT,stats);
       if(c!==undefined)o[String(k).slice(0,60)]=c;
     }
     return o;
@@ -402,30 +414,47 @@ function aiShapeForFit(src,maxA){
 }
 function fitAiPayload(p){
   const before=new Blob([JSON.stringify({payload:p})]).size;
-  const ar0=(p["進階"]&&Array.isArray(p["進階"]["面積比"]))?p["進階"]["面積比"].length:0;
-  const b0=Array.isArray(p["各板"])?p["各板"].length:0;
-  const g0=Array.isArray(p["元件群組統計"])?p["元件群組統計"].length:0;
-  let maxA=AI_FIT_LIMITS.maxArray,maxT=AI_FIT_LIMITS.maxText,out=null,bytes=before;
+  const len=(o,k)=>o&&Array.isArray(o[k])?o[k].length:0;
+  const adv0=p["進階"]||{};
+  const counts0={ar:len(adv0,"面積比"),b:len(p,"各板"),g:len(p,"元件群組統計"),align:len(adv0,"對位異常板"),ewma:len(adv0,"EWMA越界"),cusum:len(adv0,"CUSUM訊號"),nelson:(p["Nelson"]||[]).reduce((a,r)=>a+len(r,"點"),0)};
+  let maxA=AI_FIT_LIMITS.maxArray,maxT=AI_FIT_LIMITS.maxText,out=null,bytes=before,notes=[];
   for(let guard=0;guard<12;guard++){
-    out=aiClip(aiShapeForFit(p,maxA),0,maxA,maxT);
+    const stats={text:0,array:0,keys:0,depth:0};
+    out=aiClip(aiShapeForFit(p,maxA),0,maxA,maxT,stats);
     if(out&&Array.isArray(out["系統偵測問題清單"]))out["系統偵測問題清單"]=out["系統偵測問題清單"].slice(0,AI_FIT_LIMITS.maxIssues).map(x=>{if(x&&Array.isArray(x["事實"]))x["事實"]=x["事實"].slice(0,AI_FIT_LIMITS.maxFacts);return x});
+    /* N12：收斂/截斷結果寫回 payload 的截斷揭露，AI 與使用者都看得到總數與送出數 */
+    const adv1=(out&&out["進階"])||{};
+    const counts1={ar:len(adv1,"面積比"),b:len(out,"各板"),g:len(out,"元件群組統計"),align:len(adv1,"對位異常板"),ewma:len(adv1,"EWMA越界"),cusum:len(adv1,"CUSUM訊號"),nelson:((out&&out["Nelson"])||[]).reduce((a,r)=>a+len(r,"點"),0)};
+    notes=Array.isArray(p["截斷揭露"])?p["截斷揭露"].slice():[];
+    if(counts0.b>counts1.b)notes.push(`各板共 ${counts0.b} 板，僅送 ${counts1.b} 板（均勻抽取）`);
+    if(counts0.g>counts1.g)notes.push(`元件群組統計共 ${counts0.g} 群組，僅送 ${counts1.g} 群組`);
+    if(counts0.ar>counts1.ar)notes.push(`面積比共 ${counts0.ar} 群組，僅送 AR 最低 ${counts1.ar} 群組`);
+    if(counts0.align>counts1.align)notes.push(`對位異常板共 ${counts0.align} 板，僅送最嚴重 ${counts1.align} 板`);
+    if(counts0.ewma>counts1.ewma)notes.push(`EWMA越界共 ${counts0.ewma} 板，僅送 ${counts1.ewma} 板（均勻抽取）`);
+    if(counts0.cusum>counts1.cusum)notes.push(`CUSUM訊號共 ${counts0.cusum} 板，僅送 ${counts1.cusum} 板（均勻抽取）`);
+    if(counts0.nelson>counts1.nelson)notes.push(`Nelson觸發點共 ${counts0.nelson} 點，僅送 ${counts1.nelson} 點（均勻抽取）`);
+    if(stats.text)notes.push(`字串截斷 ${stats.text} 處（單一字串上限 ${maxT} 字）`);
+    if(stats.array)notes.push(`陣列截斷 ${stats.array} 處（單一陣列上限 ${maxA} 項）`);
+    if(stats.keys)notes.push(`物件欄位截斷 ${stats.keys} 處（單一物件上限 40 欄）`);
+    if(stats.depth)notes.push(`巢狀深度截斷 ${stats.depth} 處（上限 ${AI_FIT_LIMITS.maxDepth} 層）`);
+    if(notes.length>19)notes=notes.slice(0,19).concat(`另有 ${notes.length-19} 項截斷揭露未列`);
+    if(out)out["截斷揭露"]=notes;
     bytes=new Blob([JSON.stringify({payload:out})]).size;
     if(bytes<=AI_FIT_LIMITS.maxBytes)break;
     if(maxA>8)maxA=Math.max(8,Math.floor(maxA/2));
     else maxT=Math.max(80,Math.floor(maxT/2));
   }
-  const ar1=(out&&out["進階"]&&Array.isArray(out["進階"]["面積比"]))?out["進階"]["面積比"].length:0;
-  const b1=(out&&Array.isArray(out["各板"]))?out["各板"].length:0;
-  const g1=(out&&Array.isArray(out["元件群組統計"]))?out["元件群組統計"].length:0;
-  const trimmed=ar0>ar1||b0>b1||g0>g1||before>AI_FIT_LIMITS.maxBytes;
-  AI_PAYLOAD_NOTE=trimmed?"，過長的統計已收斂":"";
-  AI_PAYLOAD_FIT={before,after:bytes,trimmed,ar0,ar1,b0,b1,g0,g1};
+  const adv1=(out&&out["進階"])||{};
+  const ar1=len(adv1,"面積比"),b1=len(out,"各板"),g1=len(out,"元件群組統計");
+  const trimmed=notes.length>0;
+  AI_PAYLOAD_NOTE=trimmed?`，截斷已揭露 ${notes.length} 項（見送出資料的截斷揭露）`:"";
+  AI_PAYLOAD_FIT={before,after:bytes,trimmed,ar0:counts0.ar,ar1,b0:counts0.b,b1,g0:counts0.g,g1,notes};
   window.AI_PAYLOAD_FIT=AI_PAYLOAD_FIT;
   return out;
 }
 /* anon：是否去識別化；runName：試產回合名稱 */
 function apiPayload(anon=false,runName){
-  const p=aiPayload(runName);delete p["前15不良焊墊"];
+  const p=aiPayload(runName);delete p["前15不良焊墊"];if(Array.isArray(p["截斷揭露"]))p["截斷揭露"]=p["截斷揭露"].filter(t=>!t.startsWith("前15不良焊墊"));
   if(anon)return fitAiPayload(anonymizePayload(p));
   AI_ANON_MAP=null;
   return fitAiPayload(p);

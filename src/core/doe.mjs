@@ -22,11 +22,15 @@ function doeAnalyze(st,resp){const R=st.rows,facs=Object.keys(FACT).filter(k=>R.
     const y={vol:v.length?mean(v):NaN,cv:v.length>1?sd(v)/mean(v)*100:NaN,def:rs.filter(r=>classify(r,st.specs,st).length).length/rs.length*100,hp:hp.length?mean(hp):NaN};return{b,fv,y}})
     .filter(x=>x&&facs.every(k=>x.fv[k]!=null));
   const ok=B.filter(x=>isFinite(x.y[resp]));if(ok.length<4)return null;
-  const eff=facs.map(k=>{const lv=[...new Set(ok.map(x=>x.fv[k]))].sort((a,b)=>a-b),grp=lv.map(l=>ok.filter(x=>x.fv[k]===l).map(x=>x.y[resp]));const a=anova1(grp);
+  // N15：只有單一水準的因子無效應可估（effect 恆 0、p 為 NaN），不得進主效應表冒充「不顯著」；
+  // 揭露於 singleLevel，組合排序仍保留其固定設定值。全因子單水準時標 noVariation，不給建議窗口
+  const levels=facs.map(k=>({k,lv:[...new Set(ok.map(x=>x.fv[k]))].sort((a,b)=>a-b)}));
+  const singleLevel=levels.filter(x=>x.lv.length<2).map(x=>({k:x.k,value:x.lv[0]}));
+  const eff=levels.filter(x=>x.lv.length>=2).map(({k,lv})=>{const grp=lv.map(l=>ok.filter(x=>x.fv[k]===l).map(x=>x.y[resp]));const a=anova1(grp);
     return{k,lv,means:grp.map(mean),se:grp.map(g=>g.length>1?sd(g)/Math.sqrt(g.length):null),n:grp.map(g=>g.length),F:a.F,p:a.p,effect:mean(grp[grp.length-1])-mean(grp[0])}}).sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect));
   const cmb={};ok.forEach(x=>{const key=facs.map(k=>x.fv[k]).join("|");(cmb[key]=cmb[key]||{fv:x.fv,ys:[]}).ys.push(x.y)});
-  const combos=Object.values(cmb).map(c=>{const g=k=>mean(c.ys.map(y=>y[k]));const vol=g("vol"),cv=g("cv"),def=g("def");
-    return{fv:c.fv,n:c.ys.length,vol,cv,def,hp:g("hp"),resp:mean(c.ys.map(y=>y[resp])),score:Math.abs(vol-tv)/10+(isFinite(cv)?cv/5:0)+def}}).sort((a,b)=>a.score-b.score);
-  return{facs,eff,combos,n:ok.length,inconsistent,interaction:calcDoeInteraction(ok,resp,facs)}}
+  const combos=eff.length?Object.values(cmb).map(c=>{const g=k=>mean(c.ys.map(y=>y[k]));const vol=g("vol"),cv=g("cv"),def=g("def");
+    return{fv:c.fv,n:c.ys.length,vol,cv,def,hp:g("hp"),resp:mean(c.ys.map(y=>y[resp])),score:Math.abs(vol-tv)/10+(isFinite(cv)?cv/5:0)+def}}).sort((a,b)=>a.score-b.score):[];
+  return{facs,eff,combos,n:ok.length,inconsistent,singleLevel,noVariation:!eff.length,interaction:calcDoeInteraction(ok,resp,facs)}}
 
 export { FACT, RESP, doeAnalyze };

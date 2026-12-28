@@ -195,6 +195,10 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
   const { x, item } = props;
   const nm = x.normal;
   const zs = x.qq.map((p) => p.z), vs = x.qq.map((p) => p.v);
+  // 橫軸至少 ±3.6；筆數多時最外側的點超過 3.6，範圍跟著放大，點才不會畫到框外
+  const zMax = Math.max(3.6, ...zs.filter(Number.isFinite).map((z) => Math.abs(z) + 0.1)), zl = zMax - 0.1;
+  // 參考線只畫到資料的上下範圍，斜率大時兩端才不會穿出框外
+  const vf = vs.filter(Number.isFinite), sdOk = nm.sd > 0, zA = sdOk ? Math.max(-zl, (Math.min(...vf) - nm.mean) / nm.sd) : -zl, zB = sdOk ? Math.min(zl, (Math.max(...vf) - nm.mean) / nm.sd) : zl;
   const valid = x.cacp.pts.filter((p) => !p.zeroVar && p.cp != null);
   const yMax = x.cacp.softYMax || 3.5;
   const xLim = Math.min(150, Math.ceil(Math.max(40, ...valid.map((p) => Math.abs(p.ca))) / 10) * 10);
@@ -211,7 +215,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
               ? "元件群組混合，常態性不具意義；請選單一群組"
               : `AD ${nm.adSampled ? `（抽樣 n=${nm.adSampled}）` : ""}p ${fmtPEq(nm.adP)}，${nm.adText}${Number.isFinite(nm.swW) ? `；SW W ${fmt(nm.swW, 4)}，p ${fmtPEq(nm.swP)}` : nm.swReason ? `；SW：${nm.swReason}` : ""}`}
           </p>
-          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[-3.5, nm.mean - 3.5 * nm.sd, 3.5, nm.mean + 3.5 * nm.sd]} xRange={[-3.6, 3.6]} testid="qq-chart" />
+          <Scatter xs={zs} ys={vs} xLabel="理論常態分位數 z" yLabel={`${item.label}（${item.unit}）`} label={`${item.label} 常態機率圖`} line={[zA, nm.mean + zA * nm.sd, zB, nm.mean + zB * nm.sd]} xRange={[-zMax, zMax]} testid="qq-chart" />
         </div>
         {props.nonNormal}
         <div className="card" data-testid="box">
@@ -246,7 +250,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
           <p className="mute small">Ppk 用每個焊墊跨板的整體標準差計算</p>
-          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
+          <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" xTitle="焊墊" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
         </div>
         <div className="card" data-testid="sided">
           <div className="card-head">
@@ -333,7 +337,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
                   {roll.few ? `；另有 ${roll.few} 個群組每個視窗都不到 10 筆，沒有列入` : ""}
                 </p>
               )}
-              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Ppk" label="滑動視窗 Ppk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
+              <LineLimit labels={roll.pts.map((p) => p.lab)} values={roll.pts.map((p) => (p.cpk == null ? NaN : p.cpk))} center={1.33} centerLabel="目標 1.33" limit={roll.pts.map(() => 1)} limitLabel="下限 1.00" flag={roll.pts.map((p) => p.cpk != null && p.cpk < 1)} yTitle="Ppk" xTitle="板號（滑動視窗末板）" label="滑動視窗 Ppk" testid="roll-chart" digits={2} onPoint={props.onBoard} link />
               <Legend>藍線是各視窗的 Ppk（{roll.byGroup ? "視窗內最差群組，用該群組的整體標準差計算" : "用視窗內全部資料的整體標準差計算"}），紅點低於 1.00；灰線是目標 1.33，紅虛線是下限 1.00</Legend>
             </>
           )}

@@ -3,6 +3,7 @@ import { specFor } from "../core/advanced.mjs";
 import { f, hpctOf, specReady } from "../core/analyze.mjs";
 import { mean, quant, sd } from "../core/stats-base.mjs";
 import { METRICS, S, isAllGrp, padThk } from "./state.mjs";
+import { cpkVal } from "../../lib/special-fns.mjs";
 /* ---------- 分析範圍：全部元件 → 元件群組 → 單一元件 ----------
    st.comp 為單一元件鍵（與元件問題地圖 partMapKey 同格式：[子板, "comp", 位號]），null 表示不限元件。
    所有讀取量測列的頁面、圖表、報告與匯出一律經 scopeFilter(st) 篩選；全板分析的區塊登記在 SCOPE_BOARD_CARDS 並顯示提示。 */
@@ -64,7 +65,7 @@ const hasLsl=sp=>!!(sp&&isNumLim(sp.lsl));
 const hasUsl=sp=>!!(sp&&isNumLim(sp.usl));
 const hasAnySpec=sp=>hasLsl(sp)||hasUsl(sp);
 const hasTwoSpec=sp=>hasLsl(sp)&&hasUsl(sp);
-const calcCpkVal=(mu,sw,sp)=>{if(!sp||!(sw>0)||!isFinite(sw)||!hasAnySpec(sp))return NaN;if(hasTwoSpec(sp)&&!(sp.usl>sp.lsl))return NaN;const cu=hasUsl(sp)?(sp.usl-mu)/(3*sw):Infinity,cl=hasLsl(sp)?(mu-sp.lsl)/(3*sw):Infinity;return Math.min(cu,cl)};
+const calcCpkVal=(mu,sw,sp)=>{if(!sp||!hasAnySpec(sp))return NaN;if(hasTwoSpec(sp)&&!(sp.usl>sp.lsl))return NaN;return cpkVal(mu,sw,hasLsl(sp)?sp.lsl:null,hasUsl(sp)?sp.usl:null)}; /* B24：Cpk 核心單一來源 */
 const fmtLimVal=(v,d=null)=>!isNumLim(v)?"—":d==null?String(v):f(v,d);
 const fmtSpecSpan=(sp,d=null)=>!sp||!hasAnySpec(sp)?"—":hasTwoSpec(sp)?`${fmtLimVal(sp.lsl,d)}–${fmtLimVal(sp.usl,d)}`:hasLsl(sp)?`≥ ${fmtLimVal(sp.lsl,d)}`:`≤ ${fmtLimVal(sp.usl,d)}`;
 const specTgtFallback=(sp,alt)=>sp&&isNumLim(sp.tgt)?sp.tgt:alt;

@@ -76,13 +76,28 @@ function fwdLayoutTransform(tf, x, y){
 function gerberPadToBoard(gp, tf, inverse){
   const p=inverse?invLayoutTransform(tf,gp.x,gp.y):[gp.x,gp.y];
   const swap=inverse&&tf&&((tf.o||0)%4)%2===1;
-  return{x:p[0],y:p[1],w:swap?gp.h:gp.w,d:swap?gp.w:gp.h,shape:gp.s==="c"?"round":"rect"};
+  /* D14：3D 只畫圓／矩形，非圓非矩形（橢圓 o、多邊形 p、巨集 m 等）一律以矩形示意，標記供計數揭露 */
+  return{x:p[0],y:p[1],w:swap?gp.h:gp.w,d:swap?gp.w:gp.h,shape:gp.s==="c"?"round":"rect",shapeSimplified:gp.s!=null&&gp.s!=="c"&&gp.s!=="r"};
 }
 /* 3D 示意位置：優先實測 X/Y → Gerber 板面圖檔焊墊 → 受控元件中心展開 → 虛擬格狀；不寫回量測列 r.x/r.y */
 function pos3D(rows,rawL=null){
-  const L=rawL&&rawL.level&&rawL.level!=="none"&&!rawL.error&&rawL.geom&&Array.isArray(rawL.geom.pads)?rawL:null;
+  let L=rawL&&rawL.level&&rawL.level!=="none"&&!rawL.error&&rawL.geom&&Array.isArray(rawL.geom.pads)?rawL:null;
   if(T.pos&&T.pos.rows===rows&&T.pos.layout===L)return T.pos.map;
   const hasRealBoard=rows.some(realXY);
+  /* D13：實測座標與 Gerber 座標混用前先驗證座標框——有實測列時，Gerber 焊墊（經 tf 反轉換回板面框）
+     的外框須與實測外框重疊；完全不重疊代表兩者不在同一座標框（X2 對應 tf=null 時尤其），
+     不得直接混畫，整份圖檔位置不用，退回元件中心/網格（來源計數會揭露）。 */
+  if(L&&hasRealBoard){
+    let rx0=Infinity,ry0=Infinity,rx1=-Infinity,ry1=-Infinity;
+    for(const r of rows)if(realXY(r)){rx0=Math.min(rx0,r.x);ry0=Math.min(ry0,r.y);rx1=Math.max(rx1,r.x);ry1=Math.max(ry1,r.y)}
+    /* 用全板外框 geom.box 比對（對應子集的外框可能合法地不與實測子集重疊）；無外框時不猜、不擋 */
+    const box=L.geom.box;
+    if(Array.isArray(box)&&box.length===4&&box.every(Number.isFinite)){
+      const cs=[[box[0],box[1]],[box[0],box[3]],[box[2],box[1]],[box[2],box[3]]].map(([x,y])=>gerberPadToBoard({x,y,w:0,h:0,s:"r"},L.tf,true));
+      const gx0=Math.min(...cs.map(p=>p.x)),gy0=Math.min(...cs.map(p=>p.y)),gx1=Math.max(...cs.map(p=>p.x)),gy1=Math.max(...cs.map(p=>p.y));
+      if(gx1<rx0||gx0>rx1||gy1<ry0||gy0>ry1)L=null;
+    }
+  }
   const map=new Map(),byLayoutComp=new Map(),byComp=new Map(),gridRows=[];
   for(const r of rows){
     if(realXY(r)){map.set(r,{x:r.x,y:r.y,est:false,grid:false});continue}
@@ -96,7 +111,7 @@ function pos3D(rows,rawL=null){
           const gp=gerberPadToBoard(L.geom.pads[padIdx],L.tf,hasRealBoard);
           const useGeom=Boolean(r.dimAssumed||r.w==null||r.d==null);
           const pt={x:gp.x,y:gp.y,est:false,grid:false};
-          const props={layout:{value:"pad"},padIdx:{value:padIdx}};
+          const props={layout:{value:"pad"},padIdx:{value:padIdx},shapeSimplified:{value:gp.shapeSimplified}};
           if(useGeom){props.w={value:gp.w};props.d={value:gp.d};props.shape={value:gp.shape}}
           Object.defineProperties(pt,props);
           map.set(r,pt);
@@ -126,7 +141,7 @@ function pos3D(rows,rawL=null){
         const gp=gerberPadToBoard(L.geom.pads[padIdx],L.tf,hasRealBoard);
         const useGeom=Boolean(r.dimAssumed||r.w==null||r.d==null);
         const pt={x:gp.x,y:gp.y,est:true,grid:false};
-        const props={layout:{value:L.level},padIdx:{value:padIdx}};
+        const props={layout:{value:L.level},padIdx:{value:padIdx},shapeSimplified:{value:gp.shapeSimplified}};
         if(useGeom){props.w={value:gp.w};props.d={value:gp.d};props.shape={value:gp.shape}}
         Object.defineProperties(pt,props);
         map.set(r,pt);

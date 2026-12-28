@@ -259,11 +259,16 @@ function issuesMd(F, st, meta = {}){
   const src=st.source||"";
   const sten=st.stencil||"";
   const stepOn=st.step&&st.step.on;
+  /* N11：與完整報告/CSV/XLSX 一致，表頭帶整體判定結論與規格來源；判定依本清單（範圍內發現）計算 */
+  const vd=overallVerdict(st,F);
+  const ngN=F.filter(x=>x.lv==="ng"||x.level==="嚴重").length,warnN=F.filter(x=>x.lv==="warn"||x.level==="警示").length;
   return `# SPI 問題偵測清單
 
 - 版本：${ver} · 系統更新 ${built} · 產生時間：${fmtNowUtc8()}
 - 資料來源：${src}；鋼板 ${sten} µm${stepOn?"（階梯）":""}
 - 分析範圍：${typeof scopeLabel==="function"?scopeLabel(st):"全部元件"}
+- 整體判定：${vd.label}（問題 ${F.length} 項：嚴重 ${ngN}、警示 ${warnN}）${vd.reasons&&vd.reasons.length?" · 原因："+vd.reasons.join("；"):""}
+- 規格來源：${specSrcText()}
 
 `+focusedProblemsMd(F,"##")+`## 統計發現清單
 

@@ -18,7 +18,7 @@ function sampleGRR(st){const r=rng(9090),R=st.rows,b0=R[0].board,ps=[...new Set(
 function grrAnalyze(rows,m,tol,opts={}){const R=rows.filter(r=>r[m]!=null),parts=[...new Set(R.map(r=>r.part))],ops=[...new Set(R.map(r=>r.op))];
   const cell={};R.forEach(r=>(cell[r.part+"§"+r.op]=cell[r.part+"§"+r.op]||[]).push(r[m]));
   const n=Math.min(...parts.flatMap(p=>ops.map(o=>(cell[p+"§"+o]||[]).length)));const a=parts.length,b=ops.length;
-  if(a<2||n<2)return{err:"需要至少 2 個焊墊、每個焊墊（每位操作員）至少重複 2 次，且資料需平衡"};
+  if(a<2||n<2)return{err:"需要至少 2 個焊墊，且每個焊墊（每位操作員）至少重複量測 2 次；多出的重複會截斷以平衡資料"};
   let truncated=0,truncCells=[];
   parts.forEach(p=>ops.forEach(o=>{const l=(cell[p+"§"+o]||[]).length;if(l>n){truncated+=l-n;truncCells.push({part:p,op:o,dropped:l-n})}}));
   const y=parts.map(p=>ops.map(o=>cell[p+"§"+o].slice(0,n))),gm=mean(y.flat(2));
@@ -35,7 +35,7 @@ function grrAnalyze(rows,m,tol,opts={}){const R=rows.filter(r=>r[m]!=null),parts
       vRep=MSE;vInt=Math.max(0,(MSPO-MSE)/n);vOp=Math.max(0,(MSO-MSPO)/(a*n));vPart=Math.max(0,(MSP-MSPO)/(b*n));
     }else if(pInt>alphaPool||opts.forcePool){
       pooled=true;
-      model="合併交互作用模型（p > 0.25）";
+      model=pInt>alphaPool?`合併交互作用模型（p > ${alphaPool}）`:"合併交互作用模型";
       const SS_pool=SSPO+SSE,df_pool=d1+d2,MSE_pool=SS_pool/df_pool;
       vRep=MSE_pool;vInt=0;
       vOp=Math.max(0,(MSO-MSE_pool)/(a*n));

@@ -2,22 +2,25 @@
 import { strokeOf } from "./runs-compare.mjs";
 import { realXY } from "./spatial.mjs";
 import { mean, minMax, pearson, quant, sd } from "./stats-base.mjs";
-import { betaInc } from "../../lib/special-fns.mjs";
+import { betaInc, tTwoTailP } from "../../lib/special-fns.mjs";
 import { calcCpkVal, compKeyOf, hasAnySpec, scopeFilter, stepHLim, stepHpct } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
 /* ============ 進階統計 ============ */
 /** 正規化不完全 Beta I_x(a,b)（參數順序沿用舊呼叫端 ibeta(a,b,x)；實作共用 lib/special-fns.mjs） */
 function ibeta(a,b,x){return betaInc(x,a,b)}
-const tP=(t,df)=>!isFinite(t)||df<=0?NaN:ibeta(df/2,.5,df/(df+t*t));   // 雙尾 p
-function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),va=sd(a)**2/a.length,vb=sd(b)**2/b.length;
+const tP=tTwoTailP;   // 雙尾 p（B24：單一來源 lib/special-fns.mjs）
+function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),sa=sd(a),sb=sd(b),va=sa**2/a.length,vb=sb**2/b.length;
+  /* N24：附 Cohen's d 效應量（合併標準差），p 顯著不等於差異大；零變異均值不同 d=±Infinity，不冒充 0 */
+  const sp=Math.sqrt(((a.length-1)*sa**2+(b.length-1)*sb**2)/(a.length+b.length-2)),d=sp>0?(ma-mb)/sp:(ma===mb?0:(ma>mb?Infinity:-Infinity));
   // B15：兩組皆零變異時 t/df 退化——均值不同是極端顯著 p=0、相同 p=1，揭露零變異，不回 NaN 掩蓋偏移
-  if(va+vb===0)return{ma,mb,t:ma===mb?0:(ma>mb?Infinity:-Infinity),df:NaN,p:ma===mb?1:0,note:"組內零變異"};
-  const t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df)}}
+  if(va+vb===0)return{ma,mb,t:ma===mb?0:(ma>mb?Infinity:-Infinity),df:NaN,p:ma===mb?1:0,d,note:"組內零變異"};
+  const t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df),d}}
 function specFor(r,m,st){if(m==="height"&&st.heightUnit==="unknown")return null;if(m==="height"&&st.step&&st.step.on){const t=padThk(r,st),h=stepHpct(st,r.group);return{lsl:stepHLim(t,h.lo),usl:stepHLim(t,h.hi),tgt:t}}return specOfGroup(st,r.group,m)}
 /* 鋼板檔開孔（板面圖檔錫膏層，docs/spec-gerber-layout-rfc.md）：st.aperture.file 以 compKeyOf（子板＋位號）為鍵，值為 [L, W, 形狀碼, 面積 mm², 周長 mm]；
    只收同一零件全部開孔尺寸相同者，所以不需腳位順序 */
 function fileAperture(r,st){const F=st.aperture&&st.aperture.file;if(!F||r.comp==null||r.comp==="")return null;const f=F[compKeyOf(r)];
-  return f?{L:f[0],W:f[1],shape:f[2]==="c"?"round":"rect",area:f[3],perim:f[4],src:"鋼板檔"}:null}
+  /* D14：形狀碼非圓非矩形時 3D 以矩形示意，shapeSimplified 供計數揭露（面積／周長仍用原形狀真值） */
+  return f?{L:f[0],W:f[1],shape:f[2]==="c"?"round":"rect",shapeSimplified:f[2]!=null&&f[2]!=="c"&&f[2]!=="r",area:f[3],perim:f[4],src:"鋼板檔"}:null}
 /* 鋼板開孔：優先序 CSV 逐焊墊開孔尺寸 > 鋼板檔 > 群組指定尺寸 > 焊墊尺寸 ×（1 − 線性縮減%） */
 function aperture(r,st){if(r.apL!=null&&r.apW!=null)return{L:r.apL,W:r.apW,shape:r.shape==="round"&&r.apL===r.apW?"round":"rect",src:"CSV"};
   const fa=fileAperture(r,st);if(fa)return fa;

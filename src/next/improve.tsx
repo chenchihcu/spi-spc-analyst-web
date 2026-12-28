@@ -73,7 +73,7 @@ function DfmCards(props: { run: Run; d: DfmView }) {
           </span>
         </div>
         <p className="mute small">全板分析，不隨元件範圍變動。判定依據 IPC-7525 面積比 ≥ 0.66、寬厚比 ≥ 1.5；數值依 SPI 資料推算，開鋼板前請與鋼板廠確認。</p>
-        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : x.lvl === "低" ? "z-ok" : "mute-bar"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} refKinds={["ref", "lim"]} yTitle="風險分數" digits={1} label="各元件群組風險分數" testid="dfm-chart" onBar={(g) => setPick((p) => (p === g ? null : g))} onBarHint="點一下在下表標出這個群組" picked={pick} />
+        <Bars labels={d.rows.map((x) => x.g)} values={d.rows.map((x) => x.score)} tones={d.rows.map((x) => (x.lvl === "高" ? "bad" : x.lvl === "中" ? "z-warn" : x.lvl === "低" ? "z-ok" : "mute-bar"))} ref={[2, 4]} refLabels={["中風險 2", "高風險 4"]} refKinds={["ref", "lim"]} yTitle="風險分數" xTitle="元件群組" digits={1} label="各元件群組風險分數" testid="dfm-chart" onBar={(g) => setPick((p) => (p === g ? null : g))} onBarHint="點一下在下表標出這個群組" picked={pick} />
         <Legend>風險分數 = 面積比、寬厚比、轉移效率偏離、錫量變異、焊墊 Cpk、不良六項加總；灰線為 2（中）、紅虛線為 4（高）</Legend>
         <div className="scroll">
           <table ref={tbl} aria-label="鋼板開孔修改建議" data-testid="dfm-tbl">
@@ -81,7 +81,7 @@ function DfmCards(props: { run: Run; d: DfmView }) {
               <tr>
                 <th className="num">#</th>
                 <th>元件群組</th>
-                <th className="num">開孔 mm</th>
+                <th className="num">代表開孔 mm</th>
                 <th className="num">鋼板 µm</th>
                 <th className="num">AR</th>
                 <th className="num">寬厚比</th>
@@ -100,7 +100,7 @@ function DfmCards(props: { run: Run; d: DfmView }) {
                   <th scope="row">{x.g}</th>
                   <td className="num">
                     {x.apDim}
-                    <div className="mute small">{x.apSrc}</div>
+                    <div className="mute small">{x.apSrc}{x.sizeKinds > 1 ? ` · 群組共 ${x.sizeKinds} 種焊墊尺寸` : ""}</div>
                   </td>
                   <td className="num">{x.thk}</td>
                   <td className={"num" + (x.ar < 0.66 ? " bad-t" : "")}>{fmt(x.ar, 2)}</td>
@@ -304,7 +304,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
       </div>
       <p className="small" data-testid="aoi-fact">
         <span className="pill">事實</span> 回焊不良焊墊的 SPI {mshort(ac.metric)}平均 {fmt(ac.ngMean, 1)} {u}，良品 {fmt(ac.okMean, 1)} {u}
-        {wp != null ? `（p ${wp < 0.001 ? "< 0.001" : "= " + fmt(wp, 3)}）` : ac.welch ? "（無法檢定）" : ""}。
+        {wp != null ? `（p ${wp < 0.001 ? "< 0.001" : "= " + fmt(wp, 3)}，效應量 Cohen's d = ${ac.welch && ac.welch.d != null && Number.isFinite(ac.welch.d) ? fmt(ac.welch.d, 2) : "∞（組內零變異）"}）` : ac.welch ? "（無法檢定）" : ""}。
       </p>
       <p className="small" data-testid="aoi-infer">
         <span className="pill">推論</span> {sig ? `SPI ${mshort(ac.metric)}能區分回焊良窳，可用來訂規格（信心 中）。` : `SPI ${mshort(ac.metric)}與回焊結果關聯不明顯；回焊不良可能來自置件、回焊或其他量測項目（信心 中）。`}
@@ -321,7 +321,7 @@ function AoiResult(props: { ac: AoiView; u: string }) {
           門檻無法計算：目標值附近沒有樣本。下圖長條不判定是否超過門檻，請直接看各區間的不良率。
         </p>
       )}
-      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : NaN))} empty={bins.map((b) => !b.n || b.rate == null)} tones={bins.map((b) => (!b.n || b.rate == null ? "na-bar" : b.n<20 ? "mute-bar" : win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : thr != null && b.rate > thr ? "bad" : "mute-bar"))} tips={bins.map((b) => (!b.n || b.rate == null ? `${b.lo}–${b.hi}\n無樣本（n=0）\n不良率無法計算` : `${b.lo}–${b.hi}\n回焊不良率 ${fmt(b.rate * 100, 1)}%（NG ${b.k} / n=${b.n}）\n${b.n<20 ? "樣本不足（n<20），不以紅色標示" : win && b.lo >= win[0] && b.hi <= win[1] ? "建議窗口內" : thr == null ? (thr100 ? "門檻達 100%，未判定" : "門檻無法計算，未判定") : b.rate > thr ? `超過門檻 ${fmt(thr * 100, 2)}%` : `${win ? "建議窗口外，" : ""}未超過門檻 ${fmt(thr * 100, 2)}%`}`))} yTitle="回焊不良率 (%)" label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
+      <Bars labels={bins.map((b) => `${b.lo}–${b.hi}`)} values={bins.map((b) => (b.n && b.rate != null ? b.rate * 100 : NaN))} empty={bins.map((b) => !b.n || b.rate == null)} tones={bins.map((b) => (!b.n || b.rate == null ? "na-bar" : b.n<20 ? "mute-bar" : win && b.lo >= win[0] && b.hi <= win[1] ? "bar" : thr != null && b.rate > thr ? "bad" : "mute-bar"))} tips={bins.map((b) => (!b.n || b.rate == null ? `${b.lo}–${b.hi}\n無樣本（n=0）\n不良率無法計算` : `${b.lo}–${b.hi}\n回焊不良率 ${fmt(b.rate * 100, 1)}%（NG ${b.k} / n=${b.n}）\n${b.n<20 ? "樣本不足（n<20），不以紅色標示" : win && b.lo >= win[0] && b.hi <= win[1] ? "建議窗口內" : thr == null ? (thr100 ? "門檻達 100%，未判定" : "門檻無法計算，未判定") : b.rate > thr ? `超過門檻 ${fmt(thr * 100, 2)}%` : `${win ? "建議窗口外，" : ""}未超過門檻 ${fmt(thr * 100, 2)}%`}`))} yTitle="回焊不良率 (%)" xTitle={`SPI ${mshort(ac.metric)}（${u}）`} label="各 SPI 區間的回焊不良率" testid="aoi-chart" digits={1} />
       <Legend>
         長條為回焊不良率（%）；{thr == null ? `灰色為未判定（${thr100 ? "門檻達 100%" : "門檻無法計算"}，或樣本不足 n＜20），` : `${win ? "藍色為建議窗口內，" : ""}紅色為不良率超過門檻 ${fmt(thr * 100, 2)}%，灰色為${win ? "窗口外但" : ""}未超過門檻或樣本不足（n＜20，不以紅色標示），`}斜紋為無樣本（不良率無法計算，不是 0%）。橫軸為 SPI {mshort(ac.metric)}（{u}）
       </Legend>
@@ -353,10 +353,15 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
       </div>
       {D.none || !D.eff || !D.combos ? (
         <p className="mute small" data-testid="doe-none">目前回合沒有印刷參數欄位（壓力、速度、分離速度）。可加入 DOE 範例回合，或匯入含參數欄位的資料。</p>
+      ) : D.noVariation ? (
+        <p className="mute small" data-testid="doe-no-variation">
+          印刷參數只有單一水準（{(D.singleLevel || []).map((x) => `${x.label} ${x.value} ${x.unit}`).join("、")}），無法估計因子效應；需至少一個因子有兩個以上水準的實驗資料。
+        </p>
       ) : (
         <>
           <p className="mute small" data-testid="doe-state">
-            {D.n} 片板 · {D.facs ? D.facs.length : 0} 個因子
+            {D.n} 片板 · {D.eff.length} 個因子估計主效應
+            {D.singleLevel && D.singleLevel.length > 0 ? `；${D.singleLevel.map((x) => `${x.label} ${x.value} ${x.unit}`).join("、")} 只有單一水準，未估計主效應` : ""}
           </p>
           {D.inconsistent && D.inconsistent.length > 0 && (
             <p className="err small" data-testid="doe-inconsistent">
@@ -404,7 +409,7 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
             {D.eff.map((e) => (
               <div key={e.k} className="subpanel">
                 <h3>{e.label} 主效應</h3>
-                <LineLimit yRange={doeYRange} err={e.se} labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
+                <LineLimit yRange={doeYRange} err={e.se} labels={e.lv.map((l) => `${l} ${e.unit}`)} values={e.means} yTitle={respLabel} xTitle={e.label} label={`${e.label}主效應圖`} testid={"doe-main-" + e.k} digits={2} />
               </div>
             ))}
           </div>
@@ -446,7 +451,7 @@ function DoeCard(props: { run: Run; runs: Run[]; onDoeSample: () => void }) {
                     {p.a} × {p.b}{" "}
                     <span className={p.significant ? "note" : "mute"}>（{p.noTestReason ? p.noTestReason : `F = ${fmt(p.F, 2)}, p = ${fmtP(p.p)}${p.significant ? " · 顯著交互" : ""}`}）</span>
                   </h3>
-                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} yRange={doeYRange} directLabels series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, err: s.se, ...seriesStyle(k) }))} yTitle={respLabel} label={`${p.a}與${p.b}交互作用圖`} testid="doe-inter-chart" digits={2} />
+                  <Lines labels={p.levelsA.map((l) => `${l}${p.ua ? " " + p.ua : ""}`)} yRange={doeYRange} directLabels series={p.series.map((s, k) => ({ name: `${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`, values: s.means, err: s.se, ...seriesStyle(k) }))} yTitle={respLabel} xTitle={p.a} label={`${p.a}與${p.b}交互作用圖`} testid={"doe-inter-chart-" + i} digits={2} />
                   <Legend>{p.series.map((s, k) => `線型${k + 1}：${p.b} ${s.levelB}${p.ub ? " " + p.ub : ""}`).join("　")}{p.series.some((s) => (s.se || []).some((v) => v != null && Number.isFinite(v))) ? "（誤差棒＝±1 SE）" : "（各組樣本不足，無誤差資訊，未畫誤差棒）"}</Legend>
                 </div>
               ))}
@@ -499,9 +504,11 @@ function GrrResult(props: { R: GrrView }) {
   const R = props.R;
   const u = METRICS[R.metric] ? METRICS[R.metric].unit : "";
   const pctTV = R.pctTV ?? NaN, pctTol = R.pctTol ?? NaN, tv = R.tv ?? NaN, ndc = R.ndc ?? 0, b = R.b ?? 1;
-  const cls = (v: number) => (v < 10 ? "ok" : v < 30 ? "warn" : "bad");
-  const verdict = (v: number) => (v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
-  const worst = Math.max(pctTV, Number.isFinite(pctTol) ? pctTol : 0);
+  // N16：非有限值（退化）不得落入「不可接受/誤差過大」；無法判定就明說無法判定
+  const cls = (v: number) => (!Number.isFinite(v) ? "" : v < 10 ? "ok" : v < 30 ? "warn" : "bad");
+  const verdict = (v: number) => (!Number.isFinite(v) ? "無法判定" : v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
+  const finitePcts = [pctTV, pctTol].filter(Number.isFinite);
+  const worst = finitePcts.length ? Math.max(...finitePcts) : NaN;
   const pc = (x: number | undefined) => fmt(((x ?? NaN) * (x ?? NaN)) / (tv * tv) * 100, 1);
   const tol = R.tol ?? NaN;
   return (
@@ -512,9 +519,9 @@ function GrrResult(props: { R: GrrView }) {
         {R.truncated ? `（已截斷 ${R.truncated} 筆以平衡資料）` : ""}
       </p>
       <div className="tiles" data-testid="grr-kpi">
-        <Kpi label="%GRR（總變異）" value={fmt(pctTV, 1) + "%"} sub={verdict(pctTV)} tone={cls(pctTV)} testid="grr-tv" />
+        <Kpi label="%GRR（總變異）" value={Number.isFinite(pctTV) ? fmt(pctTV, 1) + "%" : "—"} sub={verdict(pctTV)} tone={cls(pctTV)} testid="grr-tv" />
         <Kpi label="%GRR（公差）" value={Number.isFinite(pctTol) ? fmt(pctTol, 1) + "%" : "—"} sub={Number.isFinite(tol) ? `公差 ${fmt(tol, 0)} ${u}（下限到上限）` : "未設定規格"} tone={Number.isFinite(pctTol) ? cls(pctTol) : ""} testid="grr-tol" />
-        <Kpi label="可區分類別 ndc" value={String(ndc)} sub={ndc >= 5 ? "≥ 5，足以區分焊墊差異" : "< 5，解析力不足"} tone={ndc >= 5 ? "ok" : "bad"} testid="grr-ndc" />
+        <Kpi label="可區分類別 ndc" value={String(ndc)} sub={R.degenerate ? "退化資料，上限示意" : ndc >= 5 ? "≥ 5，足以區分焊墊差異" : "< 5，解析力不足"} tone={R.degenerate ? "" : ndc >= 5 ? "ok" : "bad"} testid="grr-ndc" />
         <Kpi label="量測誤差 σ" value={`${fmt(R.grr, 2)} ${u}`} sub={`焊墊間 σ ${fmt(R.pv, 2)} ${u}`} />
       </div>
       <div className="scroll">
@@ -548,7 +555,7 @@ function GrrResult(props: { R: GrrView }) {
                   <td className="num">{R.pooled ? "0.0" : pc(R.inter)}</td>
                   <td className="mute small">
                     p = {fmt(R.pInt, 3)}
-                    {R.pooled ? " > 0.25（已併入重複性）" : (R.pInt ?? 0) > 0.25 ? "（不顯著）" : ""}
+                    {R.pooled ? `${(R.pInt ?? 0) > 0.25 ? " > 0.25" : ""}（已併入重複性）` : (R.pInt ?? 0) > 0.25 ? "（不顯著）" : ""}
                   </td>
                 </tr>
               </>
@@ -570,7 +577,7 @@ function GrrResult(props: { R: GrrView }) {
       </div>
       <p className="small" data-testid="grr-infer">
         <span className="pill">推論</span>{" "}
-        {worst < 10 ? "SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。" : worst < 30 ? "量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。" : "量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}
+        {!Number.isFinite(worst) ? "GR&R 退化或資料不足，無法判定量測系統；請確認重複量測是否為真實重測（信心 高）。" : worst < 10 ? "SPI 程式量測可信，可直接採信本系統的能力與問題偵測結論（信心 高）。" : worst < 30 ? "量測誤差佔一定比例，Cpk 會被低估；細微差異（例如刮刀前後差）需謹慎解讀（信心 中）。" : "量測誤差過大，先改善 SPI 程式（基準面、翹曲補償、照明、焊墊 ROI）再採信其他結論（信心 高）。"}
       </p>
     </>
   );

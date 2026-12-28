@@ -2,11 +2,12 @@
    數字、顏色與說明來自 engine 的 sim3dTerrain／sim3dView／sim3dPart（和 3D 快照、PDF 同一份），場景由 render/sim3d-scene.mjs 畫。
    量到的照實畫，推估的寫明，沒有依據的不畫。 */
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as RKeyboardEvent } from "react";
 import { createViewer, diag3D, loadThree, sim3dPart, sim3dTerrain, sim3dView } from "./engine.mjs";
 import { useCalc } from "./use-calc.tsx";
 import type { Run, Scope, Sim3dTerrain, Sim3dView, SimColor, SimViewer } from "./engine.mjs";
 import { METRICS } from "../domain/state.mjs";
-import { SIM_STAMP } from "../app/sim3d.mts";
+import { SIM_STAMP, blockCoverageNote } from "../app/sim3d.mts";
 import type { TerrainBase, TerrainMetric } from "../app/sim3d.mts";
 import { fmt, errText } from "../app/format.mts";
 import { Defects, Extremes, PartCharts, PartStats, Profile, Readout, Seg } from "./sim3d-part.tsx";
@@ -68,6 +69,8 @@ export function Sim3dPage(props: {
   const [noGl, setNoGl] = useState("");
   const [retry, setRetry] = useState(0);
   const [ready, setReady] = useState(false);
+  // D9：使用者要求減少動態時，不自動逐板播放（改手動選板）
+  const [reducedMotion] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const host = useRef<HTMLDivElement | null>(null);
   const viewer = useRef<SimViewer | null>(null);
   const expandBtn = useRef<HTMLButtonElement | null>(null);
@@ -190,7 +193,7 @@ export function Sim3dPage(props: {
   const whole = (kind: "board" | "top") => { setNear(false); if (viewer.current) viewer.current.view(kind); };
   const swap = (m: "terrain" | "pads") => { if (m !== mode) { setNear(false); setMode(m); } };
 
-  // 逐板播放：每 PLAY_STEP_MS 換下一片；輪播中不回寫 App.board，停止或離頁時同步最新一片
+  // 逐板播放：每 PLAY_STEP_MS 換下一片（reduced-motion 時不自動播放）；輪播中不回寫 App.board，停止或離頁時同步最新一片
   const latestOne = useRef(one);
   latestOne.current = one;
   const playRef = useRef(play);
@@ -199,16 +202,32 @@ export function Sim3dPage(props: {
   onBoardRef.current = props.onBoard;
   useEffect(() => () => { if (playRef.current) onBoardRef.current?.(latestOne.current); }, []);
   useEffect(() => {
-    if (!play || src !== "one" || !all.length) return;
+    if (!play || reducedMotion || src !== "one" || !all.length) return;
     const h = setInterval(() => setBoard(all[(all.indexOf(one || "") + 1) % all.length]), PLAY_STEP_MS);
     return () => clearInterval(h);
-  }, [play, src, one, first]);
+  }, [play, reducedMotion, src, one, first]);
 
   const part = useMemo(() => (t && comp != null && comp < t.model.comps.length ? sim3dPart(props.run, props.scope, { boards: t.use, comp, metric }) : null), [t, comp, metric]);
   const cur = src === "one" && view ? view.board : null;
   const { value: cmp } = useCalc("boardVsAll", [props.run], cur ? [props.scope, props.metric, cur] : null, "3d");
   const sel = v && item != null ? v.model.items[item] : null, val = v && item != null ? v.vals[item] : null;
   const opts = all.map((b) => <option key={b}>{b}</option>);
+  // D9 鍵盤替代：聚焦 3D 後 ←→ 旋轉、↑↓ 縮放、Enter／Shift+Enter 逐顆選零件、Home 全板
+  const onViewKey = (e: RKeyboardEvent<HTMLDivElement>) => {
+    const w = viewer.current;
+    if (e.key === "ArrowLeft") { e.preventDefault(); w?.turn(-Math.PI / 8); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); w?.turn(Math.PI / 8); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); w?.zoom(1.35); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); w?.zoom(1 / 1.35); }
+    else if (e.key === "Home") { e.preventDefault(); whole("board"); }
+    else if (e.key === "Enter" && model && model.comps.length) {
+      e.preventDefault();
+      const n = model.comps.length, next = comp == null ? 0 : (comp + (e.shiftKey ? -1 : 1) + n) % n;
+      choose(next);
+    }
+  };
+  // D9 讀屏播報：檢視模式、資料範圍與目前選到的零件／焊墊
+  const liveText = view ? `${mode === "terrain" ? "全板地形" : "焊墊錫膏"}，${view.name}${comp != null && model && model.comps[comp] ? `，已選零件 ${model.comps[comp].comp}${pad ? `，焊墊 ${pad}` : ""}` : "，未選零件"}` : "";
 
   return (
     <section className="page sim3d-page" aria-labelledby="h-sim3d">
@@ -253,6 +272,8 @@ export function Sim3dPage(props: {
                 type="button"
                 className="btn"
                 aria-pressed={play}
+                disabled={reducedMotion}
+                title={reducedMotion ? "已依減少動態設定停用自動播放，請手動選板" : undefined}
                 onClick={() => {
                   if (play) { setPlay(false); syncBoard(one); } else setPlay(true);
                 }}
@@ -282,8 +303,9 @@ export function Sim3dPage(props: {
           </p>
         )}
         {bad && bad.err !== undefined && <p className="err" role="alert" data-testid="sim3d-na">{bad.err}</p>}
+        <p className="sr" role="status" aria-live="polite" data-testid="sim3d-live">{liveText}</p>
         <div className={"view3d-wrap" + (expanded ? " expanded" : "")} hidden={dis}>
-          <div className={"view3d" + (expanded ? " expanded" : "")} id="view3d" ref={host} data-testid="view3d" role="group" aria-label={mode === "terrain" ? "全板地形，左右拖曳旋轉，點柱子看零件" : "錫膏 3D 模擬，左右拖曳旋轉，點選錫膏看量測值"}>
+          <div className={"view3d" + (expanded ? " expanded" : "")} id="view3d" ref={host} data-testid="view3d" role="group" tabIndex={0} onKeyDown={onViewKey} aria-label={(mode === "terrain" ? "全板地形，左右拖曳旋轉，點柱子看零件" : "錫膏 3D 模擬，左右拖曳旋轉，點選錫膏看量測值") + "。鍵盤：左右鍵旋轉、上下鍵縮放、Enter 逐顆選零件、Home 回全板"}>
             {noGl && <p className="webgl-fallback" role="status">{noGl}</p>}
             <p className="stamp3">
               {view && view.name} · {SIM_STAMP}
@@ -339,7 +361,7 @@ export function Sim3dPage(props: {
                     )}
                   </>
                 )}
-                <span className="mute small">拖曳旋轉，按住 Shift 拖曳移動，⌘／Ctrl＋滾輪或雙指縮放</span>
+                <span className="mute small">拖曳旋轉，按住 Shift 拖曳移動，⌘／Ctrl＋滾輪或雙指縮放；鍵盤聚焦 3D 後 ←→ 旋轉、↑↓ 縮放、Enter 逐顆選零件</span>
               </div>
               {view.notes.length > 0 && (
                 <div className="warnbox" data-testid="sim3d-notes">
@@ -450,7 +472,7 @@ function TerrainLegend(props: { t: Sim3dTerrain }) {
       ))}
       <span>{line(t.palette.edge)}板角線框的高度＝差 {t.step}</span>
       {n > 0 && <span>{line(t.palette.odd)}體積和面積 × 高度對不上（{n} 顆）</span>}
-      <span>一格 20 mm；柱子越高差越多，粗細是示意</span>
+      <span>一格 20 mm；柱子越高差越多，粗細是示意；最低柱高為示意，差0亦同高</span>
     </div>
   );
 }
@@ -467,7 +489,8 @@ function Legend(props: { v: Sim3dView; look: { aperture: boolean; outline: boole
       {props.near && v.use.length > 1 && c.pads > 0 && <span>{line(v.palette.edge)}中央直線是這個焊墊在各板的最低到最高</span>}
       {!props.near && c.odd > 0 && <span>{line(v.palette.odd)}體積和面積 × 高度對不上（{c.oddComps} 顆零件、{c.odd} 個焊墊）</span>}
       {props.look.aperture && <span>{line(v.palette.aperture)}鋼板開孔，厚度 {v.thk.map((t) => fmt(t, 0)).join("、")} µm</span>}
-      {v.model.has.bridge && props.look.bridge && <span>{line(v.palette.warn, true)}連錫風險</span>}
+      {blockCoverageNote(c.blocks, props.look.aperture, props.look.outline) && <span>{blockCoverageNote(c.blocks, props.look.aperture, props.look.outline)}</span>}
+      {v.model.has.bridge && props.look.bridge && <span>{line(v.palette.warn, true)}{v.bridgeLegend}</span>}
       {v.model.has.peak && <span>{sq(v.palette.peak)}拉尖高度（位置不明，畫在上方）</span>}
     </div>
   );

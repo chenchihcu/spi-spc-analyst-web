@@ -1,4 +1,4 @@
-/* 展示層：分析計算的取得方式。2 萬筆以下在畫面重繪時直接計算（與以前相同）；
+/* 展示層：分析計算的取得方式。所有回合總列數 2 萬筆以下在畫面重繪時直接計算（與以前相同）；
    超過時送背景執行緒，等結果期間按鈕、捲動與換頁都能用（健檢 M10）。
    兩條路徑執行同一份 engine-calc.mjs，數字相同。 */
 import { Children, startTransition, useEffect, useRef, useState } from "react";
@@ -30,7 +30,6 @@ function idOf(o: object) {
   if (!n) { n = ++lastId; IDS.set(o, n); }
   return n;
 }
-const keyOf = (args: readonly unknown[]) => args.map((a) => (Array.isArray(a) ? `#${idOf(a)}` : JSON.stringify(a))).join("|");
 const sameRuns = (a: readonly Run[], b: readonly Run[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
 /**
@@ -42,7 +41,7 @@ export function useCalcs<K extends CalcName>(runs: readonly Run[], jobs: Jobs<K>
   const cache = useRef(new Map<CalcName, Entry>());
   const shown = useRef<{ runs: readonly Run[]; holdKey: string; values: Values<K> } | null>(null);
   const [, setDone] = useState(0);
-  const big = runs.some((r) => r.rows.length > E.WORKER_MIN_ROWS);
+  const big = E.isBigRuns(runs);
   const names = Object.keys(jobs) as K[];
   const values = {} as Values<K>;
   const missing: { name: K; key: string; args: readonly unknown[] }[] = [];
@@ -51,7 +50,7 @@ export function useCalcs<K extends CalcName>(runs: readonly Run[], jobs: Jobs<K>
     const args = jobs[name] as readonly unknown[] | null;
     values[name] = null as Values<K>[K];
     if (!args || !runs.length) continue;
-    const key = keyOf(args);
+    const key = E.calcKeyOf(args, idOf);
     let hit = cache.current.get(name);
     if (!hit || hit.key !== key || hit.retry !== retry || !sameRuns(hit.runs, runs)) {
       if (big) { missing.push({ name, key, args }); continue; }
