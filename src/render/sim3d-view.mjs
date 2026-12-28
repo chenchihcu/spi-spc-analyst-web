@@ -5,8 +5,9 @@ import { APP_VERSION } from "../../lib/version.mjs";
 import { css } from "../next/dom.mjs";
 import { ensureThree } from "./view3d.mjs";
 import { simDeps } from "./sim3d-geom.mjs";
-import { legendLayout, simImageHeadLines, wrapText } from "./sim3d-text.mjs";
+import { legendLayout, simImageHeadLines, simPrintPalette, wrapText } from "./sim3d-text.mjs";
 import { renderStill, SCALE_PCT } from "./sim3d-scene.mjs";
+import { SIM3D_CAP, downsampleNote, sampleIndices } from "../app/downsample.mts";
 
 export const SIM_COLORS = [["judge", "判定"], ["volume", "體積"], ["height", "高度"], ["area", "面積"], ["density", "不良密度"]];
 const tok = (n, d) => { try { return css(n) || d; } catch { return d; } };
@@ -52,10 +53,10 @@ function start(st, A, pick, layout) {
 }
 
 /** st：已設定好範圍的分析狀態；A：analyze(st)。pick：一片板、多片板（取平均）或 null（最差板） */
-export function simView(st, A, pick, color = "judge", layout) {
+export function simView(st, A, pick, color = "judge", layout, palette) {
   const { base, model, err } = start(st, A, pick, layout);
   if (err) return { ...base, err };
-  const cls = clsOf(st), C = simPalette(), P = { lo: rgb(C.lo), hi: rgb(C.hi), mid: rgb(C.mid) }, multi = base.use.length > 1;
+  const cls = clsOf(st), C = palette || simPalette(), P = { lo: rgb(C.lo), hi: rgb(C.hi), mid: rgb(C.mid) }, multi = base.use.length > 1;
   if (multi && color === "density") color = "judge"; // 不良密度是單片板的群聚，不取平均
   const { vals, missing } = boardValues(model, base.use, cls);
   const bad = vals.map((v) => Boolean(v && v.codes.length));
@@ -124,6 +125,9 @@ export function simTerrain(st, A, pick, o, layout) {
   const notes = [], c = model.count, w = model.box.x1 - model.box.x0, d = model.box.y1 - model.box.y0;
   if (c.grid) notes.push(`${c.grid} 個焊墊沒有座標，依序排列，柱子不在實際位置`);
   if (c.noPos) notes.push(`${c.noPos} 個焊墊沒有任何座標，未畫出`);
+  // D11：地形柱降採樣揭露原始/顯示（與 buildTerrain 同一 sampleIndices）
+  const terrainNote = downsampleNote(model.comps.length, sampleIndices(model.comps.length, SIM3D_CAP).length, "顆零件");
+  if (terrainNote) notes.push(`3D 地形 ${terrainNote}；未顯示零件仍可在下方清單選取`);
   if (Math.max(w, d) > 1000) notes.push(...simNotes(model, 0).slice(-1));
   return { ...base, ...T, model, has, colors, legend, step, ref, notes, palette: C, scope: scopeLabel(st), map: { comps: model.comps, sides: sidesOf(model), box: model.box } };
 }
@@ -141,7 +145,8 @@ export async function simImage(st, A, board, { w = 1100, h = 620, exag = 20, col
   const test = document.createElement("canvas");
   if (!(test.getContext && test.getContext("webgl2"))) return { ok: false, reason: "環境不支援 WebGL" };
   if (!window.THREE) { try { await ensureThree(); } catch { return { ok: false, reason: "3D 元件載入失敗" }; } }
-  const v = simView(st, A, board, color);
+  const P = simPrintPalette(simPalette()); // D19：匯出固定白底，用列印色票不隨畫面 token
+  const v = simView(st, A, board, color, undefined, P);
   if (v.err) return { ok: false, reason: v.err };
   try {
     const pic = renderStill(window.THREE, v.model, v, { exag }, v.palette, { w, h });
@@ -158,17 +163,19 @@ export async function simImage(st, A, board, { w = 1100, h = 620, exag = 20, col
     const legendRows = legend.length ? Math.max(...legend.map((p) => p.row)) + 1 : 0;
     const notes = v.notes.flatMap((t) => wrapText(g, t, w - 32)), foot = 12 + legendRows * 22 + notes.length * 22 + 10;
     cv.width = w; cv.height = h + head + foot;
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(pic, 0, head);
-    g.textBaseline = "middle"; g.fillStyle = tok("--ink", "#141413");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "#f4f6f4"; g.fillRect(0, head, w, h); g.drawImage(pic, 0, head);
+    g.strokeStyle = P.grid; g.lineWidth = 1; g.strokeRect(0.5, head + 0.5, w - 1, h - 1); // 板界在白底上可辨識
+    g.textBaseline = "middle"; g.fillStyle = P.ink;
     g.font = font(20, true); title.forEach((t, i) => g.fillText(t, 16, 14 + 13 + i * 26));
     g.font = font(15); sub.forEach((t, i) => g.fillText(t, 16, 14 + title.length * 26 + 10 + i * 21));
     g.font = font(15);
     for (const p of legend) {
       const x = 16 + p.x, y = head + h + 12 + 11 + p.row * 22;
-      if (p.swatch) { g.fillStyle = p.c; g.fillRect(x, y - 7, 14, 14); }
-      g.fillStyle = tok("--ink", "#141413"); g.fillText(p.t, x + 20, y);
+      if (p.swatch) { g.fillStyle = p.c; g.fillRect(x, y - 7, 14, 14); g.strokeStyle = P.mute; g.lineWidth = 1; g.strokeRect(x + 0.5, y - 6.5, 13, 13); }
+      g.fillStyle = P.ink; g.fillText(p.t, x + 20, y);
     }
-    g.fillStyle = tok("--mute", "#5e5d59"); notes.forEach((t, i) => g.fillText(t, 16, head + h + 12 + legendRows * 22 + 11 + i * 22));
+    g.fillStyle = P.mute; notes.forEach((t, i) => g.fillText(t, 16, head + h + 12 + legendRows * 22 + 11 + i * 22));
     return { ok: true, dataUrl: cv.toDataURL("image/png"), note: v.notes.join("；"), w: cv.width, h: cv.height };
   } catch (e) { return { ok: false, reason: e && e.message ? e.message : String(e) }; }
 }

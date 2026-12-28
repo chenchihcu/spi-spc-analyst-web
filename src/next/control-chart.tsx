@@ -3,7 +3,7 @@ import { useContext, useState, useRef } from "react";
 import type { PointerEvent as RPointerEvent } from "react";
 import type { ChartPanel, RuleHit } from "../app/item.mts";
 import type { ControlExt } from "./engine.mjs";
-import { Bars, Legend, LineLimit, useFitWidth, LinkCtx, inRange, xLabels } from "./charts.tsx";
+import { Bars, Legend, LineLimit, useFitWidth, LinkCtx, inRange, xLabels, HIT_R } from "./charts.tsx";
 import { fmt } from "../app/format.mts";
 
 const T2_DIMS: readonly [string, string][] = [
@@ -115,6 +115,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
   // 拖曳位置同時放在 ref：連續的移動事件可能比重畫早到，不能只讀 state
   const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
   const dragRef = useRef<{ a: number; b: number } | null>(null);
+  const suppressClick = useRef(false);
   const putDrag = (v: { a: number; b: number } | null) => { dragRef.current = v; setDrag(v); };
   const unitT = panel.unit ? 16 : 0;
   const H = props.small ? 150 : 220, L = 82 + unitT, R = 14, T = 12, B = 26;
@@ -158,6 +159,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
     if (!dg || !link) return;
     const a = Math.min(dg.a, dg.b), b = Math.max(dg.a, dg.b);
     if (b - a < 8) return;
+    suppressClick.current = true; // A10：刷選放開後的 click 不得誤觸點選跳頁
     const i0 = idxAt(a), i1 = idxAt(b);
     const o0 = link.order.get(pts[i0].lab), o1 = link.order.get(pts[i1].lab);
     if (o0 == null || o1 == null || o1 - o0 < 1) return;
@@ -191,20 +193,26 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
         // CUSUM 有 C+、C− 兩條線：判異點畫在真正越界的那條線上
         const onV2 = p.flagged && panel.names && p.v2 != null && Number.isFinite(p.v2) && Number.isFinite(p.ucl) && p.v2 >= p.ucl && !(p.v >= p.ucl);
         const vv = onV2 ? (p.v2 as number) : p.v;
-        return Number.isFinite(vv) ? (
-          <circle
-            key={p.lab + i}
-            className={(p.out ? "flag" : p.flagged ? "pat" : "") + (props.onPoint ? " hit" : "") + (i === hov ? " on" : "")}
-            cx={x(i)}
-            cy={y(vv)}
-            r={p.out ? 5 : p.flagged ? 4 : pts.length <= 60 ? 3.5 : 2.5}
-            data-lab={p.lab}
-            data-tip={ctlTip(panel, p, props.rules)}
-            onPointerEnter={link ? () => link.setLab(p.lab) : undefined}
-            onPointerLeave={link ? () => link.setLab(null) : undefined}
-            onClick={props.onPoint ? () => props.onPoint && props.onPoint(p.lab) : undefined}
-          />
-        ) : null;
+        if (!Number.isFinite(vv)) return null;
+        const hw = Math.min(HIT_R * 2, pts.length > 1 ? (W - L - R) / (pts.length - 1) : HIT_R * 2);
+        const click = props.onPoint ? () => { if (suppressClick.current) { suppressClick.current = false; return; } props.onPoint!(p.lab); } : undefined;
+        return (
+          <g key={p.lab + i}>
+            <circle
+              className={(p.out ? "flag" : p.flagged ? "pat" : "") + (props.onPoint ? " hit" : "") + (i === hov ? " on" : "")}
+              cx={x(i)}
+              cy={y(vv)}
+              r={p.out ? 5 : p.flagged ? 4 : pts.length <= 60 ? 3.5 : 2.5}
+              data-lab={p.lab}
+              data-tip={ctlTip(panel, p, props.rules)}
+              onPointerEnter={link ? () => link.setLab(p.lab) : undefined}
+              onPointerLeave={link ? () => link.setLab(null) : undefined}
+              onClick={click}
+            />
+            {/* A10：命中區寬＝相鄰點距（上限 44px）、高＝繪圖區；可見點只有 7px */}
+            <rect x={x(i) - hw / 2} y={T} width={hw} height={H - T - B} className="hit-area" aria-hidden="true" data-tip={ctlTip(panel, p, props.rules)} onPointerEnter={link ? () => link.setLab(p.lab) : undefined} onPointerLeave={link ? () => link.setLab(null) : undefined} onClick={click} />
+          </g>
+        );
       })}
       {drag && Math.abs(drag.b - drag.a) >= 1 && <rect className="brush" data-testid="ctl-brush" x={Math.min(drag.a, drag.b)} y={T} width={Math.abs(drag.b - drag.a)} height={H - T - B} />}
       <g className="ticks">

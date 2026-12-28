@@ -3,6 +3,7 @@
    - 錫膏是平頂直邊；圓形用正多邊形近似時把半徑放大到面積等於圓，畫出來的體積才等於 面積 × 高度。
    THREE 由呼叫端傳入，Node 測試可以不開 WebGL 直接檢查矩陣。 */
 import { pasteShape } from "../app/sim3d.mts";
+import { SIM3D_CAP, sampleIndices } from "../app/downsample.mts";
 
 const ROUND_SEG = 24;
 /** 正 n 邊形面積等於單位直徑圓時，外接圓半徑要放大的倍數 */
@@ -108,9 +109,11 @@ export function buildScene(THREE, model, colors) {
   board.position.y = -0.6; board.name = "board"; root.add(board);
   addAxes(THREE, root, box, colors.edge);
 
+  // D11：實例上限等距降採樣（揭露在 simNotes：原始/顯示數量）；模型與判定不變，不良零件紅圈仍全畫
+  const shownIdx = sampleIndices(items.length, SIM3D_CAP), shownSet = new Set(shownIdx);
   const rect = [], round = [], blocks = [];
-  items.forEach((it, i) => (it.kind === "block" ? blocks : it.round ? round : rect).push(i));
-  const cuR = items.flatMap((it, i) => (it.kind === "pad" && !it.padRound ? [i] : [])), cuC = items.flatMap((it, i) => (it.kind === "pad" && it.padRound ? [i] : []));
+  items.forEach((it, i) => { if (shownSet.has(i)) (it.kind === "block" ? blocks : it.round ? round : rect).push(i); });
+  const cuR = items.flatMap((it, i) => (shownSet.has(i) && it.kind === "pad" && !it.padRound ? [i] : [])), cuC = items.flatMap((it, i) => (shownSet.has(i) && it.kind === "pad" && it.padRound ? [i] : []));
   // 銅箔焊墊：位置不隨板改變，只放一次
   const cuMat = flat(colors.copper);
   for (const [name, list, geo] of [["cuRect", cuR, unitBox()], ["cuRound", cuC, unitRound()]]) {
@@ -152,7 +155,7 @@ export function buildScene(THREE, model, colors) {
   if (oddIm) { oddList.forEach((c, k) => { const r = reach(c) + 0.55; put(oddIm, k, X((c.x0 + c.x1) / 2), 0.012, Z((c.y0 + c.y1) / 2), r, 1, r); }); oddIm.instanceMatrix.needsUpdate = true; }
   const ringGeo = new THREE.RingGeometry(0.86, 1, 40); ringGeo.rotateX(-Math.PI / 2);
   const badIm = inst("bad", ringGeo, new THREE.MeshBasicMaterial({ color: colors.bad, side: THREE.DoubleSide }), compList.length);
-  const brgIm = model.has.bridge ? inst("bridge", ringGeo.clone(), new THREE.MeshBasicMaterial({ color: colors.warn, side: THREE.DoubleSide }), items.length) : null;
+  const brgIm = model.has.bridge ? inst("bridge", ringGeo.clone(), new THREE.MeshBasicMaterial({ color: colors.warn, side: THREE.DoubleSide }), rect.length + round.length) : null;
   const selIm = inst("select", ringGeo.clone(), new THREE.MeshBasicMaterial({ color: colors.select, side: THREE.DoubleSide }), 1);
   hide(selIm, 0);
 
@@ -250,7 +253,7 @@ export function buildScene(THREE, model, colors) {
     return best;
   }
   function dispose() { root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (typeof o.dispose === "function") o.dispose(); }); }
-  return { root, set, select, itemOf, nearest, pickables: paste.map((p) => p.im), posOf: (i) => ({ x: X(items[i].x), z: Z(items[i].y) }), halfOf: (i) => (items[i].kind === "pad" ? Math.max(items[i].L, items[i].W) : items[i].side) / 2, size: { w: box.x1 - box.x0, d: box.y1 - box.y0 }, dispose };
+  return { root, set, select, itemOf, nearest, pickables: paste.map((p) => p.im), sample: { total: items.length, shown: shownIdx.length }, posOf: (i) => ({ x: X(items[i].x), z: Z(items[i].y) }), halfOf: (i) => (items[i].kind === "pad" ? Math.max(items[i].L, items[i].W) : items[i].side) / 2, size: { w: box.x1 - box.x0, d: box.y1 - box.y0 }, dispose };
 }
 
 /** 全板地形：一顆零件一根柱子，柱高是和比較基準的差。柱高尺度依板面大小固定，換板、換項目不會跟著變。
@@ -266,9 +269,11 @@ export function buildTerrain(THREE, T, colors) {
   const board = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 1), 1.2, Math.max(d, 1)), flat(colors.board));
   board.position.y = -0.6; board.name = "board"; root.add(board);
   addAxes(THREE, root, box, colors.edge);
-  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), flat(0xffffff), Math.max(1, comps.length));
+  // D11：地形柱實例上限等距降採樣（揭露在 simTerrain notes：原始/顯示數量）
+  const shownIdx = sampleIndices(comps.length, SIM3D_CAP), shownSet = new Set(shownIdx);
+  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), flat(0xffffff), Math.max(1, shownIdx.length));
   bars.name = "bars"; bars.frustumCulled = false; root.add(bars);
-  const oddList = comps.flatMap((c, i) => (c.odd ? [i] : [])), frameGeo = new THREE.RingGeometry(0.88 * Math.SQRT2, Math.SQRT2, 4, 1, Math.PI / 4); frameGeo.rotateX(-Math.PI / 2);
+  const oddList = comps.flatMap((c, i) => (shownSet.has(i) && c.odd ? [i] : [])), frameGeo = new THREE.RingGeometry(0.88 * Math.SQRT2, Math.SQRT2, 4, 1, Math.PI / 4); frameGeo.rotateX(-Math.PI / 2);
   const odd = oddList.length ? new THREE.InstancedMesh(frameGeo, new THREE.MeshBasicMaterial({ color: colors.odd, side: THREE.DoubleSide }), oddList.length) : null;
   if (odd) { odd.name = "odd"; odd.frustumCulled = false; oddList.forEach((i, k) => { const r = sides[i] / 2 + 0.45; put(odd, k, X(comps[i].x), 0.03, Z(comps[i].y), r, 1, r); }); odd.instanceMatrix.needsUpdate = true; root.add(odd); }
   const lines = (name, pos, color, through = false) => {
@@ -288,11 +293,11 @@ export function buildTerrain(THREE, T, colors) {
   function set(frame, lk) {
     cur = frame; look = { gain: 1, ...lk };
     let top = SCALE_PCT * KZ * look.gain;
-    comps.forEach((c, i) => {
-      const has = Boolean(frame.cols[i].stats[frame.metric]), h = has ? high(i) : 0;
-      if (has) top = Math.max(top, h);
-      put(bars, i, X(c.x), has ? h / 2 : -1e3, Z(c.y), has ? sides[i] : 0, h, has ? sides[i] : 0);
-      bars.setColorAt(i, col.set(frame.colors[i]));
+    comps.forEach((c, i) => { if (frame.cols[i].stats[frame.metric]) top = Math.max(top, high(i)); });
+    shownIdx.forEach((i, k) => {
+      const c = comps[i], has = Boolean(frame.cols[i].stats[frame.metric]), h = has ? high(i) : 0;
+      put(bars, k, X(c.x), has ? h / 2 : -1e3, Z(c.y), has ? sides[i] : 0, h, has ? sides[i] : 0);
+      bars.setColorAt(k, col.set(frame.colors[i]));
     });
     bars.instanceMatrix.needsUpdate = true; if (bars.instanceColor) bars.instanceColor.needsUpdate = true; bars.boundingSphere = null;
     const sc = [], s = 1.6; boxLines(sc, -w / 2 + s, d / 2 - s, s / 2, s / 2, 0, 0, SCALE_PCT * KZ * look.gain); lines("scale", sc, colors.edge);
@@ -305,14 +310,14 @@ export function buildTerrain(THREE, T, colors) {
     if (i != null && comps[i] && cur) { const c = comps[i], h = high(i); for (const o of [0.12, 0.24, 0.36]) boxLines(p, X(c.x), Z(c.y), sides[i] / 2 + o, sides[i] / 2 + o, 0, 0.02, h + o); ringLines(p, X(c.x), Z(c.y), sides[i] / 2 + 2.4, 0.03, 0.03, 40); }
     lines("pick", p, colors.edge, true);
   }
-  const itemOf = (hit) => (hit.object === bars && hit.instanceId != null && cur && cur.cols[hit.instanceId].stats[cur.metric] ? hit.instanceId : null);
+  const itemOf = (hit) => { const i = hit.object === bars && hit.instanceId != null ? shownIdx[hit.instanceId] : undefined; return i != null && cur && cur.cols[i].stats[cur.metric] ? i : null; };
   function nearest(x, z, max) {
     let best = null, m = max;
     comps.forEach((c, i) => { if (!cur || !cur.cols[i].stats[cur.metric]) return; const q = Math.hypot(X(c.x) - x, Z(c.y) - z) - sides[i] / 2; if (q < m) { m = q; best = i; } });
     return best;
   }
   function dispose() { root.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (typeof o.dispose === "function") o.dispose(); }); }
-  return { root, set, select, itemOf, nearest, pickables: [bars], posOf: (i) => ({ x: X(comps[i].x), z: Z(comps[i].y) }), halfOf: (i) => sides[i] / 2, size: { w, d }, dispose };
+  return { root, set, select, itemOf, nearest, pickables: [bars], sample: { total: comps.length, shown: shownIdx.length }, posOf: (i) => ({ x: X(comps[i].x), z: Z(comps[i].y) }), halfOf: (i) => sides[i] / 2, size: { w, d }, dispose };
 }
 
 /* ── 檢視器：畫布、鏡頭與操作 ───────────────────────────────── */
@@ -442,22 +447,30 @@ export function createViewer(THREE, el, { onPick, onView, onLost, onRestored }) 
   const ac = new AbortController(), on = (t, f, o = {}) => el.addEventListener(t, f, { signal: ac.signal, ...o });
   const pts = new Map();
   let drag = null, pinch = 0;
+  const pinchDist = () => { const [a, b] = [...pts.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
   on("pointerdown", (e) => {
     if (e.target !== canvas) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    drag = { x: e.clientX, y: e.clientY, moved: false, pan: e.button === 2 || e.shiftKey };
+    // D8：第二指落下就建立捏合基準並標記已移動，第一次 move 即依比例縮放、不當點選
+    if (pts.size >= 2) { pinch = pinchDist(); if (drag) drag.moved = true; }
+    else drag = { x: e.clientX, y: e.clientY, moved: false, pan: e.button === 2 || e.shiftKey };
     if (e.pointerType !== "touch") try { canvas.setPointerCapture(e.pointerId); } catch { /* 指標已放開 */ }
   });
   on("pointermove", (e) => {
     if (!pts.has(e.pointerId) || !drag) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (pts.size === 2) {
-      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) api.zoom(d / pinch);
+    if (pts.size >= 2) {
+      const d = pinchDist();
+      if (pinch && d) api.zoom(d / pinch);
       pinch = d; drag.moved = true; return;
     }
-    if (!drag.moved && Math.hypot(dx, dy) <= 4) return;
+    let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 4) return;
+      // D8：跨過 4px 門檻只套用超出部分，整段位移一次套用會跳動
+      const k = (dist - 4) / dist; dx *= k; dy *= k;
+    }
     drag.moved = true; touched = true; drag.x = e.clientX; drag.y = e.clientY;
     if (drag.pan) {
       const k = (2 * st.rad * Math.tan((FOV * DEG) / 2)) / Math.max(1, el.clientHeight), c = Math.cos(st.theta), s = Math.sin(st.theta);
@@ -466,9 +479,13 @@ export function createViewer(THREE, el, { onPick, onView, onLost, onRestored }) 
     clampView(); tell();
   });
   const end = (e) => {
-    const was = pts.delete(e.pointerId); pinch = 0;
+    const was = pts.delete(e.pointerId);
     if (was && drag && !drag.moved && e.type === "pointerup" && onPick) onPick(pickAt(e.clientX, e.clientY));
-    if (!pts.size) drag = null;
+    // D8：放開一指後以剩餘手指目前位置重設錨點（moved 維持 true 不誤觸點選），
+    // 不得沿用另一指的舊錨點造成跳轉；仍有兩指時重建捏合基準
+    if (!pts.size) { drag = null; pinch = 0; }
+    else if (pts.size === 1) { const [p] = [...pts.values()]; drag = { x: p.x, y: p.y, moved: true, pan: drag ? drag.pan : false }; pinch = 0; }
+    else { pinch = pinchDist(); if (drag) drag.moved = true; }
   };
   on("pointerup", end); on("pointercancel", end); on("contextmenu", (e) => { if (e.target === canvas) e.preventDefault(); });
   // 和 2D 位置圖相同：一般滾輪仍捲動頁面，⌘／Ctrl 加滾輪才縮放

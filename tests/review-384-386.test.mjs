@@ -71,7 +71,7 @@ async function renderAoi(segs) {
     upload(w, card.querySelector("input[type=file]"), "aoi.csv", aoiCsv(c));
     const svg = await until(() => d.querySelector("[data-testid=aoi-chart]"), "AOI 圖");
     const bars = {};
-    for (const r of svg.querySelectorAll("rect[data-tip]")) bars[r.dataset.tip.split("\n")[0]] = { cls: r.getAttribute("class").split(" ")[0], tip: r.dataset.tip };
+    for (const r of svg.querySelectorAll("rect[data-tip]:not(.hit-area)")) bars[r.dataset.tip.split("\n")[0]] = { cls: r.getAttribute("class").split(" ")[0], tip: r.dataset.tip };
     return { bars, text: card.textContent, win: d.querySelector("[data-testid=aoi-win]").textContent, warn: (d.querySelector("[data-testid=aoi-thr-na]") || {}).textContent || "", svg: svg.outerHTML };
   } finally { dom.window.close(); }
 }
