@@ -249,6 +249,7 @@ function CapExtCards(props: { x: CapExt; nonNormal: ReactNode; item: ItemView; b
           <p className="small" data-testid="padcpk-summary">
             {x.padCpk.total} 個焊墊位置中 {x.padCpk.below133} 個低於 1.33（列出最差 {x.padCpk.top.length} 個）
           </p>
+          {x.padCpk.merged && <p className="note small" data-testid="padcpk-merged">有子板不到 5 片，各子板的同名焊墊合併計算，看不出單一位置的差異</p>}
           <p className="mute small">Ppk 用每個焊墊跨板的整體標準差計算</p>
           <Bars labels={x.padCpk.top.map((p) => p.pad)} values={x.padCpk.top.map((p) => p.cpk)} tones={x.padCpk.top.map((p) => (p.cpk < 1 ? "bad" : p.cpk < 1.33 ? "z-warn" : "z-ok"))} ref={[1, 1.33]} refLabels={["下限 1.00", "目標 1.33"]} refKinds={["lim", "ref"]} valueLabels yTitle="Ppk" xTitle="焊墊" label={`${item.label} 焊墊 Ppk 排行`} testid="padcpk-chart" onBar={props.onPad} onBarHint="點一下看這個焊墊的板面位置與數值" />
         </div>

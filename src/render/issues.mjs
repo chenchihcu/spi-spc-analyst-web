@@ -1,5 +1,5 @@
 /* render/issues.mjs */
-import { METRICS, S, f, isAllGrp, scopeIsNarrow, inScopeS, overallVerdict, scopeLabel } from "../core/core.mjs";
+import { METRICS, S, f, isAllGrp, scopeIsNarrow, inScopeS, overallVerdict, scopeLabel, padPosOf } from "../core/core.mjs";
 import { buildAnalysisResult } from "../app/analysis-result.mts";
 
 /* ---------- 問題偵測 ---------- */
@@ -67,7 +67,7 @@ function partMapRecord(map, card, lv = card.lv) {
   if (!map.has(card.id) || PM_RANK[lv] < PM_RANK[map.get(card.id)]) map.set(card.id, lv);
 }
 function buildPartProblemIndex(rows, findings) {
-  const boards = new Map(), parts = new Map(), byPad = new Map(), byGroup = new Map();
+  const boards = new Map(), parts = new Map(), byPad = new Map(), byGroup = new Map(), pos = padPosOf(rows).of;
   const unresolved = new Set();
   for (const row of rows) {
     const board = partMapPut(boards, row.board, () => ({parts:new Map(), hits:new Map(), batch:new Map()}));
@@ -100,7 +100,7 @@ function buildPartProblemIndex(rows, findings) {
     const at = partMapPut(instance.pads, row.pad, () => new Set());
     at.add(row.group);
     pad.boards.set(row.board, at);
-    partMapPut(byPad, row.pad, () => new Set()).add(pad);
+    partMapPut(byPad, pos(row), () => new Set()).add(pad);
   }
   const order = [...boards.keys()], boardOrder = new Map(order.map((b,i) => [b,i]));
   const globalBatch = new Map();
@@ -155,7 +155,7 @@ function buildPartProblemIndex(rows, findings) {
           unresolved.add(card.id);
           continue;
         }
-        attachPad(card,row.pad,{key:partMapKey(row),group:row.group || item.g},new Set([row.board]),item.lv);
+        attachPad(card,pos(row),{key:partMapKey(row),group:row.group || item.g},new Set([row.board]),item.lv);
       }
     } else if (sig.t === "repeated" || sig.padObjs?.length) {
       if (!sig.padObjs?.length) unresolved.add(card.id);
@@ -164,7 +164,7 @@ function buildPartProblemIndex(rows, findings) {
           unresolved.add(card.id);
           continue;
         }
-        // The representative row is not an identity for all boards. M-09 groups by raw pad.
+        // The representative row is not an identity for all boards. M-09 groups by pad position (padPosOf).
         attachPad(card,item.pad,{},new Set(item.boards),card.lv);
       }
     } else if (namedPads.size) {

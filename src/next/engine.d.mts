@@ -195,7 +195,8 @@ export interface CapExt {
   boxTotal: number;
   /** 盒子依 Ppk 由低到高排列（有規格時） */
   boxBySpec: boolean;
-  padCpk: { total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
+  /** merged：連板但每個子板不到 5 片，同名焊墊合併計算 */
+  padCpk: { merged: boolean; total: number; below133: number; top: { pad: string; cpk: number; mean: number; sd: number; group: string }[] };
   sided: { belowLslPpm: string; aboveUslPpm: string; eventDpmo: string; boardDpmo: string; note: string };
   cacp: { insufficient: boolean; reason?: string; pts: CaCpPoint[]; counts: { healthy: number; offCenter: number; highVar: number; both: number; zeroVar?: number }; asymmetricTarget?: boolean; softYMax?: number; noSpec?: number };
   cacpUnit: string;

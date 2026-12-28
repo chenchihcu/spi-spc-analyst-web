@@ -75,7 +75,7 @@ function detectSubBoards(C){
 
 /* 階段 2：單板異常 */
 function detectBoardOutliers(C){
-  const{st,figs,MS,groups,boards,isOff,alB,idx,figAdj,spanOf,excess,sgn,R,gIdx,dg,bad,boardRows,dOf,topList,lab,u,add,subOf,refOf,pOut,ACT,evSeries}=C;
+  const{st,figs,MS,groups,boards,isOff,alB,idx,figAdj,spanOf,excess,sgn,R,gIdx,dg,bad,boardRows,dOf,topList,lab,u,add,subOf,refOf,pOut,ACT,evSeries,padPos}=C;
   // 1. 單板異常（整板 / 板 × 元件群組）：以其他板的穩健中位數與 MAD 比較；若刮刀前後行程有效且該 (k, g) 兩行程 Welch p<0.01，複核該板在同行程內是否仍成立
   const SK=strokeOf(st),useStrokeAdj=!SK.insufficient&&(SK.fromField||figs.length<2);
   const hits=[];let nT1=0;const gBm={};
@@ -140,7 +140,7 @@ function detectBoardOutliers(C){
     for(const k of MS){const hk=hs.filter(h=>h.k===k),gs=groups.filter(g=>((idx[b]||{})[g]||[]).some(r=>r[k]!=null));
       if((hk.length>=Math.max(2,Math.ceil(gs.length*.6))&&(hk.every(h=>h.d>0)||hk.every(h=>h.d<0)))||coherentOf(b,k,hk))whole.add(k)}
     if(whole.size){const ks=[...whole],hk=hs.filter(h=>whole.has(h.k)),bRs=boardRows(b),nd=dOf(b),off=ks.every(isOff),zmax=Math.max(...hk.map(h=>Math.abs(h.z)));
-      const oos=oosPadsInfo(bRs,ks),expP=ISO.explained.filter(e=>e.b===b&&whole.has(e.k)).map(e=>`${e.b}/${e.c.r.pad}`);
+      const oos=oosPadsInfo(bRs,ks),expP=ISO.explained.filter(e=>e.b===b&&whole.has(e.k)).map(e=>`${e.b}/${padPos(e.c.r)}`);
       const padList=oos.length?topList([...new Set(oos.map(o=>o.pad))],10):`整板焊墊（${bRs.length} 個，無單點超規）`;
       const obsList=oos.length?topList(oos.map(o=>`${o.pad} ${ks.length>1?lab(o.k)+" ":""}${f(o.x,1)}`),10):ks.map(k=>{const x=hk.filter(h=>h.k===k);return`${lab(k)}平均差 ${sgn(mean(x.map(h=>h.d)))}${f(mean(x.map(h=>h.d)),1)} ${u(k)}`}).join("; ");
       const limList=oos.length?topList([...new Set(oos.map(o=>`${ks.length>1?lab(o.k)+" ":""}${o.lim} ${u(o.k)}`))],10):ks.map(k=>{const sp=st.specs[k];return sp&&hasAnySpec(sp)?`${lab(k)} 規格 ${fmtSpecSpan(sp,0)} ${u(k)}`:"穩健 |z| ≥ 校準門檻"}).join("; ");
@@ -158,7 +158,7 @@ function detectBoardOutliers(C){
     const loc={};hs.filter(h=>!whole.has(h.k)).forEach(h=>(loc[h.g]=loc[h.g]||[]).push(h));
     for(const g of Object.keys(loc)){const hk=loc[g],ks=hk.map(h=>h.k),rs=(idx[b]||{})[g]||[],nd=rs.filter(bad).length,zmax=Math.max(...hk.map(h=>Math.abs(h.z)));
       const pa=h=>h.k==="volume"||h.k==="area",low=hk.some(h=>pa(h)&&h.d<0),high=hk.some(h=>pa(h)&&h.d>0),off=hk.every(h=>isOff(h.k));
-      const oos=oosPadsInfo(rs,ks),expP=ISO.explained.filter(e=>e.b===b&&e.g===g&&ks.includes(e.k)).map(e=>`${e.b}/${e.c.r.pad}`);
+      const oos=oosPadsInfo(rs,ks),expP=ISO.explained.filter(e=>e.b===b&&e.g===g&&ks.includes(e.k)).map(e=>`${e.b}/${padPos(e.c.r)}`);
       const padList=oos.length?topList([...new Set(oos.map(o=>o.pad))],10):topList(rs.map(r=>r.pad),10);
       const obsList=oos.length?topList(oos.map(o=>`${o.pad} ${ks.length>1?lab(o.k)+" ":""}${f(o.x,1)}`),10):hk.map(h=>`${lab(h.k)}平均 ${f(h.v,1)} ${u(h.k)}`).join("; ");
       const limList=oos.length?topList([...new Set(oos.map(o=>`${ks.length>1?lab(o.k)+" ":""}${o.lim}`))],10):hk.map(h=>{const sp=specOfGroup(st,g,h.k);return sp&&hasAnySpec(sp)?`${lab(h.k)} 規格 ${fmtSpecSpan(sp,0)} ${u(h.k)}`:`穩健 |z| ≥ ${f(robZThr(h.n),2)}（${h.n} 板校準）`}).join("; ");
@@ -179,9 +179,9 @@ function detectBoardOutliers(C){
 
 /* 階段 3：系統性問題 */
 function detectSystemic(C){
-  const{st,groups,gIdx,MS,capSp,capCells,nb,u,add,lab,subOf,refOf,topList,isOff,ACT,evBars,grpMed,spanOf}=C;
+  const{st,groups,gIdx,MS,capSp,capCells,nb,u,add,lab,subOf,refOf,topList,isOff,ACT,evBars,grpMed,spanOf,padPos}=C;
   // 2. 系統性問題：元件群組整體能力不足 / 個別焊墊位置長期偏離（焊墊位置穩健 Cpk，排除單板突發，D-62、N7-5）
-  const gPads={};for(const g of groups){const pads={};(gIdx[g]||[]).forEach(r=>{const p=pads[r.pad]||(pads[r.pad]={r,rows:[]});p.rows.push(r)});gPads[g]=Object.values(pads).filter(p=>p.rows.length>=5)}
+  const gPads={};for(const g of groups){const pads={};(gIdx[g]||[]).forEach(r=>{const pad=padPos(r),p=pads[pad]||(pads[pad]={r,pad,rows:[]});p.rows.push(r)});gPads[g]=Object.values(pads).filter(p=>p.rows.length>=5)}
   for(const k of MS)for(const g of groups){
     const sp=capSp(g,k);
     if(!sp||!hasAnySpec(sp)||(hasTwoSpec(sp)&&!(sp.usl>sp.lsl)))continue;
@@ -191,7 +191,7 @@ function detectSystemic(C){
       const vals=p.rows.map(r=>r[k]).filter(v=>v!=null);
       if(vals.length<5)return null;
       const{m,s}=robust(vals);
-      return{pad:p.r.pad,r:p.r,n:vals.length,m,s,cpk:calcCpkVal(m,s,spP)};
+      return{pad:p.pad,r:p.r,n:vals.length,m,s,cpk:calcCpkVal(m,s,spP)};
     }).filter(p=>p&&isFinite(p.cpk));
     if(P.length<2)continue;const mc=med(P.map(p=>p.cpk));
     if(mc<1){

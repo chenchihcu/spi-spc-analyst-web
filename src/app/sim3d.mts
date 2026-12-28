@@ -146,8 +146,10 @@ export function keyParts(key: string): { figure: string | null; name: string } {
 }
 /** 給人看的名稱（畫面與讀屏器不得露出複合鍵） */
 export const keyLabel = (key: string): string => { const k = keyParts(key); return k.name + (k.figure ? ` · 子板 ${k.figure}` : ""); };
+/** 統計頁帶來的是顯示名稱（padPosOf 的「焊墊 · 子板 n」） */
+const isPos = (r: Row, key: string) => figLabel(r, r.pad) === key;
 /** 這一列是不是鍵所指的焊墊或零件；鍵帶子板時子板也要相同 */
-export const keyMatches = (key: string): ((r: Row) => boolean) => { const { figure, name } = keyParts(key); return (r) => (r.pad === name || r.comp === name) && (figure == null || figOf(r) === figure); };
+export const keyMatches = (key: string): ((r: Row) => boolean) => { const { figure, name } = keyParts(key); return (r) => ((r.pad === name || r.comp === name) && (figure == null || figOf(r) === figure)) || (figure == null && isPos(r, key)); };
 /** 跨頁帶來的鍵在模型裡是哪一顆零件、哪個焊墊。先比對身分鍵；只有名稱時依目前的板找，沒有才取第一個同名的 */
 export function linkedItem(m: SimModel, key: string, board: string | null): { comp: number; item: number | null } | null {
   const i = m.items.findIndex((x) => x.kind === "pad" && x.key === key);
@@ -157,7 +159,7 @@ export function linkedItem(m: SimModel, key: string, board: string | null): { co
   const { name } = keyParts(key), hit = keyMatches(key);
   let at: [Row, number] | null = null;
   for (const e of m.byRow) if (hit(e[0])) { at ||= e; if (board == null || e[0].board === board) { at = e; break; } }
-  return at ? { comp: m.compOf[at[1]], item: m.items[at[1]].kind === "pad" && at[0].pad === name ? at[1] : null } : null;
+  return at ? { comp: m.compOf[at[1]], item: m.items[at[1]].kind === "pad" && (at[0].pad === name || isPos(at[0], key)) ? at[1] : null } : null;
 }
 
 /** 找出體積和 面積 × 高度 對不上的焊墊。只有整個檔案的體積都是算出來的時候才有意義；體積另外量測的檔案本來就會有差異，不標 */

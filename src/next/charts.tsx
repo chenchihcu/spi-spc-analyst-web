@@ -24,9 +24,16 @@ export function inRange(link: BoardLink | null, lab: string) {
   return o == null || (o >= link.range[0] && o <= link.range[1]);
 }
 
-/** 類別軸標籤：依 xLabels 的位置置中畫出；截斷時以 <title> 揭露全名 */
+/** 類別軸標籤：依 xLabels 的位置置中畫出；截斷時以 <title> 揭露全名。
+    連板焊墊（「U1-1 · 子板 2」）分兩行：寫成一行會被截掉的正好是子板，看不出是哪個位置 */
 function XTicks(props: { xs: number[]; labels: string[]; w: number; y: number; maxChars?: number }) {
-  return <>{xLabels(props.xs, props.labels, 2, props.w - 2, props.maxChars).map((l) => <text key={"t" + l.i} x={l.x} y={props.y} className="tick" textAnchor="middle">{l.t !== l.full && <title>{l.full}</title>}{l.t}</text>)}</>;
+  const parts = props.labels.map((t) => /^(.+) · (子板 .+)$/.exec(t)), two = parts.some(Boolean);
+  // 排版以兩行中較寬的一行計算寬度
+  const wide = props.labels.map((t, i) => { const p = parts[i]; return p ? (textWidth(p[1]) >= textWidth(p[2]) ? p[1] : p[2]) : t; });
+  return <>{xLabels(props.xs, wide, 2, props.w - 2, props.maxChars).map((l) => ({ ...l, cut: l.t !== l.full, used: l.full, full: props.labels[l.i] })).map((l) => {
+    const p = parts[l.i], y = two ? props.y - 4 : props.y, line = (t: string) => (t === l.used ? l.t : t);
+    return <text key={"t" + l.i} x={l.x} y={y} className="tick" textAnchor="middle">{l.cut && <title>{l.full}</title>}{p ? <><tspan x={l.x}>{line(p[1])}</tspan><tspan x={l.x} dy={11}>{line(p[2])}</tspan></> : l.t}</text>;
+  })}</>;
 }
 
 /** 橫軸名（A2）：置中畫在刻度下方 */
