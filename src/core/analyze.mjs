@@ -15,7 +15,18 @@ import { f, topList } from "./num-fmt.mjs";
    檢視層＝管制圖種類與焊墊，每次重組（很快）。非常態能力、停機衰減、印刷機補償、空間自相關在第一次讀取時才計算 */
 const AN_STORE=new WeakMap(),AN_LRU=8;
 function anStore(rows){let s=AN_STORE.get(rows);if(!s)AN_STORE.set(rows,s={clsSig:null,cls:null,lru:[],pause:new Map(),printer:undefined});return s}
-function clsSig(st){return JSON.stringify([st.specs,st.specSrc,st.specsG,st.stencil,st.htol,st.step,st.heightUnit])}
+/* 快取鍵編碼（N26）：JSON.stringify 把 NaN／Infinity 變 null、丟掉 undefined 欄位、-0 與 0 相同，
+   不同設定會碰撞到同一份快取（例：stencil Infinity 與 null 的 padThk 不同）；逐值標記型別、鍵排序。 */
+function cacheKeyOf(v){
+  if(v===undefined)return"u";if(v===null)return"null";
+  const t=typeof v;
+  if(t==="number")return"n:"+(Number.isNaN(v)?"NaN":v===Infinity?"Inf":v===-Infinity?"-Inf":Object.is(v,-0)?"-0":String(v));
+  if(t==="string")return"s:"+JSON.stringify(v);
+  if(t==="boolean"||t==="bigint")return t[0]+":"+String(v);
+  if(t!=="object")return t+":"+String(v);
+  if(Array.isArray(v))return"["+v.map(cacheKeyOf).join(",")+"]";
+  return"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+cacheKeyOf(v[k])).join(",")+"}"}
+function clsSig(st){return cacheKeyOf([st.specs,st.specSrc,st.specsG,st.stencil,st.htol,st.step,st.heightUnit])}
 /* 逐列不良分類：同一份資料與規格只算一次（回傳的代碼陣列唯讀共用） */
 function clsOf(st){const s=anStore(st.rows),sig=clsSig(st);if(s.clsSig!==sig){s.clsSig=sig;s.cls=new Map()}const M=s.cls;
   return r=>{let d=M.get(r);if(d===undefined){d=classify(r,st.specs,st);M.set(r,d)}return d}}
@@ -29,7 +40,7 @@ function analyze(st){
   if(i>=0){B=s.lru[i].B;if(i>0)s.lru.unshift(s.lru.splice(i,1)[0])}
   else{B=analyzeBase(st);s.lru.unshift({key,B});if(s.lru.length>AN_LRU)s.lru.pop()}
   return analyzeView(st,B)}
-function anKey(st){return JSON.stringify([clsSig(st),st.metric,st.group,st.comp||null,st.cusumCenter,st.sqDir,st.xrSize,st.xrMode])}
+function anKey(st){return cacheKeyOf([clsSig(st),st.metric,st.group,st.comp||null,st.cusumCenter,st.sqDir,st.xrSize,st.xrMode])}
 function anHas(st){const s=AN_STORE.get(st.rows),k=anKey(st);return!!(s&&s.lru.some(e=>e.key===k))}
 /* 背景預算的量測層結果放進快取（排在最舊的位置，不擠掉使用者正在看的結果） */
 function anPutKey(rows,key,B){const s=anStore(rows);if(s.lru.some(e=>e.key===key))return;if(s.lru.length>=AN_LRU)return;s.lru.push({key,B})}
@@ -424,4 +435,4 @@ function stateToPartSpec(part,draft,stencil,note){const specs={};for(const k of 
 /* 可以分析：範例資料（示範規格），或已套用使用者存檔的料號規格版本 */
 const specReady=st=>!!st&&(st.specSrc==="sample"||(st.specSrc==="part"&&!!(st.partSpec&&st.partSpec.id)));
 
-export { AN_LRU, AN_PACKED, AN_STORE, NN_MIXED, PART_SPEC_LABEL, PART_SPEC_MAX_GROUPS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, adVerdict, anHas, anKey, anPutKey, anStore, anUnpack, anWork, analyze, analyzeBase, analyzeView, buildPartSpecsG, clsOf, clsSig, crossValidate, f, fmtNowUtc8, fmtPpm, formatUtc8Date, hpctOf, hpctToH, lazy, nelZero, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecEncode, partSpecToState, partSpecWin, specClean, specReady, specWin, stabilityCaveat, stabilityText, stateToPartSpec };
+export { AN_LRU, cacheKeyOf, AN_PACKED, AN_STORE, NN_MIXED, PART_SPEC_LABEL, PART_SPEC_MAX_GROUPS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, adVerdict, anHas, anKey, anPutKey, anStore, anUnpack, anWork, analyze, analyzeBase, analyzeView, buildPartSpecsG, clsOf, clsSig, crossValidate, f, fmtNowUtc8, fmtPpm, formatUtc8Date, hpctOf, hpctToH, lazy, nelZero, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecEncode, partSpecToState, partSpecWin, specClean, specReady, specWin, stabilityCaveat, stabilityText, stateToPartSpec };

@@ -26,10 +26,16 @@ export function calcKeyOf(args, idOf) {
     if (typeof v === "string") return "s:" + JSON.stringify(v);
     if (typeof v === "boolean") return "b:" + v;
     if (typeof v === "bigint") return "bi:" + String(v);
+    if (typeof v === "function") return "fn#" + idOf(v); // 同源碼不同閉包不得碰撞（N26）
     if (typeof v !== "object") return typeof v + ":" + String(v);
     if (v instanceof Date) return "d:" + v.getTime();
     if (Array.isArray(v)) return "[" + v.map(enc).join(",") + "]";
-    return "{" + Object.keys(v).map((k2) => JSON.stringify(k2) + ":" + enc(v[k2])).join(",") + "}";
+    if (v instanceof Map) return "map[" + [...v].map(([k2, x]) => enc(k2) + "=>" + enc(x)).join(",") + "]";
+    if (v instanceof Set) return "set[" + [...v].map(enc).join(",") + "]";
+    if (ArrayBuffer.isView(v)) return "view:" + v.constructor.name + "[" + [...v].map(enc).join(",") + "]";
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== null) return "obj#" + idOf(v); // RegExp 等非純物件以身分區分，不與 {} 碰撞
+    return "{" + Object.keys(v).sort().map((k2) => JSON.stringify(k2) + ":" + enc(v[k2])).join(",") + "}";
   };
   return args.map((a) => (Array.isArray(a) ? "#" + idOf(a) : enc(a))).join("|");
 }

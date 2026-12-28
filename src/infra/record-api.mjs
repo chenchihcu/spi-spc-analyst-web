@@ -6,8 +6,25 @@ export const MAX_RAW = 100 * 1048576;
 /** 上傳上限（壓縮後），與伺服器 MAX_GZ 相同 */
 export const UPLOAD_MAX_GZ = 4 * 1048576;
 
+/** 登入失效事件（F03）：401 時發到 window，畫面據此顯示「重新登入」出路，不讓使用者卡在錯誤文字 */
+export const AUTH_EXPIRED_EVENT = "spi:auth-expired";
+
+/** 重新登入網址：登入後回到原頁（path+search+hash）；只准站內路徑，站外或 /__ 內部路徑退回首頁 */
+export function loginUrlFor(pathname, search, hash) {
+  const next = String(pathname || "/") + String(search || "") + String(hash || "");
+  const safe = /^\/(?!\/)[^\s\\]*$/.test(next) && !next.startsWith("/__") ? next : "/";
+  return "/__login?next=" + encodeURIComponent(safe);
+}
+
+function notifyAuthExpired() {
+  try {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof Event === "function") window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  } catch { /* 通知失敗不掩蓋原本的 401 錯誤 */ }
+}
+
 /* 失敗的回應 → 錯誤：訊息用伺服器的說明，其餘欄位照帶（重複的紀錄、對不上的位號等，畫面要用） */
 function apiError(res, j) {
+  if (res.status === 401) notifyAuthExpired();
   const e = new Error(res.status === 401 ? "尚未登入" : j.error ? String(j.error) : "HTTP " + res.status);
   e.status = res.status;
   if (j.code) e.code = String(j.code);

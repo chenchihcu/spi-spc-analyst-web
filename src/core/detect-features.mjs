@@ -3,7 +3,7 @@ import { calcAcfPacf, calcGChart, _extStrokeNorm, calcOffsetEllipse, padAxisDims
 import { f } from "./analyze.mjs";
 import { buildSpatialPoints } from "./spatial.mjs";
 import { classify } from "../domain/scope.mjs";
-import { METRICS, specOfGroup } from "../domain/state.mjs";
+import { metricUnit, specOfGroup } from "../domain/state.mjs";
 import { analyzePauseDecay, calcMoranAndLISA } from "./process-signs.mjs";
 
 /* 形貌門檻單一來源（B22）：問題判定、深挖風險清單、3D 橋接標記與畫面色階一律共用這組常數，
@@ -119,7 +119,7 @@ function detectFeatures(C){
         facts:[`${lab(k)}連續板平均存在顯著時間序列相依（${lagTxt}），違反標準 Shewhart 管制圖獨立性假設`],
         cause:"錫膏滾動黏度緩慢變化、週期性鋼板擦拭未完全恢復，或治具／料架固定週期循環效應",conf:"中",
         action:"至「2 單項分析 → 板序自相關與偏自相關」確認週期落後期，搭配 EWMA／CUSUM 監控並檢查擦拭週期與載具編號",
-        ev:{type:"series",title:"各板平均值序列",labels:boards.slice(),values:bm.map(v=>+f(v,2)),mark:[],unit:METRICS[k]?METRICS[k].unit:""},go:{tab:"control/acf"}});
+        ev:{type:"series",title:"各板平均值序列",labels:boards.slice(),values:bm.map(v=>+f(v,2)),mark:[],unit:metricUnit(k,st)},go:{tab:"control/acf"}});
     }
   }
   // M-23 高良率不良叢發：先以既有 idx 與規格邊界零配置預篩，僅於良率 ≥ 99% 且不良 ≥ 4 時呼叫 calcGChart

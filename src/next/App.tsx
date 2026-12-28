@@ -31,8 +31,9 @@ import { OverviewPage } from "./overview-page.tsx";
 import { DetailPage } from "./detail-page.tsx";
 import { RelationsPage } from "./relations-page.tsx";
 import { ReportPage } from "./report-page.tsx";
-
-type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
+import { parseRoute, formatRoute } from "./route.mts";
+import type { Layer } from "./route.mts";
+import { AUTH_EXPIRED_EVENT, loginUrlFor } from "../infra/record-api.mjs";
 
 const LAYERS: readonly { key: Layer; label: string }[] = [
   { key: "load", label: "載入資料" },
@@ -48,15 +49,26 @@ export function App() {
   const [runId, setRunId] = useState<number | null>(null);
   const [meta, setMeta] = useState<Record<number, RunMeta>>({});
   const [started, setStarted] = useState(false);
+  // F02：hash 路由還原檢視狀態；重新整理後資料需重載，原頁先記在 pendingLayer，開始分析時回到該頁
+  const [initialRoute] = useState(() => (typeof location === "undefined" ? null : parseRoute(location.hash)));
+  const pendingLayer = useRef<Layer | null>(initialRoute && initialRoute.layer !== "load" ? initialRoute.layer : null);
   const [layer, setLayer] = useState<Layer>("load");
-  const [scope, setScope] = useState<Scope>({ group: "ALL", comp: null, from: 1, to: 0 });
+  const [scope, setScope] = useState<Scope>(initialRoute ? { group: initialRoute.group, comp: initialRoute.comp, from: initialRoute.from, to: initialRoute.to } : { group: "ALL", comp: null, from: 1, to: 0 });
+  // F03：登入失效（401）時顯示重新登入出路，不卡在錯誤文字
+  const [authExpired, setAuthExpired] = useState(false);
+  useEffect(() => {
+    if (!ON_SITE || typeof window === "undefined") return;
+    const on = () => setAuthExpired(true);
+    window.addEventListener(AUTH_EXPIRED_EVENT, on);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, on);
+  }, []);
   const [loadError, setLoadError] = useState("");
   // F07：分享連結是快照；揭露綁該回合，切到別的回合就不顯示
   const [shareNote, setShareNote] = useState<{ runId: number; text: string } | null>(null);
   const [fileAsk, setFileAsk] = useState<FileAsk | null>(null);
   /** 手動欄位對應：replaceId 是要重新讀取的本機回合；null 表示檔案還沒讀進來 */
   const [colMap, setColMap] = useState<{ name: string; bytes: Uint8Array; opt: FileOpt; place: LocalPlace | null; replaceId: number | null; why: string } | null>(null);
-  const [metric, setMetric] = useState("volume");
+  const [metric, setMetric] = useState(initialRoute ? initialRoute.metric : "volume");
   const [chart, setChart] = useState<ChartKind>("xbars");
   const [pad, setPad] = useState<string | null>(null);
   const [board, setBoard] = useState<string | null>(null);
@@ -169,8 +181,10 @@ export function App() {
   }
 
   function resetView() {
-    setScope({ group: "ALL", comp: null, from: 1, to: 0 });
-    setMetric("volume");
+    if (!pendingLayer.current) {
+      setScope({ group: "ALL", comp: null, from: 1, to: 0 });
+      setMetric("volume");
+    }
     setChart("xbars");
     setPad(null);
     setBoard(null);
@@ -266,6 +280,7 @@ export function App() {
         const v = viewFromShare(d, list[0]);
         if (v.metric) setMetric(v.metric);
         setScope({ group: v.group, comp: v.comp, from: v.from, to: v.to });
+        pendingLayer.current = null;
         setStarted(true);
         setLayer("l1");
       })
@@ -376,8 +391,37 @@ export function App() {
 
   function go(l: Layer) {
     if (l !== "load" && !started) return;
+    pendingLayer.current = null;
+    // F02：換頁寫入歷史，瀏覽器返回/前進可還原（範圍/項目變化只 replace，不灌爆歷史）
+    if (typeof history !== "undefined" && typeof location !== "undefined") {
+      const hash = formatRoute({ layer: l, metric, group: scope.group, comp: scope.comp, from: scope.from, to: scope.to });
+      if (location.hash !== hash) history.pushState(null, "", hash);
+    }
     setLayer(l);
   }
+
+  // F02：目前頁面/項目/範圍同步到 hash（重新整理後可還原）；pending 還原完成前不覆寫原 hash
+  useEffect(() => {
+    if (typeof history === "undefined" || typeof location === "undefined") return;
+    if (pendingLayer.current && !started) return;
+    const hash = formatRoute({ layer, metric, group: scope.group, comp: scope.comp, from: scope.from, to: scope.to });
+    if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
+  }, [layer, metric, scope, started]);
+
+  // F02：返回/前進還原路由的頁面與範圍；尚未開始分析時記為 pending
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPop = () => {
+      const r = parseRoute(location.hash);
+      if (!r) return;
+      setMetric(r.metric);
+      setScope({ group: r.group, comp: r.comp, from: r.from, to: r.to });
+      if (started || r.layer === "load") { pendingLayer.current = null; setLayer(r.layer); }
+      else { pendingLayer.current = r.layer; setLayer("load"); }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [started]);
 
   function pickGroup(g: string, l: Layer = layer) {
     setScope((s) => ({ ...s, group: g, comp: null }));
@@ -433,6 +477,12 @@ export function App() {
         )}
       </header>
 
+      {authExpired && ON_SITE && (
+        <div className="card" role="alert">
+          <p>登入已失效，雲端資料無法讀寫。目前畫面仍保留；重新登入後回到此頁，未存入雲端的本機資料需重新載入。</p>
+          <p><a className="btn" href={typeof location === "undefined" ? "/__login" : loginUrlFor(location.pathname, location.search, location.hash)}>重新登入</a></p>
+        </div>
+      )}
       {run && (
         <div className="trace" aria-label="追溯資訊">
           <b>追溯資訊</b>
@@ -532,7 +582,22 @@ export function App() {
               onStart={() => {
                 commitStencil();
                 setStarted(true);
-                setLayer("l1");
+                const pending = pendingLayer.current;
+                pendingLayer.current = null;
+                if (pending && run && facts) {
+                  const group = scope.group === "ALL" || facts.groups.includes(scope.group) ? scope.group : "ALL";
+                  let comp = group === scope.group ? scope.comp : null;
+                  if (comp) {
+                    try {
+                      const a = JSON.parse(comp) as unknown[];
+                      if (!Array.isArray(a) || a[1] !== "comp" || !run.rows.some((r) => String(r.comp ?? "") === String(a[2]) && String(r.figure ?? "") === String(a[0] ?? ""))) comp = null;
+                    } catch { comp = null; }
+                  }
+                  const from = Math.min(Math.max(1, scope.from), Math.max(1, facts.boards.length));
+                  const to = scope.to > 0 ? Math.min(Math.max(from, scope.to), facts.boards.length) : 0;
+                  setScope({ group, comp, from, to });
+                  setLayer(pending);
+                } else setLayer("l1");
               }}
             />
           )}

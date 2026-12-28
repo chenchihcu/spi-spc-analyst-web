@@ -1,13 +1,13 @@
 /* core/dfm.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { aperture, areaRatio, aspectRatio, geomAssumed, maxThkForAR } from "./advanced.mjs";
-import { anStore, clsOf, clsSig, f } from "./analyze.mjs";
+import { anStore, cacheKeyOf, clsOf, clsSig, f } from "./analyze.mjs";
 import { med, robust } from "./issues.mjs";
 import { mean, minMax, padReps, sd } from "./stats-base.mjs";
 import { calcCpkVal, scopeFilter, scopeIsNarrow, specTgtFallback } from "../domain/scope.mjs";
 import { S, padThk } from "../domain/state.mjs";
 /* ============ DFM 開孔修改建議 ============ */
 /* DFM 建議表：同一份資料、規格與開孔設定沿用上次結果（回傳新陣列，項目唯讀共用） */
-function dfmTable(st){const R=st.rows;if(!R.length)return[];const s=anStore(R),sig=clsSig(st)+JSON.stringify(st.aperture||null);
+function dfmTable(st){const R=st.rows;if(!R.length)return[];const s=anStore(R),sig=clsSig(st)+cacheKeyOf(st.aperture||null);
   if(!(s.dfm&&s.dfm.sig===sig))s.dfm={sig,res:dfmTable0(st,R,clsOf(st))};return s.dfm.res.slice()}
 function scopedDfmTable(st=S){const D=dfmTable(st);if(!scopeIsNarrow(st))return D;const gs=new Set(st.rows.filter(scopeFilter(st)).map(r=>r.group));return D.filter(d=>gs.has(d.group))}
 function dfmTable0(st,R,clsF){const groups=[...new Set(R.map(r=>r.group))],sp=st.specs.volume,vt=specTgtFallback(sp,100);

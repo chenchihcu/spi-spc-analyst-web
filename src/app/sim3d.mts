@@ -5,6 +5,7 @@
    - 沒有腳位座標的 IC、連接器整顆畫成一塊，不排成假的焊墊陣列。
    - 機台體積和 面積 × 高度 對不上的焊墊只標記，不改形狀。 */
 import type { Row, Spec } from "../domain/state.mjs";
+import { SIM3D_CAP, downsampleNote, sampleIndices } from "./downsample.mts";
 
 /** 焊墊位置從哪裡來 */
 export type PosBasis = "measured" | "gerber" | "gerber-part" | "chip" | "grid";
@@ -433,6 +434,9 @@ export function simNotes(m: SimModel, missing: number): string[] {
   if (c.shapeSimplified) out.push(`${c.shapeSimplified} 個非圓非矩形焊墊以矩形示意`);
   if (c.noPos) out.push(`${c.noPos} 個焊墊沒有任何座標，未畫出`);
   if (missing) out.push(`${missing} 個位置缺高度或面積，未畫出`);
+  // D11：3D 實例上限降採樣須揭露原始/顯示（與 sim3d-scene 同一 sampleIndices，數量一致）
+  const sampleNote = downsampleNote(m.items.length, sampleIndices(m.items.length, SIM3D_CAP).length, "個位置");
+  if (sampleNote) out.push(`3D ${sampleNote}；不良零件仍以紅圈標示，未顯示位置可在不良清單選取`);
   const w = m.box.x1 - m.box.x0, d = m.box.y1 - m.box.y0;
   if (Math.max(w, d) > 1000) out.push(`板面 ${Math.round(w)} × ${Math.round(d)} mm，超過 1 公尺，座標單位可能有誤（例如 mil 被當成 mm），請檢查座標檔的單位設定`);
   return out;

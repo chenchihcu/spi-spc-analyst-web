@@ -76,7 +76,7 @@ test("A5：AR 散佈狀態有形狀冗餘（不只顏色），圖例寫形狀", 
   }));
   assert.match(html, /data-shape="triangle"/, "風險點三角形");
   assert.match(html, /data-shape="diamond"/, "注意點菱形");
-  assert.match(html, /<circle[^>]*class="hit"/, "形狀點仍保留 circle 命中區（可點/鍵盤）");
+  assert.match(html, /<circle[^>]*class="hit[ "]/, "形狀點仍保留 circle 命中區（可點/鍵盤）");
   const deep = src("src/next/deep.tsx");
   assert.match(deep, /▲/, "AR 圖例寫形狀符號");
 });

@@ -1,11 +1,12 @@
 /* 展示層：3D 錫膏模擬下方的讀值——零件特寫（三個項目、各焊墊範圍、逐板走勢）、焊墊量測值、剖面、差最多的零件與不良清單。 */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Run, Sim3dPart, Sim3dTerrain, Sim3dView } from "./engine.mjs";
 import { DEFECTS } from "../domain/state.mjs";
 import type { Spec } from "../domain/state.mjs";
 import { POS_TEXT, SIZE_TEXT, pasteShape } from "../app/sim3d.mts";
 import type { SimItem, SimValue, TerrainMetric } from "../app/sim3d.mts";
 import { fmt } from "../app/format.mts";
+import { DEFECT_PAGE, windowShown } from "../app/downsample.mts";
 import { LineLimit, niceTicks, useFitWidth, yTickN } from "./charts.tsx";
 
 export const METRIC = { volume: ["體積", "%"], height: ["高度", "µm"], area: ["面積", "%"] } as const;
@@ -140,9 +141,14 @@ export function Profile(props: { v: Sim3dView; item: SimItem | null; val: SimVal
 
 export function Defects(props: { v: Sim3dView; onPick: (i: number) => void }) {
   const { v } = props, off = v.model.has.offset, multi = v.use.length > 1;
+  // D10：視窗化渲染——只畫顯示列，逐列按鈕的 Tab 停駐隨顯示列數有界；排序不變，可逐步展開，揭露顯示/總數
+  const [shown, setShown] = useState(DEFECT_PAGE);
+  useEffect(() => setShown(DEFECT_PAGE), [v]);
+  const rows = v.defects.slice(0, shown);
   return (
+    <>
     <div className="scroll tbl3">
-      <table aria-label="不良焊墊" data-testid="sim3d-def">
+      <table aria-label="不良焊墊" data-testid="sim3d-def" data-shown={rows.length} data-total={v.defects.length}>
         <thead>
           <tr>
             <th>焊墊</th>
@@ -155,7 +161,7 @@ export function Defects(props: { v: Sim3dView; onPick: (i: number) => void }) {
           </tr>
         </thead>
         <tbody>
-          {v.defects.map((d) => (
+          {rows.map((d) => (
             <tr key={d.comp + "|" + d.pad}>
               <td>
                 {d.item != null ? (
@@ -173,6 +179,17 @@ export function Defects(props: { v: Sim3dView; onPick: (i: number) => void }) {
         </tbody>
       </table>
     </div>
+    {v.defects.length > DEFECT_PAGE && (
+      <p className="zoombar small" data-testid="sim3d-def-window">
+        <span>顯示 {rows.length.toLocaleString("zh-Hant")} / 共 {v.defects.length.toLocaleString("zh-Hant")} 列（依原排序，完整清單仍在匯出）</span>
+        {rows.length < v.defects.length && (
+          <button type="button" className="btn sm" onClick={() => setShown((s) => windowShown(v.defects.length, s))}>
+            顯示更多（+{DEFECT_PAGE} 列）
+          </button>
+        )}
+      </p>
+    )}
+    </>
   );
 }
 
