@@ -85,7 +85,7 @@ export function simView(st, A, pick, color = "judge", layout, palette) {
     if (!c.length) continue;
     const k = (r.figure ?? "") + "\0" + (r.comp || "") + "\0" + r.pad;
     let d = at.get(k);
-    if (!d) { at.set(k, (d = { item: model.byRow.get(r) ?? null, pad: r.pad, comp: r.comp || "", v: r.volume, h: r.height, a: r.area, dx: r.offx, dy: r.offy, hard: false, n: 0, codes: new Set() })); defects.push(d); }
+    if (!d) { at.set(k, (d = { item: model.byRow.get(r) ?? null, pad: r.pad, figure: r.figure ?? "", comp: r.comp || "", v: r.volume, h: r.height, a: r.area, dx: r.offx, dy: r.offy, hard: false, n: 0, codes: new Set() })); defects.push(d); }
     d.n++; for (const q of c) { d.codes.add(q); if (HARD.has(q)) d.hard = true; }
   }
   if (multi && defects.length) {

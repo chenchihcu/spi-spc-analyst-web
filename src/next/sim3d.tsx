@@ -167,7 +167,7 @@ export function Sim3dPage(props: {
     if (lk.key == null && had != null) { setComp(null); setItem(null); setPad(null); }
     if (!model || lk.key == null) return;
     const i = model.items.findIndex((x) => x.kind === "pad" && x.key === lk.key);
-    const c = i >= 0 ? model.compOf[i] : model.comps.findIndex((x) => x.comp === lk.key);
+    const c = i >= 0 ? model.compOf[i] : model.comps.findIndex((x) => x.key === lk.key || x.comp === lk.key);
     if (c < 0) return;
     setComp(c);
     if (i >= 0) { setItem(i); setPad(model.items[i].key); } else if (c !== comp) { setItem(null); setPad(null); }
@@ -177,7 +177,7 @@ export function Sim3dPage(props: {
     setComp(c); setItem(i); setPad(name);
     if (!model || c == null) return;
     if (name) lk.onPick(name);
-    else if (model.count.pads === 0) lk.onPick(model.comps[c].comp);
+    else if (model.count.pads === 0) lk.onPick(model.comps[c].key);
   };
   pick.current = (i) => {
     if (i == null || !model) return;

@@ -14,7 +14,9 @@ export type SizeBasis = "file" | "gerber" | "chip" | "assumed";
 
 export interface SimPad {
   kind: "pad";
+  /** 身分鍵：無子板是焊墊名；連板是 JSON 複合鍵 [figure,"pad",pad]（D1，與板面圖同一格式） */
   key: string;
+  label: string;
   comp: string;
   group: string;
   /** 開孔中心（mm，板面座標）；不含量測偏移 */
@@ -42,6 +44,7 @@ export interface SimPad {
 export interface SimBlock {
   kind: "block";
   key: string;
+  label: string;
   comp: string;
   group: string;
   x: number;
@@ -81,7 +84,7 @@ export interface SimValue {
 }
 
 /** 一顆零件 */
-export interface SimComp { comp: string; group: string; x: number; y: number; /** 焊墊數 */ pads: number; /** 在 items 的位置 */ items: number[]; odd: boolean; /** 對不上的焊墊，比值在每片板都相同（至少兩片） */ steady: boolean; thk: number }
+export interface SimComp { /** 身分鍵（連板含 figure 複合鍵，D1） */ key: string; label: string; comp: string; group: string; x: number; y: number; /** 焊墊數 */ pads: number; /** 在 items 的位置 */ items: number[]; odd: boolean; /** 對不上的焊墊，比值在每片板都相同（至少兩片） */ steady: boolean; thk: number }
 
 export interface SimModel {
   items: SimItem[];
@@ -128,6 +131,10 @@ const compOf = (r: Row) => (r.comp != null && r.comp !== "" ? String(r.comp) : r
 const figOf = (r: Row) => (r.figure == null ? "" : String(r.figure));
 const padId = (r: Row) => figOf(r) + "\0" + compOf(r) + "\0" + r.pad;
 const compId = (r: Row) => figOf(r) + "\0" + compOf(r);
+// D1：對外身分鍵與板面圖（detail.mts）同一格式，無子板維持原名稱
+const padKey = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), "pad", r.pad]) : r.pad);
+const compKey = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), "comp", compOf(r)]) : compOf(r));
+const figLabel = (r: Row, name: string) => name + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
 
 /** 找出體積和 面積 × 高度 對不上的焊墊。只有整個檔案的體積都是算出來的時候才有意義；體積另外量測的檔案本來就會有差異，不標 */
 export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: boolean; ratio: Map<string, number>; odd: Map<string, number>; steady: Set<string> } {
@@ -181,7 +188,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         if (i === undefined) {
           i = items.length;
           index.set(cid, i); cids.push(compId(r));
-          items.push({ kind: "block", key: compOf(r), comp: compOf(r), group: r.group, x: r.componentX as number, y: r.componentY as number, side: 1, n: 0, thk, odd: null, nOdd: 0 });
+          items.push({ kind: "block", key: compKey(r), label: figLabel(r, compOf(r)), comp: compOf(r), group: r.group, x: r.componentX as number, y: r.componentY as number, side: 1, n: 0, thk, odd: null, nOdd: 0 });
           count.blocks++;
         }
         const b = items[i] as SimBlock;
@@ -189,7 +196,7 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
         if (k != null) { b.nOdd++; b.odd = k; }
       } else {
         i = items.length; cids.push(compId(r));
-        items.push({ kind: "pad", key: r.pad, comp: compOf(r), group: r.group, x: g.x, y: g.y, rot: g.rot, L: g.L, W: g.W, round: g.round, apArea: g.area, padL: g.padL, padW: g.padW, padRound: g.padRound, thk, pos: g.pos, size: g.size, odd: k });
+        items.push({ kind: "pad", key: padKey(r), label: figLabel(r, r.pad), comp: compOf(r), group: r.group, x: g.x, y: g.y, rot: g.rot, L: g.L, W: g.W, round: g.round, apArea: g.area, padL: g.padL, padW: g.padW, padRound: g.padRound, thk, pos: g.pos, size: g.size, odd: k });
         count.pads++;
         if (g.pos === "measured") count.measured++; else if (g.pos === "gerber") count.gerber++; else if (g.pos === "gerber-part") count.gerberPart++; else if (g.pos === "chip") count.chip++; else count.grid++;
         if (g.size === "assumed") count.sizeAssumed++; else if (g.size === "chip") count.sizeChip++;
@@ -206,11 +213,14 @@ export function buildSimModel(rows: Row[], deps: SimDeps): SimModel {
   return { items, byRow, comps, compOf: compIdx, boards: [...rowsOf.keys()], rowsOf, box: boxOf(items), count, has, derived, peer };
 }
 
+// pad 項目的 key 是焊墊複合鍵，元件複合鍵由它換算（同 figure、level 改 comp、名稱改 comp）
+const compKeyOfItem = (it: SimPad) => { try { const a = JSON.parse(it.key) as unknown[]; return Array.isArray(a) && a[1] === "pad" ? JSON.stringify([a[0], "comp", it.comp]) : it.comp; } catch { return it.comp; } };
+const compLabelOfItem = (it: SimPad) => { try { const a = JSON.parse(it.key) as unknown[]; return Array.isArray(a) && a[1] === "pad" ? `${it.comp} · 子板 ${String(a[0])}` : it.comp; } catch { return it.comp; } };
 function compsOf(items: SimItem[], cids: string[], drift: Set<string>): { comps: SimComp[]; compOf: number[] } {
   const at = new Map<string, number>(), comps: SimComp[] = [], idx: number[] = [], ext: { x0: number; x1: number; y0: number; y1: number }[] = [];
   items.forEach((it, i) => {
     let k = at.get(cids[i]);
-    if (k === undefined) { at.set(cids[i], (k = comps.length)); comps.push({ comp: it.comp, group: it.group, x: 0, y: 0, pads: 0, items: [], odd: false, steady: !drift.has(cids[i]), thk: it.thk }); ext.push({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }); }
+    if (k === undefined) { at.set(cids[i], (k = comps.length)); comps.push({ key: it.kind === "block" ? it.key : compKeyOfItem(it), label: it.kind === "block" ? it.label : compLabelOfItem(it), comp: it.comp, group: it.group, x: 0, y: 0, pads: 0, items: [], odd: false, steady: !drift.has(cids[i]), thk: it.thk }); ext.push({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }); }
     const c = comps[k], e = ext[k];
     c.items.push(i); c.pads += it.kind === "pad" ? 1 : it.n; if (it.odd != null) c.odd = true;
     e.x0 = Math.min(e.x0, it.x); e.x1 = Math.max(e.x1, it.x); e.y0 = Math.min(e.y0, it.y); e.y1 = Math.max(e.y1, it.y);

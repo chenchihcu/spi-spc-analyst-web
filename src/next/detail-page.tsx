@@ -65,7 +65,7 @@ export function DetailPage(props: {
         </span>
         {d.pad && (
           <button type="button" className="btn ghost" onClick={() => props.setSpot(null)}>
-            取消選取 {d.pad.key}
+            取消選取 {d.pad.label}
           </button>
         )}
         {props.onOpen3d && (
@@ -333,13 +333,13 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
         {shownPoints.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (shapes ? " geo" : "") + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
-          const tip = `${p.key}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
+          const tip = `${p.label}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
           // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）；
           // A11/D10：顯示位置多時逐點 Tab 不實用，只給不良/選取/模式命中停駐點，其餘仍可點選
           const a11y = {
             tabIndex: shownPoints.length <= 300 || p.bad || sel === p.key || (mode && p.codes.includes(mode)) ? 0 : undefined,
             role: "button",
-            "aria-label": `${p.key}（${p.group}）${d.label} ${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`,
+            "aria-label": `${p.label}（${p.group}）${d.label} ${fmt(p.v, 1)} ${d.unit}${p.bad ? "，有不良" : ""}`,
             "aria-pressed": sel === p.key,
             onKeyDown: (e: RKeyboardEvent<SVGElement>) => {
               if (e.key === "Enter" || e.key === " ") {
@@ -388,7 +388,7 @@ function PadCard(props: { detail: DetailView }) {
   return (
     <div className="card" data-testid="pad">
       <div className="card-head">
-        <h2>{p ? `${p.level === "comp" ? "元件" : "焊墊"} ${p.key}` : "單一焊墊"}</h2>
+        <h2>{p ? `${p.level === "comp" ? "元件" : "焊墊"} ${p.label}` : "單一焊墊"}</h2>
         {p && (
           <span className="mute small">
             {p.group}
@@ -437,7 +437,7 @@ function specOf(s: { lsl?: number | null; usl?: number | null } | null) {
 
 function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
   const { detail: d } = props;
-  const what = d.pad ? `${d.pad.key} 在各板` : d.board ? d.board : "範圍內全部";
+  const what = d.pad ? `${d.pad.label} 在各板` : d.board ? d.board : "範圍內全部";
   return (
     <div className="card">
       <div className="card-head">

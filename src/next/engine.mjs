@@ -42,7 +42,7 @@ function demoSpecs(stencil) {
   return specs;
 }
 function makeRun(name, rows, metrics, cfg, sample) {
-  return { id: nextId++, name, rows, metrics, cfg: { specs: demoSpecs(cfg.stencil || 120), stencil: 120, htol: { lo: 75, hi: 125 }, step: { on: false, zones: [] }, aperture: { groups: {} }, wipe: 5, ...cfg }, sample };
+  return { id: nextId++, name, rows, metrics, cfg: { specs: demoSpecs(cfg.stencil || 120), stencil: 120, htol: { lo: 75, hi: 125 }, step: { on: false, zones: [] }, aperture: { groups: {} }, wipe: 5, ...(sample && !cfg.specSrc ? { specSrc: "sample" } : {}), ...cfg }, sample };
 }
 
 /** 內建範例：與現行版「載入範例資料」相同的兩個回合 */
@@ -545,6 +545,9 @@ export { LIFECYCLE_TEXT, browserDownload };
  *  舊版開啟新連結會忽略它們（全部列本來就在連結裡），不改變既有連結相容。
  *  新版面的回合沒有板面圖檔與來源紀錄，info 為 null。 */
 export function sharePackOf(run, aoi, view) {
+  // B1：無規格（或料號規格缺 id）不得建立分享包，接收端會以示範規格誤判；中央閘門在此 fail-closed
+  const src = run && run.cfg && run.cfg.specSrc;
+  if (src === "none" || (src === "part" && !(run.cfg.partSpec && run.cfg.partSpec.id))) throw new Error("此回合尚未套用規格，不能建立分享連結；請先套用料號規格");
   const cfg = run.cfg && run.cfg.aperture && run.cfg.aperture.file ? { ...run.cfg, aperture: (({ file, ...rest }) => rest)(run.cfg.aperture) } : run.cfg;
   const el = typeof document !== "undefined" ? document.querySelector("#appVer") : null;
   const from = Number.isInteger(view && view.from) && view.from > 1 ? view.from : 1;
@@ -673,6 +676,9 @@ export function runsFromShare(d) {
     // 舊連結的量測列可能是修正前的板序
     const rows = orderRows(Array.isArray(r0.rows) ? r0.rows : [], mets);
     const cfg = r0.cfg && typeof r0.cfg === "object" ? r0.cfg : {};
+    // B1：分享內容來自別人，規格來源只認 sample 或 part+規格 id；缺失／未知／part 無 id 一律無規格，
+    // 不得讓 setScope 的預設值把示範規格冒充判定規格（中央閘門 fail-closed）
+    if (!(cfg.specSrc === "sample" || (cfg.specSrc === "part" && cfg.partSpec && cfg.partSpec.id))) { cfg.specSrc = "none"; cfg.partSpec = null; cfg.specsG = null; }
     return makeRun("分享 · " + (r0.name || "回合"), rows, mets.length ? mets : ["volume"], cfg, Boolean(cfg.specSrc === "sample"));
   });
 }

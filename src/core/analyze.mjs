@@ -29,7 +29,33 @@ function cacheKeyOf(v){
 function clsSig(st){return cacheKeyOf([st.specs,st.specSrc,st.specsG,st.stencil,st.htol,st.step,st.heightUnit])}
 /* 逐列不良分類：同一份資料與規格只算一次（回傳的代碼陣列唯讀共用） */
 function clsOf(st){const s=anStore(st.rows),sig=clsSig(st);if(s.clsSig!==sig){s.clsSig=sig;s.cls=new Map()}const M=s.cls;
-  return r=>{let d=M.get(r);if(d===undefined){d=classify(r,st.specs,st);M.set(r,d)}return d}}
+  // N28：分類代碼陣列是快取共用物件，凍結防下游原地 push 污染後續判定（註解原稱唯讀，現強制）
+  return r=>{let d=M.get(r);if(d===undefined){d=Object.freeze(classify(r,st.specs,st));M.set(r,d)}return d}}
+/* N28：量測層快取 B 交給檢視層後 byBoard/xs/defRows/pareto/nelX 等與快取共用同一物件，
+   下游原地修改會污染下次同鍵 analyze。首次組裝檢視（xv 算好）後深凍結 B；
+   例外：rows/defSrc 只凍結陣列本身（元素是使用者原始列，仍須可寫 hpct 等）、sp 是使用者規格物件不凍結。
+   Set/Map 凍結擋不住 add/delete，另封存變更方法。函式欄位（nonNormalOf 等）不凍結其閉包 memo。 */
+function freezeCacheB(B){
+  const seen=new WeakSet();
+  const walk=v=>{
+    if(!v||typeof v!=="object"||seen.has(v)||ArrayBuffer.isView(v))return;
+    seen.add(v);
+    if(v instanceof Set||v instanceof Map){
+      for(const x of v.values())walk(x);
+      for(const k of ["add","set","delete","clear"])if(typeof v[k]==="function")
+        Object.defineProperty(v,k,{value:()=>{throw new TypeError("分析快取為唯讀，不得原地修改")}});
+    }else{
+      for(const k of Object.keys(v))walk(v[k]);
+    }
+    Object.freeze(v);
+  };
+  for(const k of Object.keys(B)){
+    if(k==="sp")continue;
+    if(k==="rows"||k==="defSrc"){if(Array.isArray(B[k]))Object.freeze(B[k]);continue}
+    walk(B[k]);
+  }
+  Object.freeze(B);
+}
 /* 延遲欄位：第一次讀取才計算並存成一般欄位；可列舉，JSON／展開／結構化複製都會取得計算後的值 */
 function lazy(o,k,fn){const def=v=>Object.defineProperty(o,k,{value:v,writable:true,enumerable:true,configurable:true});
   Object.defineProperty(o,k,{enumerable:true,configurable:true,get(){const v=fn();def(v);return v},set:def})}
@@ -321,6 +347,7 @@ function analyzeView(st,B){
     ad:B.ad,sw:B.sw,sk:B.sk,groups:B.groups,eta2:B.eta2,pareto:B.pareto,defRows:B.defRows,rHA:B.rHA,msa:B.msa,rX:B.rX,rY:B.rY,coordN:B.coordN,coordLevel:B.coordLevel,xOut:B.xOut,pOut:B.pOut,worst:B.worst,pads,sqDir:st.sqDir==="X"?"X":"Y"};
   lazy(A,"nonNormal",()=>B.nonNormalOf(mode));lazy(A,"pauseDecay",()=>B.pauseOf(th));lazy(A,"printerCorr",B.printerOf);lazy(A,"spatialAutocorr",B.spatialOf);
   A.xv=B.xv||(B.xv=crossValidate(A));   // 交叉驗證只讀量測層欄位（管制狀態用 nelX），與所選管制圖無關
+  if(!Object.isFrozen(B))freezeCacheB(B);   // N28：xv 就位後凍結快取，防原地污染（見 freezeCacheB）
   return A;
 }
 function crossValidate(A){

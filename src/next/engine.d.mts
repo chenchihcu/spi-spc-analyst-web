@@ -165,9 +165,9 @@ export const WORKER_MIN_ROWS: number;
 export function isBigRuns(runs: readonly Run[]): boolean;
 /** 計算參數快取鍵：區分 NaN／Infinity／undefined／-0，頂層陣列以 idOf 識別 */
 export function calcKeyOf(args: readonly unknown[], idOf: (o: object) => number): string;
-/** 在背景執行 engine-calc 的計算函式；fallback＝背景不能用或失敗（呼叫端改同步），stale＝已取消 */
-export function calcInBackground(fn: string, runs: readonly Run[], args: readonly unknown[]): { promise: Promise<{ via: "worker"; out: unknown } | { via: "fallback" } | { via: "stale" }>; cancel: () => void };
-/** 大量資料先在背景執行緒算好問題清單進快取；回傳 cache／sync／worker／fallback／stale */
+/** 在背景執行 engine-calc 的計算函式；fallback＝背景不能用或失敗（呼叫端改同步），timeout＝逾時（不得自動同步），stale＝已取消 */
+export function calcInBackground(fn: string, runs: readonly Run[], args: readonly unknown[]): { promise: Promise<{ via: "worker"; out: unknown } | { via: "fallback" } | { via: "timeout" } | { via: "stale" }>; cancel: () => void };
+/** 大量資料先在背景執行緒算好問題清單進快取；回傳 cache／sync／worker／fallback／timeout／stale */
 export function prepareIssues(run: Run, scope: Scope, onStage?: (i: number, n: number, t: string) => void): Promise<string>;
 export interface ItemPick { metric: string; chart: ChartKind; pad: string | null }
 export function computeItem(run: Run, scope: Scope, pick: ItemPick): ItemView;
@@ -309,7 +309,7 @@ export function shareDisclosureOf(run: Run, aoi: AoiRow[] | null, scope?: Scope)
 /** 開啟分享連結時的快照揭露（F07）：建立時間（Asia/Taipei）＋非即時資料說明 */
 export function shareSnapshotNoteOf(d: unknown, now?: number): string;
 export type SimColor = "judge" | "volume" | "height" | "area" | "density";
-export interface SimDefect { item: number | null; pad: string; comp: string; v?: number | null; h?: number | null; a?: number | null; dx?: number | null; dy?: number | null; hard: boolean; /** 幾片板超出規格 */ n: number; text: string }
+export interface SimDefect { item: number | null; pad: string; figure?: string; comp: string; v?: number | null; h?: number | null; a?: number | null; dx?: number | null; dy?: number | null; hard: boolean; /** 幾片板超出規格 */ n: number; text: string }
 /** use：實際用到的板；name：畫面上的稱呼；board：只用一片時的板名 */
 export interface Sim3dBase { board: string | null; use: string[]; name: string; boards: string[]; worst: string | null }
 export interface Sim3dView extends Sim3dBase {
