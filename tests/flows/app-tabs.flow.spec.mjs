@@ -5,7 +5,7 @@ import { loginViaForm } from '../ui-gate/helpers.mjs';
 test('[AC-2] 舊網址 /classic 登入後到首頁，可進入第 1 層總覽', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'duo-landscape', '由 [AC-3] duo-landscape.flow 覆蓋');
   await loginViaForm(page, '/classic');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/#\/load$/); // F02 路由還原：掛載即寫入預設 hash
   await expect(page.locator('#h-load')).toBeVisible();
   await page.getByRole('button', { name: /載入範例資料/ }).click();
   await page.getByRole('button', { name: '填入範例值' }).click();
