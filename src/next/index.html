@@ -278,14 +278,22 @@ svg.bars .vlab{fill:var(--chart-label);font-size:var(--chart-fs)}svg.bars .ba,.s
 .charts input[readonly]{flex:1 1 220px;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);color:inherit;font:inherit}
 .sim3d h3{font-size:var(--fs-body);margin:8px 0 6px}.sim3d-bar{align-items:center}.sim3d .note{color:var(--mute)}
 .seg3{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}.seg3 button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:4px 9px;cursor:pointer}.seg3 button[aria-pressed=true]{background:var(--acct);border-color:var(--acc);color:var(--acc);font-weight:var(--fw-bold)}
-.view3d{position:relative;height:min(60vh,520px);min-height:280px;border-radius:8px;overflow:hidden;background:var(--panel);border:1px solid var(--line);touch-action:pan-y;cursor:grab;margin:8px 0}.view3d.zoomed{touch-action:none}.view3d[hidden]{display:none}.view3d canvas{display:block}
+.view3d-wrap{position:relative;margin:8px 0}.view3d-wrap[hidden]{display:none}
+.view3d{position:relative;height:min(60vh,520px);min-height:280px;border-radius:8px;overflow:hidden;background:var(--panel);border:1px solid var(--line);touch-action:pan-y;cursor:grab;margin:0}.view3d.zoomed{touch-action:none}.view3d[hidden]{display:none}.view3d canvas{display:block}
+.sim3d-page .view3d{height:min(65vh,600px)}
 .view3d .stamp3{position:absolute;left:10px;top:8px;margin:0;padding:4px 8px;border-radius:6px;background:var(--bg);color:var(--ink);font-size:var(--fs-caption);pointer-events:none}.view3d-ctl{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;cursor:default}.view3d-ctl .btn{background:var(--bg)}.view3d .webgl-fallback{position:absolute;inset:0;margin:0;padding:56px 16px 16px;background:var(--panel);color:var(--ink)}
 .legend3{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-caption);color:var(--mute);margin:0}.legend3 span{display:inline-flex;align-items:center;gap:5px}.legend3 .sq{display:inline-block;flex:none;width:11px;height:11px;border-radius:2px}.legend3 .sq.ln{background:none;border:2px solid var(--mute)}
 .warnbox{border:1px solid var(--warn);background:var(--warnt);color:var(--warn);border-radius:6px;padding:6px 10px;font-size:var(--fs-ui);margin:6px 0}.warnbox ul{margin:2px 0;padding-left:18px}
 .paste3{fill:var(--sim-paste);background:var(--sim-paste)}.svgc .ap3{fill:none;stroke:var(--sim-aperture);stroke-width:1.5;stroke-dasharray:5 4}.legend3 .sq.ap3{border:2px dashed var(--sim-aperture)}.ranges3{max-height:440px;overflow:auto}.rg3{cursor:pointer}.rg3 .hit3{fill:transparent}.rg3:hover .hit3,.rg3.on .hit3,.rg3:focus-visible .hit3{fill:var(--panel)}.rg3 .bar3{stroke:var(--acc);stroke-width:4;stroke-linecap:round;opacity:.45}.rg3 .bad3{stroke:var(--bad)}.rg3.on .tick{font-weight:700}
 .tbl3{overflow:auto;max-height:340px}.tbl3 thead th{position:sticky;top:0;background:var(--bg);z-index:1}
-/* 手機：視角按鈕放到畫面下方，不蓋住板面 */
-@media (max-width:760px){.view3d{height:auto;min-height:0;aspect-ratio:6/5;overflow:visible;margin-bottom:62px}.view3d canvas{border-radius:7px}.view3d-ctl{left:0;right:0;bottom:auto;top:calc(100% + 8px);flex-wrap:nowrap}.view3d-ctl .btn{flex:1 1 auto;padding-inline:4px}}
+/* 手機非全螢幕：視角按鈕走正常文件流，換行時不壓下方圖例且 320px 無溢出 */
+@media (max-width:760px){.sim3d-page .view3d-wrap:not(.expanded) .view3d{height:auto;min-height:0;aspect-ratio:6/5;margin-bottom:0;overflow:hidden}.view3d-wrap:not(.expanded) .view3d canvas{border-radius:7px}.view3d-wrap:not(.expanded) .view3d-ctl{position:static;margin-top:8px;flex-wrap:wrap;justify-content:flex-start}.view3d-wrap:not(.expanded) .view3d-ctl .btn{flex:1 1 auto;padding-inline:4px}}
+/* 全螢幕覆蓋層：位於 .sim3d-page .view3d 與 @media(max-width:760px) 之後，恆優先；低於 .modal-bg (50) */
+html:has(.view3d.expanded){overflow:hidden}
+.sim3d-page .view3d.expanded,.view3d.expanded{position:fixed;inset:0;z-index:45;width:100vw;height:100vh;height:100dvh;max-height:none;min-height:0;margin:0;border:0;border-radius:0;aspect-ratio:auto;overflow:hidden;touch-action:none}
+.view3d.expanded .stamp3{left:max(10px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));max-width:calc(100% - 20px)}
+.view3d-wrap.expanded .view3d-ctl{position:fixed;z-index:46;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));top:auto;bottom:max(8px,env(safe-area-inset-bottom));flex-wrap:wrap;justify-content:flex-end}
+@media print{html:has(.view3d.expanded){overflow:visible}.sim3d-page .view3d.expanded,.view3d.expanded{position:static;width:auto;height:min(60vh,520px)}.view3d-ctl{display:none}}
 .ai-pre{max-height:240px;overflow:auto;background:var(--panel);border-radius:6px;padding:8px;font-family:var(--f-mono);font-size:var(--fs-caption);white-space:pre-wrap}
 .ai-out h3,.ai-out h4{font-size:var(--fs-body);margin:12px 0 6px}.ai-out ul{margin:4px 0 8px 18px;padding:0}.ai-out p{margin:6px 0}
 /* 彈出視窗：標題列固定在上、內容區自己捲動（關閉鈕不會捲走）；高度用 dvh 避開手機瀏覽器工具列；開著時背景頁面不跟著捲 */

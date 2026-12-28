@@ -2,7 +2,7 @@
    瀏覽器返回/前進可還原頁面；重新整理後資料需重載，但開始分析時回到原頁與原範圍。
    只存檢視狀態，不存量測資料；非法值整組拒絕（fail-closed），不部分套用。 */
 
-export type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "report";
+export type Layer = "load" | "l1" | "l2" | "l3" | "l4" | "sim3d" | "report";
 
 export interface RouteState {
   layer: Layer;
@@ -13,7 +13,7 @@ export interface RouteState {
   to: number;
 }
 
-const LAYERS: readonly Layer[] = ["load", "l1", "l2", "l3", "l4", "report"];
+const LAYERS: readonly Layer[] = ["load", "l1", "l2", "l3", "l4", "sim3d", "report"];
 const METRICS: readonly string[] = ["volume", "height", "hpct", "area", "offx", "offy"];
 export const ROUTE_DEFAULT: RouteState = { layer: "load", metric: "volume", group: "ALL", comp: null, from: 1, to: 0 };
 

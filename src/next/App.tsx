@@ -1,4 +1,4 @@
-/* 展示層：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入資料」到「比較與報告」六頁。
+/* 展示層：外框、分析順序列、追溯資訊列、分析範圍列、產品導覽，以及「載入資料」到「比較與報告」七頁。
    畫面只讀資料接口（engine）算好的結果，不自己算統計。 */
 import { useState, useRef, useMemo, useEffect } from "react";
 import type { ChangeEvent } from "react";
@@ -30,6 +30,7 @@ import { ScopeBar } from "./scope-bar.tsx";
 import { OverviewPage } from "./overview-page.tsx";
 import { DetailPage } from "./detail-page.tsx";
 import { RelationsPage } from "./relations-page.tsx";
+import { Sim3dPage } from "./sim3d.tsx";
 import { ReportPage } from "./report-page.tsx";
 import { parseRoute, formatRoute } from "./route.mts";
 import type { Layer } from "./route.mts";
@@ -41,6 +42,7 @@ const LAYERS: readonly { key: Layer; label: string }[] = [
   { key: "l2", label: "2 單項分析" },
   { key: "l3", label: "3 板與焊墊細節" },
   { key: "l4", label: "4 關聯分析" },
+  { key: "sim3d", label: "3D 錫膏模擬" },
   { key: "report", label: "比較與報告" },
 ];
 
@@ -679,9 +681,12 @@ export function App() {
                 />
               )}
               {layer === "l3" && detail && (
-                <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} />
+                <DetailPage layout={run.layout} run={run} scope={scope} detail={detail} metrics={view.overview.metrics} setMetric={setMetric} setBoard={setBoard} setSpot={setSpot} mode={mode} setMode={setMode} issx={issx} diagSel={diagSel} setDiagSel={setDiagSel} stats={stats} onOpen3d={() => go("sim3d")} />
               )}
               {layer === "l4" && relations && <RelationsPage big={run.rows.length > WORKER_MIN_ROWS} rel={relations} metrics={view.overview.metrics} setMetric={setMetric} issx={issx} deep={deep} deepSel={deepSel} setDeepSel={setDeepSel} onPad={(b, p) => { setBoard(b); setSpot(p); go("l3"); }} />}
+              {layer === "sim3d" && (
+                <Sim3dPage run={run} scope={scope} metric={metric} onMetric={setMetric} board={board} onBoard={setBoard} link={{ key: spot, onPick: setSpot }} />
+              )}
               {layer === "report" && (
                 <ReportPage run={run} runs={runs} trace={trace} notes={notes} scope={scope} view={view} metric={metric} setMetric={setMetric} out={{ src: (meta[run.id] || NO_META).src || null, srcOf: (id) => (meta[id] || NO_META).src || null, place: (meta[run.id] || NO_META).place || null, ready: readyRun(run), canShare: ON_SITE, ai: aiMap[run.id] || null, setAi: (e) => setAiMap((o) => ({ ...o, [run.id]: e })), aiSel, onOpenSettings: () => setShowSettings(true) }} lab={{ aoi: aoiMap[run.id] || null, setAoi: (a) => setAoiMap((o) => ({ ...o, [run.id]: a })), grr: grrMap[run.id] || null, setGrr: (g) => setGrrMap((o) => ({ ...o, [run.id]: g })), onDoeSample: addDoeSample }} />
               )}
