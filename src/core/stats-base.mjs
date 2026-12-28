@@ -1,7 +1,7 @@
 /* core/stats-base.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { computePadCoverage, validateKbRulesPayload } from "../../lib/windows-parity.mjs";
 import { f } from "./num-fmt.mjs";
-import { METRICS, S } from "../domain/state.mjs";
+import { METRICS, S, metricUnit } from "../domain/state.mjs";
 import { betaInc, lgamma, quantSorted } from "../../lib/special-fns.mjs";
 /* ============ 統計核心 ============ */
 function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -264,7 +264,7 @@ function threeWaySigma(means,ns,sigmaW){
   for(let it=0;it<60;it++){const mid=(lo+hi)/2;if(g(mid)>1.128)lo=mid;else hi=mid}
   const b2=(lo+hi)/2;return{sigmaBM:sbm,sigmaB:Math.sqrt(b2),se:ns.map(n=>Math.sqrt(b2+w2/n))}}
 /* X̄ 圖 σ 來源說明（純文字）：板平均 MR̄ ÷ 1.128 與拆出的板間、組內成分；各板 n 不同時界限依 nᵢ 微調 */
-function xbarSigTxt(A,d){const x=A&&A.xs||{},u=A&&METRICS[A.m]?" "+METRICS[A.m].unit:"";
+function xbarSigTxt(A,d,st=S){const x=A&&A.xs||{},u=A&&METRICS[A.m]?" "+metricUnit(A.m,st):""; // N27：依傳入 st
   return `σ̂板平均 ${f(x.sigmaBM,d)}${u}（板平均 MR̄ ÷ 1.128，三向法；σ̂板間 ${f(x.sigmaB,d)}、σ̂組內 ${f(A&&A.sigmaW,d)}）`}
 function nelson(z,allow){
   const n=z.length,hits=NELSON.map(r=>({...r,idx:new Set(),na:!!allow&&!allow.includes(r.id)}));

@@ -293,7 +293,7 @@ export function DiagCards(props: { x: IssueExt["diag"]; sel: DiagSel; setSel: (d
             每點是板 × 元件群組 × 實際因素值的量測平均；排除缺值 {x.missingFactor} 筆；{x.factorComparable ? "只呈現關聯，不推定因果" : "因素值不足兩種，無法比較"}
           </p>
           {x.factors.length > 0 ? (
-            <Scatter xs={x.factors.map((p) => p.x)} ys={x.factors.map((p) => p.y)} xLabel={x.factorLabel} yLabel="量測平均" label="製程因素與量測關聯" testid="diag-factor-chart" />
+            <Scatter xs={x.factors.map((p) => p.x)} ys={x.factors.map((p) => p.y)} xLabel={x.factorLabel} yLabel={props.unit ? `量測平均（${props.unit}）` : "量測平均"} label="製程因素與量測關聯" testid="diag-factor-chart" />
           ) : (
             <p className="mute">資料裡沒有{x.factorLabel}欄位</p>
           )}

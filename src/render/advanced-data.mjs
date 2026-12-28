@@ -1,6 +1,6 @@
 /* render/advanced-data.mjs：「製程跡象」頁的資料整理（不碰 DOM）。
    現行版畫面（advanced.mjs）與新版面（next/engine.mjs）共用同一份，兩邊的數字與判讀文字因此一定相同。 */
-import { METRICS, clsOf, f, inScopeS, matInvAndCond, relChartCollinearityReject, relChartDuplicateReason, scatterSample, specTgtFallback } from "../core/core.mjs";
+import { METRICS, clsOf, f, inScopeS, matInvAndCond, metricUnit, relChartCollinearityReject, relChartDuplicateReason, scatterSample, specTgtFallback } from "../core/core.mjs";
 
 /** 單一焊墊的面積比判讀：ng 風險、warn 注意、ok 正常 */
 function arPadLevel(p, vTgt) {
@@ -47,7 +47,7 @@ function relChartData(st, kind) {
   const rej = relChartCollinearityReject(dims, condVal);
   if (rej) return { empty: { sub: "特徵共線", msg: rej } };
   const hNote = st.heightUnit === "unknown" ? "（高度單位未知）" : "";
-  const dimLabels = dims.map((k) => k === "height" && st.heightUnit === "unknown" ? METRICS[k].short : `${METRICS[k].short} (${METRICS[k].unit})`);
+  const dimLabels = dims.map((k) => k === "height" && st.heightUnit === "unknown" ? METRICS[k].short : `${METRICS[k].short} (${metricUnit(k, st)})`); // N27：依 st，不讀全域 getter
   if (kind === "radar") {
     const refs = dims.map((k, idx) => {
       if (k === "height" && st.heightUnit === "unknown") return mu[idx] || 1;
