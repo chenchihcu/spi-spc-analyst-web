@@ -132,9 +132,33 @@ const figOf = (r: Row) => (r.figure == null ? "" : String(r.figure));
 const padId = (r: Row) => figOf(r) + "\0" + compOf(r) + "\0" + r.pad;
 const compId = (r: Row) => figOf(r) + "\0" + compOf(r);
 // D1：對外身分鍵與板面圖（detail.mts）同一格式，無子板維持原名稱
-const padKey = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), "pad", r.pad]) : r.pad);
+export const padKey = (r: Row): string => (figOf(r) ? JSON.stringify([figOf(r), "pad", r.pad]) : r.pad);
 const compKey = (r: Row) => (figOf(r) ? JSON.stringify([figOf(r), "comp", compOf(r)]) : compOf(r));
 const figLabel = (r: Row, name: string) => name + (figOf(r) ? ` · 子板 ${figOf(r)}` : "");
+
+/** 身分鍵拆成子板與名稱；不是複合鍵時 figure 為 null（只有名稱，分不出子板） */
+export function keyParts(key: string): { figure: string | null; name: string } {
+  try {
+    const a = JSON.parse(key) as unknown[];
+    if (Array.isArray(a) && a.length === 3 && (a[1] === "pad" || a[1] === "comp")) return { figure: String(a[0]), name: String(a[2]) };
+  } catch { /* 一般名稱 */ }
+  return { figure: null, name: key };
+}
+/** 給人看的名稱（畫面與讀屏器不得露出複合鍵） */
+export const keyLabel = (key: string): string => { const k = keyParts(key); return k.name + (k.figure ? ` · 子板 ${k.figure}` : ""); };
+/** 這一列是不是鍵所指的焊墊或零件；鍵帶子板時子板也要相同 */
+export const keyMatches = (key: string): ((r: Row) => boolean) => { const { figure, name } = keyParts(key); return (r) => (r.pad === name || r.comp === name) && (figure == null || figOf(r) === figure); };
+/** 跨頁帶來的鍵在模型裡是哪一顆零件、哪個焊墊。先比對身分鍵；只有名稱時依目前的板找，沒有才取第一個同名的 */
+export function linkedItem(m: SimModel, key: string, board: string | null): { comp: number; item: number | null } | null {
+  const i = m.items.findIndex((x) => x.kind === "pad" && x.key === key);
+  if (i >= 0) return { comp: m.compOf[i], item: i };
+  const c = m.comps.findIndex((x) => x.key === key);
+  if (c >= 0) return { comp: c, item: null };
+  const { name } = keyParts(key), hit = keyMatches(key);
+  let at: [Row, number] | null = null;
+  for (const e of m.byRow) if (hit(e[0])) { at ||= e; if (board == null || e[0].board === board) { at = e; break; } }
+  return at ? { comp: m.compOf[at[1]], item: m.items[at[1]].kind === "pad" && at[0].pad === name ? at[1] : null } : null;
+}
 
 /** 找出體積和 面積 × 高度 對不上的焊墊。只有整個檔案的體積都是算出來的時候才有意義；體積另外量測的檔案本來就會有差異，不標 */
 export function oddPads(rows: Row[], thkOf: (r: Row) => number): { derived: boolean; ratio: Map<string, number>; odd: Map<string, number>; steady: Set<string> } {
@@ -356,7 +380,7 @@ export function terrain(m: SimModel, boards: readonly string[], o: { metric: Ter
   return { cols, metric: o.metric, base: o.base, peers, noPeer };
 }
 
-export interface PartPad { pad: string; mean: number; min: number; max: number; minBoard: string; maxBoard: string; badBoards: number; item: number }
+export interface PartPad { /** 身分鍵（連板含 figure，與板面圖同一格式） */ key: string; pad: string; mean: number; min: number; max: number; minBoard: string; maxBoard: string; badBoards: number; item: number }
 export interface PartView { comp: number; pads: PartPad[]; trend: { board: string; mean: number; min: number; max: number }[]; badBoards: string[] }
 
 /** 每顆零件在每片板的列；第一次用到才整理，之後點零件不必重掃全部量測列 */
@@ -379,7 +403,7 @@ export function partView(m: SimModel, comp: number, boards: readonly string[], m
     for (const r of own.get(b) || []) {
       const i = m.byRow.get(r) as number;
       let p = at.get(r.pad);
-      if (!p) at.set(r.pad, (p = { pad: r.pad, mean: NaN, min: Infinity, max: -Infinity, minBoard: "", maxBoard: "", badBoards: 0, item: i, s: 0, n: 0 }));
+      if (!p) at.set(r.pad, (p = { key: padKey(r), pad: r.pad, mean: NaN, min: Infinity, max: -Infinity, minBoard: "", maxBoard: "", badBoards: 0, item: i, s: 0, n: 0 }));
       if (codesOf(r).length) { p.badBoards++; bad = true; }
       const v = r[metric];
       if (!isNum(v)) continue;

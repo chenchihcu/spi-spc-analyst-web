@@ -16,7 +16,7 @@ function capInfo(A,notes){const c=A.cap;if(!c)return null;const ci=x=>`${f(x.ci[
   const mShort=METRICS[A.m].short||METRICS[A.m].label;
   const defPpm=currentAnalysisResult().defectPpm??0;
   return{Cp:+f(c.cp),Cpk:+f(c.cpk),Cpk95信賴區間:ci(c),信賴區間有效板數:c.nb,Pp:+f(c.pp),Ppk:+f(c.ppk),...( !isFinite(c.cpk)&&c.reason?{Cpk無法估計原因:c.reason}:{}),預估PPM:+fmtPpm(c.ppmExp).replace(/,/g,""),...(c.mixed?{全部群組預估PPM:+fmtPpm(c.ppmExpAll).replace(/,/g,""),全部群組超規PPM:+fmtPpm(c.ppmObsAll).replace(/,/g,"")}:{}),不良PPM_全部判定項目:defPpm,[`超規PPM_${mShort}`]:+fmtPpm(c.ppmObs).replace(/,/g,""),
-    製程穩定:A.stable,製程穩定狀態:stabilityText(A),能力計算方式:(c.mixed?`逐元件群組（組內 σ），以${isFinite(c.cpk)?"最差群組":"Ppk 最差可估群組"} ${c.worst} 代表`:"組內 σ"),規格窗:fmtSpecSpan({lsl:c.lsl!=null?c.lsl:A.sp.lsl,usl:c.usl!=null?c.usl:A.sp.usl},1),
+    製程穩定:A.stable,製程穩定狀態:stabilityText(A),能力計算方式:(c.mixed?`逐元件群組（組內 σ），${c.worst?`以${isFinite(c.cpk)?"最差群組":"Ppk 最差可估群組"} ${c.worst} 代表`:"沒有可估的群組"}`:"組內 σ"),規格窗:fmtSpecSpan({lsl:c.lsl!=null?c.lsl:A.sp.lsl,usl:c.usl!=null?c.usl:A.sp.usl},1),
     逐群組:c.mixed?c.groups.slice(0,15).map(g=>({群組:g.g,n:g.n,規格:fmtSpecSpan(g,0),Cpk:+f(g.cpk),Cpk95信賴區間:ci(g),Ppk:+f(g.ppk)})):undefined}}
 function ctrlInfo(A){const N=A.nelX||A.nel;return{依據:"X̄ 圖（每板平均，三向法 MR̄/1.128，8 條 Nelson 規則）",σ̂板平均:+f(A.xs.sigmaBM,3),σ̂板間:+f(A.xs.sigmaB,3),製程穩定:A.stable,製程穩定狀態:stabilityText(A),...(A.stable===null?{穩定性原因:A.xs.reason}:{}),觸發規則:N.rules.filter(r=>r.idx.length).map(r=>({規則:r.name,板:r.idx.map(i=>A.xs.pts[i].lab).join(" ")})),Pprime_sigmaZ:+f(A.pc.sigZ,2)}}
 function fmInfo(){const Me=S.F&&S.F.meta;if(!Me||!Me.modes)return[];return Me.modes.map(m=>({模式:m.name,判讀:m.verdict,支持面向:m.dims.join("、"),必要面向:m.key||"",支持證據:m.sup.map(e=>e.d+"："+e.txt),矛盾證據:m.con.map(e=>e.d+"："+e.txt),資料不足:m.need||""}))}

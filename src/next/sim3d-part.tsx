@@ -198,7 +198,7 @@ export function PartStats(props: { t: Sim3dTerrain; comp: number }) {
   const { t } = props, c = t.model.comps[props.comp], col = t.cols[props.comp], n = t.peers.get(c.group) ?? 0, multi = t.use.length > 1;
   return (
     <div className="scroll">
-      <table aria-label={`${c.comp} 三個項目`} data-testid="sim3d-stats">
+      <table aria-label={`${c.label} 三個項目`} data-testid="sim3d-stats">
         <thead>
           <tr>
             <th>項目</th>
@@ -248,10 +248,10 @@ export function PadRanges(props: { p: Sim3dPart; metric: TerrainMetric; pad: str
         ))}
         {lims.map(([n, u]) => <line key={n} x1={x(u)} x2={x(u)} y1={T} y2={H - B} className="lim" />)}
         {p.pads.map((q, i) => {
-          const y = T + i * RH + RH / 2, on = props.pad === q.pad, bad = out(q.min) || out(q.max);
+          const y = T + i * RH + RH / 2, on = props.pad === q.key, bad = out(q.min) || out(q.max);
           return (
             <g key={q.pad} className={"rg3" + (on ? " on" : "")} data-pad={q.pad} role="button" tabIndex={0} aria-pressed={on} aria-label={`${q.pad} 平均 ${fmt(q.mean, 1)}，最低 ${fmt(q.min, 1)}，最高 ${fmt(q.max, 1)}`}
-              onClick={() => props.onPad(q.pad, q.item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPad(q.pad, q.item); } }}
+              onClick={() => props.onPad(q.key, q.item)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onPad(q.key, q.item); } }}
               data-tip={`${q.pad}\n平均 ${fmt(q.mean, 1)} ${METRIC[metric][1]}${p.trend.length > 1 ? `\n最低 ${fmt(q.min, 1)}（${q.minBoard}）\n最高 ${fmt(q.max, 1)}（${q.maxBoard}）\n${p.trend.length} 片中 ${q.badBoards} 片超出規格` : ""}`}>
               <rect x={0} y={y - RH / 2} width={W} height={RH} className="hit3" />
               <text x={L - 8} y={y + 4} textAnchor="end" className="tick">{q.pad.length > 11 ? "…" + q.pad.slice(-10) : q.pad}</text>
@@ -310,7 +310,7 @@ export function Extremes(props: { t: Sim3dTerrain; sel: number | null; onPick: (
         <tbody>
           {rows.map(({ i, d, s }) => (
             <tr key={i} className={props.sel === i ? "sel" : undefined}>
-              <td><button type="button" className="link" onClick={() => props.onPick(i)}>{t.model.comps[i].comp}</button></td>
+              <td><button type="button" className="link" onClick={() => props.onPick(i)}>{t.model.comps[i].label}</button></td>
               <td className="num">{signed(d)}</td>
               <td className="num">{fmt(s.mean, 1)}</td>
               <td className="num">{fmt(s.mean - d, 1)}</td>

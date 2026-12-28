@@ -467,7 +467,7 @@ function RawTable(props: { detail: DetailView; onSpot: (k: string) => void }) {
               <tr key={i}>
                 <td>{r.board}</td>
                 <td>
-                  <button type="button" className="link" onClick={() => props.onSpot(d.map.level === "comp" ? r.comp || r.pad : r.pad)}>
+                  <button type="button" className="link" onClick={() => props.onSpot(r.key)}>
                     {r.pad}
                   </button>
                 </td>

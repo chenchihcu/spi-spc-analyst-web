@@ -577,7 +577,7 @@ function DistPanel(props: { item: ItemView; bins?: BinsOf; onBoardPad?: (board: 
                     <td>{r.board}</td>
                     <td>
                       {props.onBoardPad ? (
-                        <button type="button" className="link" onClick={() => props.onBoardPad && props.onBoardPad(r.board, r.pad)}>
+                        <button type="button" className="link" onClick={() => props.onBoardPad && props.onBoardPad(r.board, r.key)}>
                           {r.pad}
                         </button>
                       ) : (

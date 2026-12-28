@@ -9,6 +9,7 @@ import { hasLsl, hasTwoSpec, hasUsl, specTgtFallback } from "../domain/scope.mjs
 import { DEFECTS, METRICS, metricUnit, specOfGroup } from "../domain/state.mjs";
 import type { AnalysisState, Row, Spec } from "../domain/state.mjs";
 import { availableMetrics } from "./overview.mts";
+import { keyMatches, padKey } from "./sim3d.mts";
 
 export interface MapPoint {
   /** 身分鍵：無子板時是焊墊／元件名稱；連板有子板時是 JSON 複合鍵 [figure, level, name]（D1） */
@@ -49,7 +50,7 @@ export interface PadDetail {
   /** 目前量測項目在各板的值 */
   trend: { board: string; v: number }[];
 }
-export interface RawRow { board: string; pad: string; comp: string; group: string; vals: number[]; defects: string[] }
+export interface RawRow { /** 焊墊身分鍵（連板含子板），點選時用它，不用焊墊名稱 */ key: string; board: string; pad: string; comp: string; group: string; vals: number[]; defects: string[] }
 
 export interface DetailView {
   metric: string;
@@ -96,7 +97,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   // 直方圖清單、散佈點等呼叫端傳的是焊墊名稱；key 不是位置圖身分鍵時（只有元件座標、或連板複合鍵），
   // 換成該列的身分鍵，位置圖才標得到、單一焊墊區才開得出來（健檢 M8、D1）
   const pad = padIn != null && !A.rows.some((r) => keyOf(r) === padIn)
-    ? (() => { const hit = A.rows.find((r) => (r.pad === padIn || r.comp === padIn) && (board == null || r.board === board)) || A.rows.find((r) => r.pad === padIn || r.comp === padIn); return hit ? keyOf(hit) : padIn; })()
+    ? (() => { const same = keyMatches(padIn), hit = A.rows.find((r) => same(r) && (board == null || r.board === board)) || A.rows.find(same); return hit ? keyOf(hit) : padIn; })()
     : padIn;
   const xyOf = (r: Row) => (level === "comp" ? { x: num(r.componentX), y: num(r.componentY) } : { x: num(r.x), y: num(r.y) });
   const mapRows = level === "none" ? [] : A.rows.filter((r) => (level === "pad" ? realXY(r) : compXY(r)));
@@ -188,6 +189,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   // 原始資料：選了焊墊看它各板的列；否則選了板看該板；都沒選看範圍內全部
   const rawSrc = padView ? scopeRows : boardOk ? inScope.filter((r) => r.board === boardOk) : inScope;
   const raw = rawSrc.slice(0, RAW_LIMIT).map((r) => ({
+    key: padKey(r),
     board: r.board,
     pad: r.pad,
     comp: r.comp || "",
