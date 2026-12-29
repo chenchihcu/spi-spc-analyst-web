@@ -27,6 +27,17 @@ const sideTxt = (s: string) => (s === "BOTH" ? "TOP＋BOT" : s || "—");
 const when = (t: number) => (t ? new Date(t).toLocaleString("zh-Hant", { hour12: false }) : "—");
 const ACT: Record<string, string> = { create: "新增", delete: "刪除", update_meta: "修改", set_default_place: "設為預設", set_default_spec: "設為預設", migrate_exclude: "遷移時排除", audit_delete: "刪除稽核", new_batch: "標記新批次", correct: "修正取代", archive_place: "封存", unarchive_place: "解除封存", restore: "救回", purge: "滿期永久刪除" };
 
+/** 前一步已在伺服器完成、後一步失敗：清單要重新整理，並以 note 開啟編輯框讓使用者直接重試，不重打 */
+class PartialDone extends Error {
+  rec: DbRecord;
+  note: string;
+  constructor(message: string, rec: DbRecord, note: string, cause: unknown) {
+    super(message, { cause });
+    this.rec = rec;
+    this.note = note;
+  }
+}
+
 export function RecordsModal(props: { onClose: () => void; onChanged?: () => void; initialTab?: Tab }) {
   /** 改過還沒儲存：編輯框、座標檔／板面圖檔的登錄表單，兩者分開記 */
   const dlgTouched = useRef(false), regTouched = useRef(false);
@@ -58,11 +69,12 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const [dialog, setDialog] = useState<null | { mode: "edit" | "new-batch" | "correct"; rec: DbRecord; choices?: DbRecord[] }>(null);
+  const [dialog, setDialog] = useState<null | { mode: "edit" | "new-batch" | "correct"; rec: DbRecord; choices?: DbRecord[]; note?: string }>(null);
   /** 刪除的座標檔仍被量測引用時，第二段確認：列出引用，按「仍要刪除」才送出 */
   const [delWarn, setDelWarn] = useState<null | { ids: string[]; items: { place: DbRecord; count: number | null; refs: PlaceRef[] }[] }>(null);
 
-  useEffect(() => { dlgTouched.current = false; }, [dialog]);
+  // 帶著未儲存備註重開的編輯框，關閉前也要先詢問
+  useEffect(() => { dlgTouched.current = dialog?.note !== undefined; }, [dialog]);
   // 關鍵字停止輸入 300 ms 後才查詢；1 個字不送（伺服器至少 2 個字）
   useEffect(() => {
     const t = setTimeout(() => setQd(q.trim().length >= 2 ? q.trim() : ""), 300);
@@ -165,6 +177,12 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
       if (props.onChanged) props.onChanged();
     } catch (e) {
       setErr(errText(e));
+      if (e instanceof PartialDone) {
+        setSel(new Set());
+        setGen((g) => g + 1);
+        setDialog({ mode: "edit", rec: e.rec, note: e.note });
+        if (props.onChanged) props.onChanged();
+      }
     } finally {
       setBusy(false);
     }
@@ -386,6 +404,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
               mode={dialog.mode}
               rec={dialog.rec}
               choices={dialog.choices || []}
+              note={dialog.note}
               onCancel={() => setDialog(null)}
               onDone={(label, fn) => {
                 setDialog(null);
@@ -402,7 +421,7 @@ export function RecordsModal(props: { onClose: () => void; onChanged?: () => voi
 
 /** 編輯欄位（顯示檔名；量測另可改批號、製令工單、量測日期、備註；座標檔與板面圖檔只可改顯示檔名與備註）、
  *  標記新批次（可附說明，併入備註）、以此修正取代既有有效紀錄。原始檔內容不能改；每次修改伺服器寫一筆稽核。 */
-function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecord; choices: DbRecord[]; onCancel: () => void; onDone: (label: string, fn: () => Promise<unknown>) => void }) {
+function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecord; choices: DbRecord[]; note?: string; onCancel: () => void; onDone: (label: string, fn: () => Promise<unknown>) => void }) {
   const db = recordsDb();
   const r = props.rec;
   const isSpi = r.kind === "spi";
@@ -410,7 +429,7 @@ function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecor
   const [lot, setLot] = useState(r.lot || "");
   const [workOrder, setWorkOrder] = useState(r.workOrder || "");
   const [measuredDate, setMeasuredDate] = useState(r.measuredDate || "");
-  const [note, setNote] = useState(String(r.note || ""));
+  const [note, setNote] = useState(props.note ?? String(r.note || ""));
   const [pick, setPick] = useState("");
   const [err, setErr] = useState("");
   // 這個表單接在清單之後；從清單中段的列按下按鈕時捲到看得見的位置並聚焦第一個欄位，不讓使用者以為沒反應
@@ -440,16 +459,25 @@ function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecor
       const p = editPatch();
       if (!Object.keys(p).length) return props.onCancel();
       if (isSpi && r.validation_source === "server_verified" && !workOrder.trim() && !measuredDate) return setErr("製令工單與量測日期至少填一項");
-      props.onDone("已儲存修改", () => db.updateMeta(r.id, p));
+      props.onDone("已儲存修改", async () => {
+        try {
+          await db.updateMeta(r.id, p);
+        } catch (x) {
+          // 重試備註又失敗：說明一樣要留著，不能只保留第一次
+          if (props.note === undefined) throw x;
+          throw new PartialDone(`備註說明儲存失敗：${errText(x)}。說明保留在下方編輯框，按「儲存」重試`, r, note, x);
+        }
+      });
     } else if (props.mode === "new-batch")
       props.onDone("已標記為新批次", async () => {
         await db.manage(r.id, "new_batch", "");
         const reason = text.trim();
         if (reason) {
+          const full = [r.note, `新批次說明：${reason}`].filter(Boolean).join("｜");
           try {
-            await db.updateMeta(r.id, { note: [r.note, `新批次說明：${reason}`].filter(Boolean).join("｜") });
+            await db.updateMeta(r.id, { note: full });
           } catch (x) {
-            throw new Error(`已標記為新批次，但備註說明儲存失敗：${errText(x)}`, { cause: x });
+            throw new PartialDone(`已標記為新批次，但備註說明儲存失敗：${errText(x)}。說明保留在下方編輯框，按「儲存」重試`, r, full, x);
           }
         }
       });
