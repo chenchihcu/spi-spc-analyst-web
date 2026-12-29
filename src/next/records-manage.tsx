@@ -37,6 +37,8 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
   const [places, setPlaces] = useState<CloudRecord[]>([]);
   /** 座標清單讀取失敗（與「查無座標檔」區分，不得誤報找不到） */
   const [placesErr, setPlacesErr] = useState(false);
+  /** 座標清單讀取中：還不知道有沒有，不得先說找不到 */
+  const [placesLoading, setPlacesLoading] = useState(false);
   const [placeId, setPlaceId] = useState("");
   const [missingRefs, setMissingRefs] = useState<string[] | null>(null);
   const [confirmUnmatched, setConfirmUnmatched] = useState(false);
@@ -50,7 +52,9 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
     setPlacesErr(false);
     setErr((old) => (old.startsWith("座標檔清單讀取失敗") ? "" : old));
     const f = getFetch();
-    if (!f || !part.trim()) return;
+    const go = Boolean(f && part.trim());
+    setPlacesLoading(go);
+    if (!f || !go) return;
     let live = true;
     listPlaces(f, part, side, rev)
       .then((list) => {
@@ -65,7 +69,8 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
         setPlaceId("");
         setPlacesErr(true);
         setErr(`座標檔清單讀取失敗：${errText(e)}；請確認連線後改動料號重查`);
-      });
+      })
+      .finally(() => { if (live) setPlacesLoading(false); });
     return () => {
       live = false;
     };
@@ -152,7 +157,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
               <span>受控座標檔＊</span>
               <select value={placeId} onChange={(e) => setPlaceId(e.target.value)} required>
                 {places.length === 0 ? (
-                  <option value="">{placesErr ? "座標檔清單讀取失敗" : part.trim() ? "找不到有效座標檔" : "請先填寫產品料號"}</option>
+                  <option value="">{placesLoading ? "座標檔清單讀取中…" : placesErr ? "座標檔清單讀取失敗" : part.trim() ? "找不到有效座標檔" : "請先填寫產品料號"}</option>
                 ) : (
                   places.map((p) => (
                     <option key={p.id} value={p.id}>{`${p.part} ${p.rev} ${p.side}${p.isDefault ? "（預設）" : ""}`}</option>
@@ -162,7 +167,7 @@ export function UploadModal(props: { onClose: () => void; onUploaded: (rec: Clou
             </label>
           </div>
           <PartPick idPrefix="upload" part={part} rev={rev} setPart={setPart} setRev={setRev} catalog={catalog} />
-          {places.length === 0 && part.trim() && !placesErr && (
+          {places.length === 0 && part.trim() && !placesErr && !placesLoading && (
             <p className="mute small">
               尚未登錄此料號的有效受控座標檔？請由管理者在頁首「記錄庫 → 座標檔」登錄座標檔。
             </p>

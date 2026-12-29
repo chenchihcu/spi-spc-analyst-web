@@ -5,7 +5,7 @@ import { deepClean } from "../next/boot-share.mjs";
 
 /* ---------- 量測紀錄與座標檔資料庫：網站版存在雲端（/api/records，登入者共用）；claude.ai 與本機檔案存在這台電腦的瀏覽器 ---------- */
 /* 原始檔只能新增或刪除，不能修改；每筆記錄上傳者、時間與檔案指紋（SHA-256），可隨時驗證檔案與上傳時相同 */
-/* 品質快照驗證（與 lib/records-core.mjs checkMeta 同規則）：壞值回 null，不零填假快照 */
+/* 品質快照驗證（與 lib/records-core.mjs checkMeta 同規則）：壞值回 null，不零填假快照；null／未提供＝沒有快照 */
 function qualitySnapshotOf(q){if(!q||typeof q!=="object"||Array.isArray(q)||typeof q.yieldPct!=="number"||!Number.isFinite(q.yieldPct)||q.yieldPct<0||q.yieldPct>100||!Number.isInteger(q.defects)||q.defects<0||typeof q.cpkMean!=="number"||!Number.isFinite(q.cpkMean)||typeof q.topDefect!=="string")return null;
   return{yieldPct:Math.round(q.yieldPct*10)/10,defects:q.defects,cpkMean:Math.round(q.cpkMean*100)/100,topDefect:String(q.topDefect).replace(/[<>"'`&\u0000-\u001f\u007f]/g,"").trim().slice(0,32)}}
 function recCheck(m){const c=(v,n)=>String(v??"").replace(/[<>"'`&\u0000-\u001f\u007f]/g,"").trim().slice(0,n);const o={...m,part:c(m.part,64),name:c(m.name,200),supplierWo:c(m.supplierWo,64),outsourceWo:c(m.outsourceWo,64)};
@@ -14,7 +14,7 @@ function recCheck(m){const c=(v,n)=>String(v??"").replace(/[<>"'`&\u0000-\u001f\
     o.lot=c(m.lot,64);o.rev=c(m.rev,32);o.workOrder=c(m.workOrder,64);o.measuredDate=c(m.measuredDate,10);
     if(!o.rev||!o.workOrder&&!o.measuredDate)return{error:"請填寫正式版次，以及製令工單或量測日期"};
     if(!/^[A-Za-z0-9_-]{22}$/.test(m.placeId||""))return{error:"請選擇受控座標檔"};
-    if(m.qualitySnapshot!==undefined){const q=qualitySnapshotOf(m.qualitySnapshot);if(!q)return{error:"品質快照（qualitySnapshot）格式不正確"};o.qualitySnapshot=q}
+    if(m.qualitySnapshot==null)delete o.qualitySnapshot;else{const q=qualitySnapshotOf(m.qualitySnapshot);if(!q)return{error:"品質快照（qualitySnapshot）格式不正確"};o.qualitySnapshot=q}
     if(/^[A-Za-z0-9_-]{22}$/.test(m.sourceLegacyId||""))o.sourceLegacyId=m.sourceLegacyId;
   }else if(m.kind==="spec"){
     o.name=o.name||"料號規格.json";o.note=c(m.note,200);o.basedOn=/^[A-Za-z0-9_-]{22}$/.test(m.basedOn||"")?m.basedOn:"";o.makeDefault=Boolean(m.makeDefault);

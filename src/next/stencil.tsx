@@ -25,13 +25,14 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
     setMsg(note);
     props.onChange(next);
   }
-  /** 數值輸入驗證失敗（超出範圍）顯示錯誤，不顯示「已更新」假成功 */
-  function tryApply(fn: () => Run, note: string) {
+  /** 套用一項輸入；驗證失敗（超出範圍）回傳錯誤文字，不顯示「已更新」假成功。成功回空字串 */
+  function tryApply(fn: () => Run, note: string): string {
     try {
       apply(fn(), note);
+      return "";
     } catch (x) {
       setMsg("");
-      setErr(errText(x));
+      return errText(x);
     }
   }
 
@@ -108,7 +109,8 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               </thead>
               <tbody>
                 {v.rows.map((R) => {
-                  const set = (field: string, value: string) => tryApply(() => withAperture(props.run, R.g, field, value), `${R.g} 開孔設定已更新`);
+                  const num = (field: string, value: string) => tryApply(() => withAperture(props.run, R.g, field, value), `${R.g} 開孔設定已更新`);
+                  const set = (field: string, value: string) => { const bad = num(field, value); if (bad) setErr(bad); };
                   const lv = LV[R.st] || LV.na;
                   return (
                     <tr key={R.g}>
@@ -131,11 +133,11 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
                         </select>
                       </td>
                       <td>
-                        <NumCell value={R.cfg.red} min={-30} max={60} step={1} label={R.g + " 線性縮減 %"} onCommit={(s) => set("red", s)} />
+                        <NumCell value={R.cfg.red} min={-30} max={60} step={1} label={R.g + " 線性縮減 %"} onCommit={(s) => num("red", s)} />
                       </td>
                       <td>
-                        <NumCell value={R.cfg.L} min={0.05} step={0.01} label={R.g + " 開孔長"} onCommit={(s) => set("L", s)} /> ×{" "}
-                        <NumCell value={R.cfg.W} min={0.05} step={0.01} label={R.g + " 開孔寬"} onCommit={(s) => set("W", s)} />
+                        <NumCell value={R.cfg.L} min={0.05} step={0.01} label={R.g + " 開孔長"} onCommit={(s) => num("L", s)} /> ×{" "}
+                        <NumCell value={R.cfg.W} min={0.05} step={0.01} label={R.g + " 開孔寬"} onCommit={(s) => num("W", s)} />
                       </td>
                       <td className="num mono">
                         {R.ap ? (R.ap.shape === "round" ? "Ø" + fmt(R.ap.L, 3) : fmt(R.ap.L, 3) + " × " + fmt(R.ap.W, 3)) : "—"}
@@ -178,7 +180,8 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
               </thead>
               <tbody>
                 {v.step.zones.map((z, i) => {
-                  const set = (k: string, value: string) => tryApply(() => withZoneEdit(props.run, i, k, value), `${z.name} 已更新`);
+                  const num = (k: string, value: string) => tryApply(() => withZoneEdit(props.run, i, k, value), `${z.name} 已更新`);
+                  const set = (k: string, value: string) => { const bad = num(k, value); if (bad) setErr(bad); };
                   return (
                     <tr key={z.id}>
                       <td>
@@ -205,13 +208,13 @@ export function StencilModal(props: { run: Run; board: { part: string; rev: stri
                           (["x0", "y0", "x1", "y1"] as const).map((k) => (
                             <label key={k + z[k]} className="small">
                               <span className="mute">{k.toUpperCase()}</span>{" "}
-                              <NumCell value={z[k]} step="any" label={z.name + " " + k.toUpperCase()} onCommit={(t) => set(k, t)} />{" "}
+                              <NumCell value={z[k]} step="any" label={z.name + " " + k.toUpperCase()} onCommit={(t) => num(k, t)} />{" "}
                             </label>
                           ))
                         )}
                       </td>
                       <td>
-                        <NumCell key={"t" + z.t} value={z.t} min={30} max={300} step={1} label={z.name + " 厚度"} onCommit={(t) => set("t", t)} />
+                        <NumCell key={"t" + z.t} value={z.t} min={30} max={300} step={1} label={z.name + " 厚度"} onCommit={(t) => num("t", t)} />
                       </td>
                       <td className="num">
                         {z.pads}
@@ -295,11 +298,21 @@ function TextCell(props: { value: string; label: string; onCommit: (s: string) =
   );
 }
 
-/** 數字欄：離開欄位或按 Enter 才送出（與現行版 onchange 相同時機），空白代表清除 */
-function NumCell(props: { value: unknown; min?: number; max?: number; step: number | "any"; label: string; onCommit: (s: string) => void }) {
+/** 數字欄：離開欄位或按 Enter 才送出（與現行版 onchange 相同時機），空白代表清除。
+    onCommit 回傳錯誤文字＝沒有套用：欄位還原成目前生效的值，錯誤留在欄位旁直到下次輸入，畫面不會顯示計算沒用到的數字 */
+function NumCell(props: { value: unknown; min?: number; max?: number; step: number | "any"; label: string; onCommit: (s: string) => string }) {
   const init = props.value == null ? "" : String(props.value);
   const [s, setS] = useState(init);
+  const [bad, setBad] = useState("");
+  const commit = () => {
+    if (s === init) return;
+    const e = props.onCommit(s);
+    if (!e) return;
+    setS(init);
+    setBad(`${e}；已還原為 ${init === "" ? "未填" : init}`);
+  };
   return (
+    <>
     <input
       type="number"
       className="num-in"
@@ -308,11 +321,14 @@ function NumCell(props: { value: unknown; min?: number; max?: number; step: numb
       step={props.step}
       value={s}
       aria-label={props.label}
-      onChange={(e) => setS(e.target.value)}
-      onBlur={() => s !== init && props.onCommit(s)}
+      aria-invalid={bad ? true : undefined}
+      onChange={(e) => { setS(e.target.value); setBad(""); }}
+      onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && s !== init) props.onCommit(s);
+        if (e.key === "Enter") commit();
       }}
     />
+    {bad && <span className="err small" role="alert"> {bad}</span>}
+    </>
   );
 }
