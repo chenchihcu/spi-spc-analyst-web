@@ -459,7 +459,15 @@ function RecDialog(props: { mode: "edit" | "new-batch" | "correct"; rec: DbRecor
       const p = editPatch();
       if (!Object.keys(p).length) return props.onCancel();
       if (isSpi && r.validation_source === "server_verified" && !workOrder.trim() && !measuredDate) return setErr("製令工單與量測日期至少填一項");
-      props.onDone("已儲存修改", () => db.updateMeta(r.id, p));
+      props.onDone("已儲存修改", async () => {
+        try {
+          await db.updateMeta(r.id, p);
+        } catch (x) {
+          // 重試備註又失敗：說明一樣要留著，不能只保留第一次
+          if (props.note === undefined) throw x;
+          throw new PartialDone(`備註說明儲存失敗：${errText(x)}。說明保留在下方編輯框，按「儲存」重試`, r, note, x);
+        }
+      });
     } else if (props.mode === "new-batch")
       props.onDone("已標記為新批次", async () => {
         await db.manage(r.id, "new_batch", "");

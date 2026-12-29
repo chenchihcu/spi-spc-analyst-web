@@ -159,6 +159,10 @@ test("3 新批次已標記但備註失敗：清單更新、說明保留在編輯
     assert.match(modal.querySelector("[data-testid=rec-list]").textContent, /有效/);
     assert.equal(rowOf(h, ID).lifecycle, "active");
     assert.equal(fieldIn(await until(dlg, "編輯框"), "備註").value, "原備註｜新批次說明：換線後重測", "說明不必重打");
+    btn(dlg(), "儲存").click();
+    await until(() => /(^|[^但])備註說明儲存失敗：暫時無法寫入/.test(modal.textContent) && dlg(), "重試又失敗");
+    assert.equal(fieldIn(dlg(), "備註").value, "原備註｜新批次說明：換線後重測", "再失敗說明仍保留");
+    await until(() => modal.querySelector("[data-testid=rec-list]") && !btn(dlg(), "儲存").disabled, "清單讀完");
     fail = false;
     btn(dlg(), "儲存").click();
     await until(() => /已儲存修改/.test(modal.textContent), "重試成功");
