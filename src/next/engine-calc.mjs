@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, boardSeriesOf, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, boardSeriesOf, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, minMax, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -383,7 +383,7 @@ function computeDeepExtRaw(run, scope, pick) {
   const bm = col("bridgemargin"), bg = col("bridgegap"), pk = col("peaking"), cp = col("coplanarity"), cv = col("coverage");
   const morph = {
     has: bm.length + bg.length + pk.length + cp.length + cv.length > 0, nBm: R.filter(hasBridge).length, nPk: pk.length,
-    minBm: bm.length ? Math.min(...bm) : NaN, minGap: bg.length ? Math.min(...bg) : NaN, maxPk: pk.length ? Math.max(...pk) : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
+    minBm: bm.length ? minMax(bm, (v) => v)[0] : NaN, minGap: bg.length ? minMax(bg, (v) => v)[0] : NaN, maxPk: pk.length ? minMax(pk, (v) => v)[1] : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
     thr: { bm: MORPH_BRIDGE_MARGIN_MIN, gap: MORPH_BRIDGE_GAP_MIN, pk: MORPH_PEAKING_MAX },
     bad: R.filter((r) => isBridgeRisk(r) || (r.peaking != null && r.peaking > MORPH_PEAKING_MAX))
       .sort((a, b) => bridgeSeverity(a) - bridgeSeverity(b) || (b.peaking ?? 0) - (a.peaking ?? 0)).slice(0, 15)

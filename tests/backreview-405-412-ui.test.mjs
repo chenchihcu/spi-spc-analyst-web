@@ -49,7 +49,7 @@ test("9 上一頁回到不在這批資料的群組與板序：退回有效範圍
   w.history.pushState(null, "", "#/l1?g=%E5%88%A5%E6%89%B9%E7%BE%A4%E7%B5%84&from=50&to=60");
   w.dispatchEvent(new w.PopStateEvent("popstate"));
   await until(() => w.location.hash === "#/l1?from=12&to=12", "網址改成有效範圍：" + w.location.hash);
-  await until(() => q("headline") && !/沒有規格界限|沒有量測資料/.test(d.body.textContent), "總覽有數字");
+  await until(() => q("headline") && !/沒有規格界限|沒有量測資料/.test(d.querySelector(".app").textContent), "總覽有數字");
   w.history.pushState(null, "", "#/l1");
   w.dispatchEvent(new w.PopStateEvent("popstate"));
   await until(() => w.location.hash === "#/l1", "還原");
@@ -67,7 +67,7 @@ test("10 框選放大後，第一次點管制圖的點就會開到那片板", as
   const c = q("ctl-main").querySelector("circle.hit"), lab = c.dataset.lab;
   ptr(c, "pointerdown", 300); ptr(c, "pointerup", 300); ptr(c, "click", 300);
   await until(() => q("bmap"), "第一次點就到細節頁");
-  assert.match(d.body.textContent, new RegExp(`板面位置圖：[^（]*（${lab}）`));
+  assert.match(d.querySelector(".app").textContent, new RegExp(`板面位置圖：[^（]*（${lab}）`));
 });
 
 test("10 框選放開後的 click 落在點上時不跳頁", async () => {
@@ -98,6 +98,7 @@ test("4 位置圖：沒有設定目標時不寫成目標", () => {
 });
 
 test("1 GR&R：重複量測完全相同的小數資料不說量測可信", async () => {
+  btn("比較與報告").click();
   (await until(() => [...d.querySelectorAll("[role=tab]")].find((b) => b.textContent.trim() === "實驗驗證"), "實驗驗證分頁")).click();
   const inp = await until(() => d.querySelector('input[aria-label="上傳重複量測 CSV"]'), "重複量測檔");
   let s = "Pad,Operator,Trial,Volume\n";

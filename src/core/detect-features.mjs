@@ -30,8 +30,8 @@ function detectFeatures(C){
   if(bmRows.length){
     const badBm=bmRows.filter(isBridgeRisk);
     if(badBm.length>=3){
-      const worstOf=k=>badBm.map(r=>r[k]).filter(finite),mg=worstOf("bridgemargin"),gp=worstOf("bridgegap");
-      const narrow=[mg.length?`餘裕最低 ${f(Math.min(...mg),1)}%`:"",gp.length?`間距最窄 ${f(Math.min(...gp),1)}µm`:""].filter(Boolean).join("，");
+      const low=k=>badBm.reduce((v,r)=>finite(r[k])&&r[k]<v?r[k]:v,Infinity),mg=low("bridgemargin"),gp=low("bridgegap");
+      const narrow=[mg<Infinity?`餘裕最低 ${f(mg,1)}%`:"",gp<Infinity?`間距最窄 ${f(gp,1)}µm`:""].filter(Boolean).join("，");
       const counts=new Map();for(const r of badBm)counts.set(r.board,(counts.get(r.board)||0)+1);
       const hitB=[...counts.keys()];
       add({lv:"ng",cat:"形貌缺陷",sig:{t:"morph",k:"bridgemargin",boards:hitB},
