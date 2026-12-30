@@ -97,7 +97,7 @@ test("B22 morph 門檻單一來源常數，判定與深挖邊界一致（<25 / >
     ...rowsOf(24).map((r, i) => ({ ...r, board: "B1", pad: "Q" + i, bridgemargin: 60, peaking: 10 }))];
   const deep = EC.computeDeepExt(runOf(rows, { stencil: 120 }), FULL, { metric: "volume", bins: 10, alignBoard: null, rel: "specScatter" });
   assert.deepEqual(deep.morph.bad.map((r) => r.pad).sort(), ["BM_BAD", "PK_BAD"]);
-  assert.deepEqual(deep.morph.thr, { bm: 25, pk: 35 }, "深挖應帶出共用門檻給畫面");
+  assert.deepEqual(deep.morph.thr, { bm: 25, gap: 40, pk: 35 }, "深挖應帶出共用門檻給畫面");
   // 原碼不得再散落互換門檻
   for (const p of ["src/next/engine-calc.mjs", "src/next/deep.tsx", "src/render/sim3d-view.mjs"]) {
     assert.doesNotMatch(src(p), /bridgemargin\s*(?:!= null && [^)]*)?<\s*35|peaking\s*(?:!= null && [^)]*)?>\s*25/, p + " 不得用互換門檻");

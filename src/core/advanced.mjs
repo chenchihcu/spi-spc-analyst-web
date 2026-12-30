@@ -2,18 +2,18 @@
 import { strokeOf } from "./runs-compare.mjs";
 import { realXY } from "./spatial.mjs";
 import { mean, minMax, padPosOf, pearson, quant, sd } from "./stats-base.mjs";
-import { betaInc, tTwoTailP } from "../../lib/special-fns.mjs";
+import { betaInc, isFlat, tTwoTailP } from "../../lib/special-fns.mjs";
 import { calcCpkVal, compKeyOf, hasAnySpec, scopeFilter, stepHLim, stepHpct } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
 /* ============ 進階統計 ============ */
 /** 正規化不完全 Beta I_x(a,b)（參數順序沿用舊呼叫端 ibeta(a,b,x)；實作共用 lib/special-fns.mjs） */
 function ibeta(a,b,x){return betaInc(x,a,b)}
 const tP=tTwoTailP;   // 雙尾 p（B24：單一來源 lib/special-fns.mjs）
-function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),sa=sd(a),sb=sd(b),va=sa**2/a.length,vb=sb**2/b.length;
+function welch(a,b){if(a.length<2||b.length<2)return null;const ma=mean(a),mb=mean(b),sa=isFlat(a)?0:sd(a),sb=isFlat(b)?0:sd(b),same=isFlat([ma,mb]),va=sa**2/a.length,vb=sb**2/b.length;
   /* N24：附 Cohen's d 效應量（合併標準差），p 顯著不等於差異大；零變異均值不同 d=±Infinity，不冒充 0 */
-  const sp=Math.sqrt(((a.length-1)*sa**2+(b.length-1)*sb**2)/(a.length+b.length-2)),d=sp>0?(ma-mb)/sp:(ma===mb?0:(ma>mb?Infinity:-Infinity));
+  const sp=Math.sqrt(((a.length-1)*sa**2+(b.length-1)*sb**2)/(a.length+b.length-2)),d=sp>0?(ma-mb)/sp:(same?0:(ma>mb?Infinity:-Infinity));
   // B15：兩組皆零變異時 t/df 退化——均值不同是極端顯著 p=0、相同 p=1，揭露零變異，不回 NaN 掩蓋偏移
-  if(va+vb===0)return{ma,mb,t:ma===mb?0:(ma>mb?Infinity:-Infinity),df:NaN,p:ma===mb?1:0,d,note:"組內零變異"};
+  if(va+vb===0)return{ma,mb,t:same?0:(ma>mb?Infinity:-Infinity),df:NaN,p:same?1:0,d,note:"組內零變異"};
   const t=(ma-mb)/Math.sqrt(va+vb),df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1));return{ma,mb,t,df,p:tP(Math.abs(t),df),d}}
 function specFor(r,m,st){if(m==="height"&&st.heightUnit==="unknown")return null;if(m==="height"&&st.step&&st.step.on){const t=padThk(r,st),h=stepHpct(st,r.group);return{lsl:stepHLim(t,h.lo),usl:stepHLim(t,h.hi),tgt:t}}return specOfGroup(st,r.group,m)}
 /* 鋼板檔開孔（板面圖檔錫膏層，docs/spec-gerber-layout-rfc.md）：st.aperture.file 以 compKeyOf（子板＋位號）為鍵，值為 [L, W, 形狀碼, 面積 mm², 周長 mm]；

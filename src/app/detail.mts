@@ -5,7 +5,7 @@
 import { clsOf } from "../core/analyze.mjs";
 import type { Analysis } from "../core/analyze.mjs";
 import { compXY, realXY } from "../core/spatial.mjs";
-import { hasLsl, hasTwoSpec, hasUsl, specTgtFallback } from "../domain/scope.mjs";
+import { hasLsl, hasTwoSpec, hasUsl, isNumLim, specTgtFallback } from "../domain/scope.mjs";
 import { DEFECTS, METRICS, metricUnit, specOfGroup } from "../domain/state.mjs";
 import type { AnalysisState, Row, Spec } from "../domain/state.mjs";
 import { availableMetrics } from "./overview.mts";
@@ -59,7 +59,7 @@ export interface DetailView {
   unit: string;
   board: string | null;
   boards: BoardRow[];
-  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; tgt: number; span: number; nBoards: number; modes: MapMode[] };
+  map: { level: "pad" | "comp" | "none"; points: MapPoint[]; box: [number, number, number, number]; /** 上色基準：target 是規格目標；mean 是沒有設定目標時改用的範圍內平均，畫面要照實寫 */ basis: "target" | "mean"; tgt: number; span: number; nBoards: number; modes: MapMode[] };
   pad: PadDetail | null;
   rawCols: { key: string; label: string; unit: string }[];
   raw: RawRow[];
@@ -105,6 +105,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
   const xyOf = (r: Row) => (level === "comp" ? { x: num(r.componentX), y: num(r.componentY) } : { x: num(r.x), y: num(r.y) });
   const mapRows = level === "none" ? [] : A.rows.filter((r) => (level === "pad" ? realXY(r) : compXY(r)));
   const tgt = A.hasSpec ? specTgtFallback(A.sp, A.gMean) : A.gMean;
+  const basis = A.hasSpec && A.sp && isNumLim(A.sp.tgt) ? "target" : "mean";
   const sp = A.sp;
   const span = A.hasSpec && sp
     ? hasTwoSpec(sp)
@@ -207,7 +208,7 @@ export function buildDetail(A: Analysis, st: AnalysisState, board: string | null
     unit: metricUnit(m, st),
     board: boardOk,
     boards,
-    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], tgt, span, nBoards: boardOk ? 1 : A.boards.length, modes: mapModes(points) },
+    map: { level, points, box: points.length ? [x0, y0, x1, y1] : [0, 0, 1, 1], basis, tgt, span, nBoards: boardOk ? 1 : A.boards.length, modes: mapModes(points) },
     pad: padView,
     rawCols: metrics.map((k) => ({ key: k, label: METRICS[k] ? (METRICS[k] as { label: string }).label : k, unit: metricUnit(k, st) })),
     raw,

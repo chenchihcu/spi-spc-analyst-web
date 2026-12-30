@@ -491,7 +491,7 @@ function MorphCard(props: { x: DeepExt }) {
     <div className="card" data-testid="morph">
       <div className="card-head">
         <h2>形貌指標</h2>
-        {m.has && <span className="mute small">檢測 {m.nBm} 處間距、{m.nPk} 處拉尖</span>}
+        {m.has && <span className="mute small">檢測 {m.nBm} 處橋接、{m.nPk} 處拉尖</span>}
       </div>
       <p className="mute small">全板分析，不隨元件範圍變動</p>
       {!m.has ? (
@@ -499,10 +499,11 @@ function MorphCard(props: { x: DeepExt }) {
       ) : (
         <>
           <div className="chips" data-testid="morph-kpi">
-            <span className={"pill " + tone(m.minBm < m.thr.bm, false)}>最小橋接餘裕 {Number.isFinite(m.minBm) ? fmt(m.minBm, 1) + " %" : "—"}</span>
-            <span className={"pill " + tone(m.maxPk > m.thr.pk, false)}>最大脫模拉尖 {Number.isFinite(m.maxPk) ? fmt(m.maxPk, 1) + " µm" : "—"}</span>
-            <span className="pill ok">平均共面性 {Number.isFinite(m.avgCp) ? fmt(m.avgCp, 1) + " µm" : "—"}</span>
-            <span className={"pill " + (m.avgCv < 80 ? "warn" : "ok")}>平均覆蓋率 {Number.isFinite(m.avgCv) ? fmt(m.avgCv, 1) + " %" : "—"}</span>
+            <span className={"pill " + (Number.isFinite(m.minBm) ? tone(m.minBm < m.thr.bm, false) : "")}>最小橋接餘裕 {Number.isFinite(m.minBm) ? fmt(m.minBm, 1) + " %" : "—"}</span>
+            <span className={"pill " + (Number.isFinite(m.minGap) ? tone(m.minGap < m.thr.gap, false) : "")}>最小橋接間距 {Number.isFinite(m.minGap) ? fmt(m.minGap, 1) + " µm" : "—"}</span>
+            <span className={"pill " + (Number.isFinite(m.maxPk) ? tone(m.maxPk > m.thr.pk, false) : "")}>最大脫模拉尖 {Number.isFinite(m.maxPk) ? fmt(m.maxPk, 1) + " µm" : "—"}</span>
+            <span className={"pill " + (Number.isFinite(m.avgCp) ? "ok" : "")}>平均共面性 {Number.isFinite(m.avgCp) ? fmt(m.avgCp, 1) + " µm" : "—"}</span>
+            <span className={"pill " + (!Number.isFinite(m.avgCv) ? "" : m.avgCv < 80 ? "warn" : "ok")}>平均覆蓋率 {Number.isFinite(m.avgCv) ? fmt(m.avgCv, 1) + " %" : "—"}</span>
           </div>
           {m.bad.length ? (
             <div className="scroll">
@@ -513,10 +514,11 @@ function MorphCard(props: { x: DeepExt }) {
                     <th>焊墊</th>
                     <th>群組</th>
                     <th className="num">橋接餘裕 %</th>
+                    <th className="num">橋接間距 µm</th>
                     <th className="num">拉尖 µm</th>
                     <th className="num">共面性 µm</th>
                     <th className="num">覆蓋率 %</th>
-                    <th>狀態</th>
+                    <th>超出門檻</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -526,17 +528,18 @@ function MorphCard(props: { x: DeepExt }) {
                       <td>{r.pad}</td>
                       <td>{r.group}</td>
                       <td className="num">{fmt(r.bm, 1)}</td>
+                      <td className="num">{fmt(r.gap, 1)}</td>
                       <td className="num">{fmt(r.pk, 1)}</td>
                       <td className="num">{fmt(r.cp, 1)}</td>
                       <td className="num">{fmt(r.cv, 1)}</td>
-                      <td>{(r.bm != null && r.bm < m.thr.bm) || (r.pk != null && r.pk > m.thr.pk) ? <span className="pill ng">高風險</span> : <span className="pill warn">注意</span>}</td>
+                      <td><span className="pill ng">{[r.bm != null && r.bm < m.thr.bm ? "餘裕" : "", r.gap != null && r.gap < m.thr.gap ? "間距" : "", r.pk != null && r.pk > m.thr.pk ? "拉尖" : ""].filter(Boolean).join("、")}</span></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="small mute">全批焊墊形貌特徵都在標準內（沒有橋接餘裕 &lt; 35% 或拉尖 &gt; 25 µm）。</p>
+            <p className="small mute">全批焊墊形貌特徵都在標準內（沒有橋接餘裕 &lt; {m.thr.bm}%、橋接間距 &lt; {m.thr.gap} µm 或拉尖 &gt; {m.thr.pk} µm）。</p>
           )}
         </>
       )}

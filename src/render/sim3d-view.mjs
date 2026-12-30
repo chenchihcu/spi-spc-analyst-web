@@ -1,6 +1,6 @@
 /* 3D 模擬一個畫面要的全部資料：模型、本板數值、顏色、圖例、不良清單與說明。互動檢視、3D 快照與 PDF 都呼叫這裡，三處看到的是同一份。 */
 import { barSides, boardValues, buildSimModel, devOf, partView, SIM_STAMP, simNotes, TERRAIN_FULL, terrain } from "../app/sim3d.mts";
-import { DEFECTS, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, clsOf, computeLocalOosDensity, fmtNowUtc8, inScopeS, padThk, scopeLabel, specOfGroup, specTgtFallback } from "../core/core.mjs";
+import { DEFECTS, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, clsOf, computeLocalOosDensity, fmtNowUtc8, inScopeS, isBridgeRisk, padThk, scopeLabel, specOfGroup, specTgtFallback } from "../core/core.mjs";
 import { APP_VERSION } from "../../lib/version.mjs";
 import { css } from "../next/dom.mjs";
 import { ensureThree } from "./view3d.mjs";
@@ -75,7 +75,7 @@ export function simView(st, A, pick, color = "judge", layout, palette) {
     const sp = specOfGroup(st, it.group, color), t = devOf(v[f], sp, specTgtFallback(sp, color === "height" ? it.thk : 100));
     return t < 0 ? mix(P.mid, P.lo, -t) : mix(P.mid, P.hi, t);
   });
-  const bridge = vals.map((v) => Boolean(v && v.rows.some((r) => (r.bridgemargin != null && r.bridgemargin < MORPH_BRIDGE_MARGIN_MIN) || (r.bridgegap != null && r.bridgegap < MORPH_BRIDGE_GAP_MIN) || cls(r).includes("BRG"))));
+  const bridge = vals.map((v) => Boolean(v && v.rows.some((r) => isBridgeRisk(r) || cls(r).includes("BRG"))));
   // D6：橋接圓是三來源 OR，圖例寫明三來源；門檻只引用共用常數，不另硬編一份
   const bridgeLegend = `連錫風險（餘裕<${MORPH_BRIDGE_MARGIN_MIN}%或間距<${MORPH_BRIDGE_GAP_MIN}µm或連錫判定）`;
   // 不良清單：多片板時同一個焊墊併成一列，數值取平均，並列出幾片超出規格

@@ -1,5 +1,5 @@
 /* render/problem-map.mjs */
-import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, calcAcfPacf, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, adVerdict, boardSeriesOf, calcAcfPacf, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcCaCpQuadrant, calcGChart, calcLaneyUChart, calcOffsetEllipse, calcRollingCpkByGroup, calcVarianceComponents, classify, doeAnalyze, f, fmtPpm, formatUtc8Date, inScopeS, isAllGrp, isNumLim, mean, metricUnit, overallVerdict, scopeCounts, scopeLabel, scopeSpecGroup, scopedDfmTable, specOfGroup, specSrcText, stabilityText, xbarSigTxt } from "../core/core.mjs";
 import { buildBoardProfileCfg, buildOffsetBullseyeCfg, buildVarianceChartCfg } from "./advanced.mjs";
 import { resolveReportIdentity, shaCover } from "./report-identity.mjs";
 import { buildCaCpChartCfg, buildRollingCpkChartCfg, caCpScopeSpec, histBins } from "./capability.mjs";
@@ -369,7 +369,7 @@ async function buildReportPdf(jsPDF,opts,ctx,fontSet){
     const nRows=(A.nelX||A.nel).rules.map(r=>[`Rule ${r.id}`,r.name,String(r.idx?r.idx.length:0),r.idx&&r.idx.length?r.idx.map(i=>A.boards[i]||i).join("、"):"無"]);
     drawTable(["規則","條件說明","觸發點數","觸發板號"],nRows,[20,70,22,70]);
     try{
-      const acf=getExtStats("acf",()=>calcAcfPacf(A.xs.pts.map(p=>p.v)));
+      const acf=getExtStats("acf",()=>calcAcfPacf(boardSeriesOf(S,A)));
       const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const uc=getExtStats("uchart",()=>calcLaneyUChart(A.rows,r=>classify(r,S.specs,S),A.boards));
       const extRows=[

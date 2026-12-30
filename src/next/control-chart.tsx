@@ -1,6 +1,6 @@
 /* 展示層：管制圖與其延伸（自相關、多變量） */
 import { useContext, useState, useRef } from "react";
-import type { PointerEvent as RPointerEvent } from "react";
+import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent } from "react";
 import type { ChartPanel, RuleHit } from "../app/item.mts";
 import type { ControlExt } from "./engine.mjs";
 import { Bars, Legend, LineLimit, useFitWidth, LinkCtx, inRange, xLabels, HIT_R } from "./charts.tsx";
@@ -159,7 +159,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
     if (!dg || !link) return;
     const a = Math.min(dg.a, dg.b), b = Math.max(dg.a, dg.b);
     if (b - a < 8) return;
-    suppressClick.current = true; // A10：刷選放開後的 click 不得誤觸點選跳頁
+    suppressClick.current = true; // A10：刷選放開後的 click 不得誤觸點選跳頁（指標被圖擷取時 click 落在圖上，不在點上，所以在圖上攔）
     const i0 = idxAt(a), i1 = idxAt(b);
     const o0 = link.order.get(pts[i0].lab), o1 = link.order.get(pts[i1].lab);
     if (o0 == null || o1 == null || o1 - o0 < 1) return;
@@ -168,6 +168,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
   const brushProps = canBrush
     ? {
         onPointerDown: (e: RPointerEvent<SVGSVGElement>) => {
+          suppressClick.current = false; // 上一次框選沒有等到 click 時不留到這一次
           if (e.button !== 0) return;
           const sx = toX(e.clientX);
           putDrag({ a: sx, b: sx });
@@ -177,6 +178,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
         onPointerMove: (e: RPointerEvent<SVGSVGElement>) => { const dg = dragRef.current; if (dg) putDrag({ a: dg.a, b: toX(e.clientX) }); },
         onPointerUp: brushEnd,
         onPointerCancel: () => putDrag(null),
+        onClickCapture: (e: RMouseEvent<SVGSVGElement>) => { if (suppressClick.current) { suppressClick.current = false; e.stopPropagation(); } },
       }
     : {};
 
@@ -195,7 +197,7 @@ export function ChartSvg(props: { panel: ChartPanel; testid: string; small?: boo
         const vv = onV2 ? (p.v2 as number) : p.v;
         if (!Number.isFinite(vv)) return null;
         const hw = Math.min(HIT_R * 2, pts.length > 1 ? (W - L - R) / (pts.length - 1) : HIT_R * 2);
-        const click = props.onPoint ? () => { if (suppressClick.current) { suppressClick.current = false; return; } props.onPoint!(p.lab); } : undefined;
+        const click = props.onPoint ? () => props.onPoint!(p.lab) : undefined;
         return (
           <g key={p.lab + i}>
             <circle
