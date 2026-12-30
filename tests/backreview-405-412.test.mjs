@@ -173,6 +173,19 @@ test("7 零變異：小數常數和整數常數得到相同結論", () => {
     assert.equal(f.p, 1);
   }
 });
+test("7 零變異：整批都是同一個小數時，能力、管制圖與回合比較和整數常數一樣不下結論", async () => {
+  const E = await loadEngine(), base = E.sampleRuns()[0];
+  const flat = (v, id, nb) => ({ ...base, id, rows: base.rows.filter((r) => +r.board.slice(1) <= nb).map((r) => ({ ...r, volume: v, height: 120, area: v, offx: 0, offy: 0 })) });
+  for (const v of [98, 98.7]) {
+    const m = E.computeItem(flat(v, 9300 + v, 25), FULL, { metric: "volume", chart: "xbars", pad: null }).main;
+    assert.equal(m.pts.filter((p) => p.flagged).length, 0, v + "：沒有判異點");
+    assert.equal(m.cl, v);
+    const o = E.computeView(flat(v, 9300 + v, 25), FULL).overview;
+    assert.ok(!Number.isFinite(o.metrics.find((x) => x.key === "volume").cpk), v + "：Cpk 無法計算");
+    const c = E.computeCompare(flat(v, 9400 + v, 25), flat(v, 9500 + v, 13), "volume");
+    assert.ok(c.lines.every((l) => l.better.length === 0 && l.worse.length === 0), v + "：沒有變好或變差");
+  }
+});
 test("7 零變異：板面剖面與開孔方向", () => {
   const prof = (v) => ext.calcBoardProfileXY(Array.from({ length: 60 }, (_, i) => row({ board: "B" + (i % 3), pad: "P" + i, x: i * 1.7, y: (i % 7) * 3.1, volume: v })), "volume", { bins: 5 }).xAxis;
   for (const v of [100, 100.1, 99.7]) { const x = prof(v); assert.equal(x.p, 1, "全部相同沒有斜率 " + v); assert.equal(x.r2, 0); }
