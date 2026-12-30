@@ -22,6 +22,26 @@
 1. 打開信裡的執行紀錄，錯誤訊息會說是連不上、資料庫、檔案儲存，還是伺服器錯誤。
 2. 伺服器錯誤：到 Cloudflare 控制台 → Workers → spi-spc-analyst → Logs，查「伺服器錯誤」，前一行是原因。
 
+## 每次合併後的部署核對
+
+`.github/workflows/deploy-check.yml` 在合併到 `main` 後立刻執行（`tools/deploy-check.mjs`），不等排程：
+
+1. 等 Cloudflare 對這個 commit 的部署結果（GitHub checks 裡的 `Workers Builds`）。只看網站版本不夠：只改文件的合併版本不變，舊部署也會相符。
+2. 部署成功後，讀 `/api/health`，要網站正常而且版本等於這個 commit 的 `package.json`。新版傳到各地要一點時間，最多重試 5 分鐘。
+
+| 失敗訊息 | 意思 | 處理 |
+|---|---|---|
+| Cloudflare 沒有開始部署 | 合併後 10 分鐘內沒有觸發（#245 發生過） | 到 Cloudflare 控制台的 Workers Builds 重新觸發，再到 Actions → Deploy check → Run workflow |
+| Cloudflare 部署失敗／超過 20 分鐘還沒完成 | 正式站還是舊版 | 看 Cloudflare 的建置紀錄 |
+| 部署完成，但網站版本不是 v… | 新版沒有生效 | 到 Cloudflare 看目前啟用的版本 |
+| 部署完成，但資料庫無法讀取等 | 新版上線後不正常 | 依下方限制與上方「收到信以後」處理；必要時退回前一版 |
+| 讀不到網站網址 | 金鑰到期、被刪或改名 | 換新金鑰 |
+
+- 失敗時 GitHub 只寄信給觸發這次執行的帳號，也就是合併的人；收信設定同上。
+- 連續合併時只核對最後一次，前一次會取消，不寄失敗通知。
+- 只讀公開的 `/api/health`，沒有登入，不能代替登入後的資料庫路徑驗證（見 `.claude/rules/release.md`）。
+- 改到核對程式的 PR 會先試跑：對象是目前的 `main`，確認讀得到部署結果、網址與版本。
+
 ## 限制
 
 - 公開程式庫 60 天沒有任何更新時，GitHub 會自動停用排程，要到 Actions 頁重新啟用。

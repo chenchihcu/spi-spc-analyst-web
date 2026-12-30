@@ -1,0 +1,33 @@
+name: PR description
+
+# PR 說明的必填內容沒寫齊就不通過。改說明會自動重新檢查，不必再推 commit
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, edited, synchronize, reopened, ready_for_review ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-description:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # 說明是任何人都能寫的文字：由程式直接讀事件檔，不放進 shell 指令，紀錄也只印缺哪一節，不印說明內容
+      - name: Check required parts of the description
+        run: node tools/verify-gate.mjs --pr-event
