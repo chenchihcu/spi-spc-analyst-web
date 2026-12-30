@@ -505,10 +505,11 @@ function GrrResult(props: { R: GrrView }) {
   const u = METRICS[R.metric] ? METRICS[R.metric].unit : "";
   const pctTV = R.pctTV ?? NaN, pctTol = R.pctTol ?? NaN, tv = R.tv ?? NaN, ndc = R.ndc ?? 0, b = R.b ?? 1;
   // N16：非有限值（退化）不得落入「不可接受/誤差過大」；無法判定就明說無法判定
-  const cls = (v: number) => (!Number.isFinite(v) ? "" : v < 10 ? "ok" : v < 30 ? "warn" : "bad");
-  const verdict = (v: number) => (!Number.isFinite(v) ? "無法判定" : v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
+  const cls = (v: number) => (R.degenerate || !Number.isFinite(v) ? "" : v < 10 ? "ok" : v < 30 ? "warn" : "bad");
+  const verdict = (v: number) => (R.degenerate || !Number.isFinite(v) ? "無法判定" : v < 10 ? "可接受" : v < 30 ? "視用途條件接受" : "不可接受");
   const finitePcts = [pctTV, pctTol].filter(Number.isFinite);
-  const worst = finitePcts.length ? Math.max(...finitePcts) : NaN;
+  // 退化時 %GRR 會是 0，不代表量測可信：不下結論
+  const worst = finitePcts.length && !R.degenerate ? Math.max(...finitePcts) : NaN;
   const pc = (x: number | undefined) => fmt(((x ?? NaN) * (x ?? NaN)) / (tv * tv) * 100, 1);
   const tol = R.tol ?? NaN;
   return (

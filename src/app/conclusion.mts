@@ -17,6 +17,7 @@ const top = (m: Map<string, number>) => [...m].reduce<[string, number] | null>((
 
 export function buildConclusion(main: Analysis | undefined, per: readonly { k: string; A: Analysis }[], metrics: readonly MetricSummary[]): string[] {
   if (!main) return [];
+  if (main.N === 0 && per.every((p) => !p.A.N)) return ["這個範圍內沒有量測資料。"];
   const judged = metrics.filter((m) => m.outPct != null);
   if (!judged.length && !main.defRows.length) return ["沒有規格界限，無法判定不良。"];
   if (!main.defRows.length) {

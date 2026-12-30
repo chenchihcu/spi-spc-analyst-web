@@ -28,7 +28,8 @@ function buildSpatialPoints(rows,metricKey,preRows){
   const ptMap=new Map();
   for(const{r,xy,v}of coordRows){
     if(coordLevel==="pad"&&xy.level!=="pad")continue;
-    const key=coordLevel==="pad"?r.pad:(r.comp||r.pad);
+    // 連板同名焊墊在不同子板是不同位置：名稱帶子板，不平均成一點（寫法同 app/spot.mts 的 spotLabel）
+    const nm=coordLevel==="pad"?r.pad:(r.comp||r.pad),key=r.figure==null||r.figure===""?nm:`${nm} · 子板 ${r.figure}`;
     let p=ptMap.get(key);
     if(!p)ptMap.set(key,p={pad:key,x:xy.x,y:xy.y,resSum:0,cnt:0});
     p.resSum+=(v-(grpMeans[r.group]||0));

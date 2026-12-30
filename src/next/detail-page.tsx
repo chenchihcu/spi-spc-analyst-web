@@ -239,6 +239,7 @@ const REAL_PAD_ZOOM = 2.5;
 function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: string) => void; mode?: string | null; setMode?: (m: string | null) => void }) {
   const { detail: d } = props;
   const { points, level } = d.map;
+  const tgtName = d.map.basis === "mean" ? "範圍內平均" : "目標"; // 沒有設定目標時以範圍內平均當基準，不寫成目標
   const [showPads, setShowPads] = useState(true);
   const geo = useMemo(() => layoutShapes(props.layout), [props.layout]);
   const shapes = showPads && level !== "none" ? geo : null;
@@ -334,7 +335,7 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
         {shownPoints.map((p) => {
           const w = Math.max(p.w * k * 1.6, 6), h = Math.max(p.d * k * 1.6, 6);
           const cls = "spot" + (shapes ? " geo" : "") + (p.bad ? " bad" : "") + (sel === p.key ? " on" : "") + (mode && !p.codes.includes(mode) ? " dim" : "");
-          const tip = `${p.label}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比目標${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
+          const tip = `${p.label}（${p.group}）\n${d.label} ${fmt(p.v, 1)} ${d.unit}\n比${tgtName}${p.v >= d.map.tgt ? "高" : "低"} ${fmt(Math.abs(p.v - d.map.tgt), 1)}${p.bad ? (d.board ? "\n這片板在此判為不良" : `\n${d.map.nBoards} 片板中有 ${p.badBoards} 片在此判為不良`) : ""}${p.codes.length ? `\n失效模式：${p.codes.map((c) => modeLabel.get(c) ?? c).join("、")}` : ""}`;
           // 鍵盤與讀屏器也能選位置：Tab 移到方塊、Enter／空白鍵選取（健檢 M14）；
           // A11/D10：顯示位置多時逐點 Tab 不實用，只給不良/選取/模式命中停駐點，其餘仍可點選
           const a11y = {
@@ -370,13 +371,13 @@ function BoardMap(props: { detail: DetailView; layout?: LayoutInfo; onSpot: (k: 
         })}
       </svg>
       <p className="small" data-testid="bmap-how">
-        每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和目標差多少：越藍越低、越橘越高，接近底色表示接近目標。
-        紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近目標的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
+        每個方塊是一個{level === "comp" ? "元件" : "焊墊"}，放在板上的實際位置（上方為板的 Y 軸正向）。顏色是{d.board ? "這片板" : "各板平均"}的{d.label}和{tgtName}差多少：越藍越低、越橘越高，接近底色表示接近{tgtName}。{d.map.basis === "mean" && `規格沒有設定目標，改用範圍內平均當基準。`}
+        紅框表示{d.board ? "這片板在此位置判為不良" : `至少一片板在此位置判為不良（滑鼠移上去或點一下，看 ${d.map.nBoards} 片中有幾片）`}，所以平均接近{tgtName}的位置也可能有紅框。點一下方塊看右側的單一焊墊數值。
         {shapes && `底圖是板面圖檔的 ${shapes.pads.length.toLocaleString("zh-Hant")} 個焊墊${level === "comp" ? `；放大到 ${REAL_PAD_ZOOM} 倍以上，元件改以自己的實際焊墊上色，同一顆元件的焊墊同色（座標檔只有元件位置，分不出是哪一腳）` : ""}。`}
         {sampleNote && <span data-testid="bmap-sample"> {sampleNote}，不良/選取位置全留，未顯示位置仍可在原始資料表選取。</span>}
       </p>
       <p className="legend">
-        <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> 目標 {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}
+        <span className="sw lo" /> ≤ {fmt(d.map.tgt - d.map.span * 0.6, 1)}（偏低） <span className="sw mid" /> {tgtName} {fmt(d.map.tgt, 1)} <span className="sw hi" /> ≥ {fmt(d.map.tgt + d.map.span * 0.6, 1)}（偏高）{" "}
         <span className="sw badline" /> {d.board ? "此板判為不良" : "曾判為不良"} · {d.label}，單位 {d.unit}
       </p>
     </div>

@@ -6,7 +6,7 @@ import { msaCheck } from "./advanced.mjs";
 import { analyzePauseDecay, calcMoranAndLISA, calcNonNormalCapability, calcPrinterCorrection, filterFalseNelsonR2 } from "./issues.mjs";
 import { buildSpatialPoints, spatialXY } from "./spatial.mjs";
 import { NELSON, Phi, andersonDarling, c4, computeXbarR, mean, nelson, padPosOf, pearson, quant, sd, shapiroWilk, skewKurt, threeWaySigma } from "./stats-base.mjs";
-import { calcCpkVal, classify, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, isNumLim, scopeFilter, scopeSpecGroup } from "../domain/scope.mjs";
+import { calcCpkVal, classify, compKeyParse, hasAnySpec, hasLsl, hasTwoSpec, hasUsl, isNumLim, scopeFilter, scopeSpecGroup } from "../domain/scope.mjs";
 import { padThk, specOfGroup } from "../domain/state.mjs";
 import { f, topList } from "./num-fmt.mjs";
 /* ============ 分析 ============ */
@@ -89,6 +89,12 @@ function anUnpack(P,st){const R=st.rows,B={};for(const k in P)if(!AN_PACKED.has(
   B.pauseOf=th=>{if(!S0.pause.has(th))S0.pause.set(th,analyzePauseDecay(R,th));return S0.pause.get(th)};
   B.printerOf=()=>S0.printer!==undefined?S0.printer:(S0.printer=calcPrinterCorrection(R));
   B.spatialOf=()=>P.sa;B.xv=null;return B}
+/* 板序自相關用的各板平均：以板範圍內的全部板排序，沒有這個項目（或這個範圍）量測值的板留 NaN。
+   A.boards 只含有值的板，直接拿來算會把缺板兩側當成相鄰板（畫面、PDF、AI 摘要共用）。
+   選了某個子板的元件時只看該子板的板：別的子板本來就沒有這顆元件，不算缺板 */
+function boardSeriesOf(st,A){const at=new Map(A.xs.pts.map(p=>[p.lab,p.v])),fig=st.comp?compKeyParse(st.comp).figure:"",seen=new Set(),out=[];
+  for(const r of st.rows)if(fig===""||(r.figure??"")===fig)seen.add(r.board);
+  for(const b of seen)out.push(at.has(b)?at.get(b):NaN);return out}
 /* 多個元件群組合併的資料是混合分布，對它做 Box-Cox／Johnson 沒有意義，也和卡片上「最差群組」的 Cpk 不是同一母體 */
 const NN_MIXED={valid:false,reason:"元件群組混合，非常態能力不適用；請選單一元件群組"};
 function analyzeBase(st){
@@ -462,4 +468,4 @@ function stateToPartSpec(part,draft,stencil,note){const specs={};for(const k of 
 /* 可以分析：範例資料（示範規格），或已套用使用者存檔的料號規格版本 */
 const specReady=st=>!!st&&(st.specSrc==="sample"||(st.specSrc==="part"&&!!(st.partSpec&&st.partSpec.id)));
 
-export { AN_LRU, cacheKeyOf, AN_PACKED, AN_STORE, NN_MIXED, PART_SPEC_LABEL, PART_SPEC_MAX_GROUPS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, adVerdict, anHas, anKey, anPutKey, anStore, anUnpack, anWork, analyze, analyzeBase, analyzeView, buildPartSpecsG, clsOf, clsSig, crossValidate, f, fmtNowUtc8, fmtPpm, formatUtc8Date, hpctOf, hpctToH, lazy, nelZero, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecEncode, partSpecToState, partSpecWin, specClean, specReady, specWin, stabilityCaveat, stabilityText, stateToPartSpec };
+export { AN_LRU, cacheKeyOf, AN_PACKED, AN_STORE, NN_MIXED, PART_SPEC_LABEL, PART_SPEC_MAX_GROUPS, PART_SPEC_METRICS, PART_SPEC_SCHEMA, adVerdict, anHas, anKey, anPutKey, anStore, anUnpack, anWork, analyze, analyzeBase, analyzeView, boardSeriesOf, buildPartSpecsG, clsOf, clsSig, crossValidate, f, fmtNowUtc8, fmtPpm, formatUtc8Date, hpctOf, hpctToH, lazy, nelZero, partSpecBodyCheck, partSpecCanon, partSpecCheck, partSpecEncode, partSpecToState, partSpecWin, specClean, specReady, specWin, stabilityCaveat, stabilityText, stateToPartSpec };

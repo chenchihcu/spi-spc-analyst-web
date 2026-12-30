@@ -11,6 +11,14 @@ import { analyzePauseDecay, calcMoranAndLISA } from "./process-signs.mjs";
 export const MORPH_BRIDGE_MARGIN_MIN = 25; // 橋接餘裕 %：低於此值為橋接風險
 export const MORPH_BRIDGE_GAP_MIN = 40; // 橋接間距 µm：低於此值為橋接風險
 export const MORPH_PEAKING_MAX = 35; // 脫模拉尖 µm：高於此值超標
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+/** 有橋接量測（餘裕或間距任一欄） */
+export const hasBridge = (r) => finite(r.bridgemargin) || finite(r.bridgegap);
+/** 橋接風險的唯一判定：餘裕或間距任一低於門檻（問題清單、深挖風險清單、3D 橋接標記共用） */
+export const isBridgeRisk = (r) => (finite(r.bridgemargin) && r.bridgemargin < MORPH_BRIDGE_MARGIN_MIN) || (finite(r.bridgegap) && r.bridgegap < MORPH_BRIDGE_GAP_MIN);
+/** 排序用：離門檻的比例，越小越嚴重；兩欄都有時取較嚴重的 */
+export const bridgeSeverity = (r) => Math.min(finite(r.bridgemargin) ? r.bridgemargin / MORPH_BRIDGE_MARGIN_MIN : Infinity, finite(r.bridgegap) ? r.bridgegap / MORPH_BRIDGE_GAP_MIN : Infinity, 1e9);
+const bridgeText = (r) => [finite(r.bridgemargin) ? `裕度 ${f(r.bridgemargin, 1)}%` : "", finite(r.bridgegap) ? `間距 ${f(r.bridgegap, 1)}µm` : ""].filter(Boolean).join("，");
 const pctOf = (x, n) => { const v = n ? (x / n) * 100 : 0; return v > 0 && v < 0.1 ? "<0.1" : f(v, 1); };
 
 /* 階段 10：進階特徵 */
@@ -18,21 +26,23 @@ function detectFeatures(C){
   const{st,R,add,fmtBoards,boards,subOf,topList,evBars,evSeries,MS,boardMeans,F,lab,groups,nb,idx}=C;
   /* ---- 進階分析特徵問題偵測 (RFC-SPI-2026-001) ---- */
   // 1. 形貌缺陷：橋接餘裕不足
-  const bmRows=R.filter(r=>r.bridgemargin!=null&&isFinite(r.bridgemargin));
+  const bmRows=R.filter(hasBridge);
   if(bmRows.length){
-    const badBm=bmRows.filter(r=>r.bridgemargin<MORPH_BRIDGE_MARGIN_MIN||(r.bridgegap!=null&&r.bridgegap<MORPH_BRIDGE_GAP_MIN));
+    const badBm=bmRows.filter(isBridgeRisk);
     if(badBm.length>=3){
+      const worstOf=k=>badBm.map(r=>r[k]).filter(finite),mg=worstOf("bridgemargin"),gp=worstOf("bridgegap");
+      const narrow=[mg.length?`餘裕最低 ${f(Math.min(...mg),1)}%`:"",gp.length?`間距最窄 ${f(Math.min(...gp),1)}µm`:""].filter(Boolean).join("，");
       const counts=new Map();for(const r of badBm)counts.set(r.board,(counts.get(r.board)||0)+1);
       const hitB=[...counts.keys()];
       add({lv:"ng",cat:"形貌缺陷",sig:{t:"morph",k:"bridgemargin",boards:hitB},
-        title:`焊墊橋接間距餘裕不足（共 ${badBm.length} 處橋接餘裕 < ${MORPH_BRIDGE_MARGIN_MIN}%）`,
+        title:`焊墊橋接間距餘裕不足（共 ${badBm.length} 處橋接餘裕 < ${MORPH_BRIDGE_MARGIN_MIN}% 或間距 < ${MORPH_BRIDGE_GAP_MIN} µm）`,
         ents:hitB.map(b=>"b:"+b),score:3.2,
         rule_id:"形貌缺陷 橋接餘裕",rule_name:"橋接安全裕度不足",metric:"橋接裕度",
         boards:fmtBoards(hitB.map(b=>boards.indexOf(b)).filter(i=>i>=0)),subboard:subOf(R),group:"ALL",refdes:"多個元件",
-        pads:badBm.slice(0,5).map(r=>`${r.board}:${r.pad}(${f(r.bridgemargin,1)}%)`).join("; ")+(badBm.length>5?` 等 ${badBm.length} 處`:""),
-        observed:topList(badBm.map(r=>`${r.board} ${r.pad}: 裕度 ${f(r.bridgemargin,1)}%${r.bridgegap!=null?`，間距 ${f(r.bridgegap,1)}µm`:""}`),10),
+        pads:badBm.slice(0,5).map(r=>`${r.board}:${r.pad}(${bridgeText(r)})`).join("; ")+(badBm.length>5?` 等 ${badBm.length} 處`:""),
+        observed:topList(badBm.map(r=>`${r.board} ${r.pad}: ${bridgeText(r)}`),10),
         limit:`LSL = ${MORPH_BRIDGE_MARGIN_MIN}%（或間距 < ${MORPH_BRIDGE_GAP_MIN}µm）`,z:"不適用",p:"不適用",
-        facts:[`全批共檢出 ${badBm.length} / 共 ${bmRows.length} 處（${pctOf(badBm.length,bmRows.length)}%）焊墊橋接安全裕度低於 ${MORPH_BRIDGE_MARGIN_MIN}%（最窄 ${f(Math.min(...badBm.map(r=>r.bridgemargin)),1)}%）`],
+        facts:[`全批共檢出 ${badBm.length} / 共 ${bmRows.length} 處（${pctOf(badBm.length,bmRows.length)}%）焊墊橋接餘裕低於 ${MORPH_BRIDGE_MARGIN_MIN}% 或間距小於 ${MORPH_BRIDGE_GAP_MIN} µm（${narrow}）`],
         cause:"鋼網開孔邊緣滲錫、開孔與焊墊間隙密封（Gasketing）不良、或下頂針支撐剛性不足導致印刷中下陷",conf:"高",action:"建議檢查鋼板底面清潔、更換擦拭溶劑，並在該元件下方補強頂針支撐",
         ev:evBars("各板橋接風險焊墊數",boards,boards.map(b=>counts.get(b)||0),hitB.map(b=>boards.indexOf(b)),"處"),go:{tab:"adv"}})
     }

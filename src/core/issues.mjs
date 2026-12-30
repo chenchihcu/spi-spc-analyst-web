@@ -29,4 +29,4 @@ export { analyzePauseDecay, calcMoranAndLISA, calcPrinterCorrection } from "./pr
 export { buildStatsData, passFailMatrix, passFailMatrix0, statsDataCsv, statsRows, withScopeCsv } from "./stats-table.mjs";
 export { calcNonNormalCapability, fitBoxCox, fitIsoPercentile, fitJohnson, inv4 } from "./nonnormal.mjs";
 export { detectIssues };
-export { MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "./detect-features.mjs";
+export { bridgeSeverity, hasBridge, isBridgeRisk, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "./detect-features.mjs";

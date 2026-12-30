@@ -59,6 +59,21 @@ function groupBasisOfRow(r){
 function groupBasisForRows(rows){const b=new Set((rows||[]).map(groupBasisOfRow));return b.size>1?"mixed":b.values().next().value||"other"}
 function groupBasisLabel(basis){return GROUP_BASIS_LABELS[basis]||"其他"}
 function currentGroupBasis(){return groupBasisForRows(S&&S.rows||[])}
+const MONTHS=["january","february","march","april","may","june","july","august","september","october","november","december"];
+/** 月份寫英文的日期（1-Dec-2026、01/DEC/26、Dec 1, 2026、2026-Dec-01，後面可接時刻）→「YYYY-MM-DD 其餘」；不是這種寫法回 null。
+    交給瀏覽器的 Date.parse 會用使用者電腦的時區，這裡先換成數字日期，和其他寫法一樣固定以台北時區解讀 */
+function monthNameDate(s){
+  const t=String(s??"").trim();
+  if(!/[A-Za-z]{3}/.test(t))return null;
+  let m,y,mon,d;
+  if((m=/^(\d{1,2})[\s\-/.]+([A-Za-z]{3,9})\.?[\s\-/.,]+(\d{4}|\d{2})(?=$|[\sT,])/.exec(t)))[,d,mon,y]=m;
+  else if((m=/^([A-Za-z]{3,9})\.?[\s\-/.]+(\d{1,2})[\s\-/.,]+(\d{4})(?=$|[\sT,])/.exec(t)))[,mon,d,y]=m;
+  else if((m=/^(\d{4})[\s\-/.]+([A-Za-z]{3,9})\.?[\s\-/.]+(\d{1,2})(?=$|[\sT,])/.exec(t)))[,y,mon,d]=m;
+  else return null;
+  const w=mon.toLowerCase(),mi=MONTHS.findIndex(x=>x.startsWith(w))+1;
+  if(!mi)return null;
+  const rest=t.slice(m[0].length).replace(/^[\sT,]+/,"");
+  return `${y.length===2?"20"+y:y}-${String(mi).padStart(2,"0")}-${d.padStart(2,"0")}${rest?" "+rest:""}`}
 function buildRows(tab,map,opts={},sub=5){
   const o={offUnit:"um",heightUnit:"unknown",volBasis:"aperture",dupMode:"last",dateFormat:"auto",groupFallback:"comp",decimalSep:"auto",...opts},col=k=>map[k];
   const mets=["height","area","volume","offx","offy"].filter(k=>col(k)!=null);
@@ -112,9 +127,10 @@ function buildRows(tab,map,opts={},sub=5){
       const d=col("date")!=null?r[col("date")]:null;
       const t=col("time")!=null?r[col("time")]:null;
       const s=d||t;if(!s)continue;
+      if(monthNameDate(s))continue;   /* 1-Dec-2026：月份寫英文，本身就分得清日月 */
       const seg=String(s).trim().split(/[ T]/)[0];
       const pts=seg.split(/[\/\-\.]/);
-      if(pts.length>=3){
+      if(pts.length>=3&&/^\d+$/.test(pts[0])&&/^\d+$/.test(pts[1])){
         const[p1,p2,p3]=pts;
         const n1=parseInt(p1,10),n2=parseInt(p2,10);
         if(p1.length===4){if(!seenFmt.has("YMD"))seenFmt.set("YMD",seg)}
@@ -136,12 +152,15 @@ function buildRows(tab,map,opts={},sub=5){
   }
 
   let badDates=0;   /* N23：日期/時刻無效（2/30、13 月、25 時…）筆數，計入 read 揭露，不靜默丟棄 */
+  let badDateFmt=0,fmtUnknown=false;   /* 讀不懂的寫法（非英文月份等）另計，不說成日期無效 */
   const parseDt=(d,t)=>{
+    fmtUnknown=false;
     if(!d&&!t)return null;
     let full="";
-    if(t&&(/\d{4}[\/\-\.]/.test(t)||/T\d/.test(t)))full=String(t).trim();
+    if(t&&(/\d{4}[\/\-\.]/.test(t)||/T\d/.test(t)||monthNameDate(t)))full=String(t).trim();
     else if(d){full=String(d).trim();if(t)full+=" "+String(t).trim();}
     else full="1970-01-01 "+String(t).trim();
+    full=monthNameDate(full)||full;
     const parts=full.split(/[ T]/);
     const dPart=parts[0],tPart=parts.slice(1).join(" ")||"00:00:00";
     const dTokens=dPart.split(/[\/\-\.]/);
@@ -157,8 +176,9 @@ function buildRows(tab,map,opts={},sub=5){
       /* N23：無效日曆日（2026-02-30、2026-13-01）Date.parse 會滾動成別天或 NaN；
          先驗證月/日（含閏年），無效直接回 NaN 由呼叫端計數揭露，不滾動、不冒充別天 */
       const yi=parseInt(y,10),mi=parseInt(m,10),di=parseInt(day,10);
+      if(!Number.isFinite(yi)||!Number.isFinite(mi)||!Number.isFinite(di)){fmtUnknown=true;return NaN}
       const dim=[31,(yi%4===0&&yi%100!==0)||yi%400===0?29:28,31,30,31,30,31,31,30,31,30,31][mi-1];
-      if(!Number.isFinite(yi)||!(mi>=1&&mi<=12)||!(di>=1&&di<=dim))return NaN;
+      if(!(mi>=1&&mi<=12)||!(di>=1&&di<=dim))return NaN;
     }
     let cleanT=tPart.replace(/上午|am/ig,"").trim();
     const isPM=/下午|pm/i.test(tPart),isAM=/上午|am/i.test(tPart);
@@ -178,7 +198,9 @@ function buildRows(tab,map,opts={},sub=5){
     }
     const hasTz=/(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleanT);
     const ts=Date.parse(`${isoD}T${cleanT}${hasTz?"":"+08:00"}`);
-    return isFinite(ts)?ts:Date.parse(full);
+    if(isFinite(ts))return ts;
+    const alt=Date.parse(full);if(!isFinite(alt))fmtUnknown=true;
+    return alt;
   };
 
   const hasBoardCol=col("board")!=null||col("panel")!=null;
@@ -235,13 +257,13 @@ function buildRows(tab,map,opts={},sub=5){
     let rowBadDate=false;
     if(d||t){
       const ts=parseDt(d,t);
-      if(isFinite(ts))r.ts=ts;else{rowBadDate=true;badDates++}
+      if(isFinite(ts))r.ts=ts;else{rowBadDate=true;if(fmtUnknown)badDateFmt++;else badDates++}
     }
     let hasAnyMet=false;
     for(let j=0;j<numMets.length;j++){if(c[numMets[j]]!=null&&c[numMets[j]]!==""){hasAnyMet=true;break}}
     /* 空白或整列都不是數字（N/A、ERR）：沒有量到，不建立量測列，才不會算進不良 PPM 的分母。
        這列已計入 skippedRows，它的非數字格不再計入 unparsed，同一列不重複呈報。 */
-    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){unparsed.length=unparsedBefore;if(rowBadDate)badDates--;skippedRows++;continue}
+    if(!hasAnyMet||!mets.some(k=>r[k]!=null)){unparsed.length=unparsedBefore;if(rowBadDate){if(fmtUnknown)badDateFmt--;else badDates--}skippedRows++;continue}
     if((padId==null||padId==="")&&(pin==null||pin==="")){noPadRows++;noPadSet.add(r)}
     rawRows.push(r);
   }
@@ -394,6 +416,6 @@ function buildRows(tab,map,opts={},sub=5){
     heightUnit:o.heightUnit==="mm"||o.heightUnit==="um"?"um":"unknown"
   };
   /* read：只給畫面說明用的讀檔統計，不屬於分析輸入 */
-  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict,renamedGroups,badDates}}}
+  return{rows,metrics:mets,info,read:{midnight,skippedRows,noPadRows,dupNoPadRows,dupPadRows,guessedVolume,ambiguousSample,dateConflict,renamedGroups,badDates,badDateFmt}}}
 function parseCSV(text,sub=5,extra={}){const tab=csvTable(text),map=autoMap(tab.head);return buildRows(tab,map,{...guessOpts(tab.head,map),...extra},sub)}
 export { GROUP_BASIS_LABELS, OKCODES, buildRows, csvTable, currentGroupBasis, groupBasisForRows, groupBasisLabel, groupBasisOfRow, guessOpts, parseCSV };

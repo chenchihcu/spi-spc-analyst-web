@@ -32,7 +32,7 @@ import { DetailPage } from "./detail-page.tsx";
 import { RelationsPage } from "./relations-page.tsx";
 import { Sim3dPage } from "./sim3d.tsx";
 import { ReportPage } from "./report-page.tsx";
-import { parseRoute, formatRoute } from "./route.mts";
+import { fitRoute, parseRoute, formatRoute } from "./route.mts";
 import type { Layer } from "./route.mts";
 import { AUTH_EXPIRED_EVENT, loginUrlFor } from "../infra/record-api.mjs";
 
@@ -87,6 +87,8 @@ export function App() {
   const cur = (run && meta[run.id]) || NO_META;
   const { locked, notes } = cur;
   const facts = useMemo(() => (run ? runFacts(run) : null), [run]);
+  // 路由還原用：這批資料有哪些項目（高度 % 由高度換算，高度單位不明時沒有）
+  const routeFacts = useMemo(() => (run && facts ? { groups: facts.groups, boards: facts.boards, metrics: [...run.metrics, ...(run.metrics.includes("height") && run.heightUnit !== "unknown" ? ["hpct"] : [])] } : null), [run, facts]);
   // 數量不由人工填寫：一律取目前回合量測資料的板數
   const trace = withQty(cur.trace, facts ? facts.boards.length : 0);
   const check = checkTrace(trace, facts ? facts.boards.length : 0);
@@ -429,14 +431,16 @@ export function App() {
     const onPop = () => {
       const r = parseRoute(location.hash);
       if (!r) return;
-      setMetric(r.metric);
-      setScope({ group: r.group, comp: r.comp, from: r.from, to: r.to });
+      // 換過資料後回到舊紀錄：群組、元件、項目可能不在這批資料裡，先對到有效值再套用
+      const fit = started && run && routeFacts ? fitRoute(r, routeFacts, run.rows) : { metric: r.metric, scope: { group: r.group, comp: r.comp, from: r.from, to: r.to } };
+      setMetric(fit.metric);
+      setScope(fit.scope);
       if (started || r.layer === "load") { pendingLayer.current = null; setLayer(r.layer); }
       else { pendingLayer.current = r.layer; setLayer("load"); }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [started]);
+  }, [started, run, routeFacts]);
 
   function pickGroup(g: string, l: Layer = layer) {
     setScope((s) => ({ ...s, group: g, comp: null }));
@@ -599,18 +603,10 @@ export function App() {
                 setStarted(true);
                 const pending = pendingLayer.current;
                 pendingLayer.current = null;
-                if (pending && run && facts) {
-                  const group = scope.group === "ALL" || facts.groups.includes(scope.group) ? scope.group : "ALL";
-                  let comp = group === scope.group ? scope.comp : null;
-                  if (comp) {
-                    try {
-                      const a = JSON.parse(comp) as unknown[];
-                      if (!Array.isArray(a) || a[1] !== "comp" || !run.rows.some((r) => String(r.comp ?? "") === String(a[2]) && String(r.figure ?? "") === String(a[0] ?? ""))) comp = null;
-                    } catch { comp = null; }
-                  }
-                  const from = Math.min(Math.max(1, scope.from), Math.max(1, facts.boards.length));
-                  const to = scope.to > 0 ? Math.min(Math.max(from, scope.to), facts.boards.length) : 0;
-                  setScope({ group, comp, from, to });
+                if (pending && run && routeFacts) {
+                  const fit = fitRoute({ metric, ...scope }, routeFacts, run.rows);
+                  setMetric(fit.metric);
+                  setScope(fit.scope);
                   setLayer(pending);
                 } else setLayer("l1");
               }}

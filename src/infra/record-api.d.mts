@@ -2,6 +2,7 @@ export type ApiFetch = (url: string, init?: RequestInit) => Promise<Response>;
 export interface ApiError extends Error { status: number; code?: string; existing?: unknown; missing?: string[]; wrongSide?: string[]; detail?: unknown }
 export const AUTH_EXPIRED_EVENT: string;
 export function loginUrlFor(pathname: string, search: string, hash: string): string;
+export function authFetch(url: string, init?: RequestInit): Promise<Response>;
 export const MAX_RAW: number;
 export const UPLOAD_MAX_GZ: number;
 export function apiJson(fetchFn: ApiFetch, url: string, init?: RequestInit): Promise<Record<string, unknown>>;
