@@ -49,6 +49,10 @@ test("verify-gate: 只貼標題、原封不動的範本、空白表格與註解�
 test("verify-gate: 標題寫在程式碼區塊裡不算有這一節", () => {
   const body = full().replace("## 未驗證／待實測\n無", "```\n## 未驗證／待實測\n無\n```");
   assert.deepEqual(checkPrBody(body, tpl).missing, ["## 未驗證／待實測"]);
+  // 同一行寫完的 ```x``` 不是區塊，後面的標題要照常認得；沒關閉的區塊則到文末都算程式碼（與 GitHub 顯示相同）
+  assert.equal(checkPrBody(full({ "## 問題與範圍": "```npm test``` 修正" }), tpl).ok, true);
+  assert.equal(checkPrBody(full({ "## 問題與範圍": "```js\nx\n~~~\n```\n修正" }), tpl).ok, true);
+  assert.ok(checkPrBody(full({ "## 問題與範圍": "```js\nx" }), tpl).missing.length > 5);
 });
 
 test("verify-gate --pr-event: 從事件檔讀描述，紀錄不印描述內容（可能夾帶 Actions 指令）", () => {

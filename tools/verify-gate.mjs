@@ -30,7 +30,7 @@ const FIELDS = ["執行者／工具：", "Base／Head：", "環境：", "核准�
 function readLines(text) {
   let fence = "";
   return String(text ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "").split("\n").map((raw) => {
-    const line = raw.trim(), mark = /^(`{3,}|~{3,})/.exec(line)?.[1] || "";
+    const line = raw.trim(), mark = /^(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] || ""; // ```x``` 寫在同一行是行內程式碼，不是區塊開頭
     const fenced = !!fence || !!mark;
     if (!fence) fence = mark;
     else if (mark && mark[0] === fence[0] && mark.length >= fence.length && line === mark) fence = "";
