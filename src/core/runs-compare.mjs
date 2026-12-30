@@ -1,3 +1,4 @@
+import { isFlat } from "../../lib/special-fns.mjs";
 import { areaRatio, geomAssumed, ibeta, welch } from "./advanced.mjs";
 import { hpctOf } from "./analyze.mjs";
 import { mean, padReps, sd } from "./stats-base.mjs";
@@ -5,7 +6,7 @@ import { calcCpkVal, classify, fmtSpecSpan, isNumLim, specTgtFallback, stepHLim,
 import { METRICS, padThk, specOfGroup } from "../domain/state.mjs";
 /* ============ 共用小工具 ============ */
 function anova1(groups){const all=groups.flat(),gm=mean(all),N=all.length,k=groups.length;
-  const ssb=groups.reduce((s,g)=>s+g.length*(mean(g)-gm)**2,0),ssw=groups.reduce((s,g)=>{const m=mean(g);return s+g.reduce((t,v)=>t+(v-m)**2,0)},0);
+  const ssb=isFlat(groups.map(g=>mean(g)))?0:groups.reduce((s,g)=>s+g.length*(mean(g)-gm)**2,0),ssw=groups.every(g=>isFlat(g))?0:groups.reduce((s,g)=>{const m=mean(g);return s+g.reduce((t,v)=>t+(v-m)**2,0)},0);
   const d1=k-1,d2=N-k;
   // B15：組內零變異（ssw=0）特判——組間有差 p=0、無差 p=1，揭露零變異，不回 NaN
   if(d1>0&&d2>0&&ssw===0)return{F:ssb>0?Infinity:0,p:ssb>0?0:1,d1,d2,note:"組內零變異"};

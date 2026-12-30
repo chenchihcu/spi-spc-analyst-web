@@ -1,7 +1,7 @@
 /* 新版面的計算層：依回合與範圍設定共用狀態 S，呼叫統計核心，整理成畫面要的數字。
    不碰畫面、不讀網路：主執行緒（engine.mjs，2 萬筆以下）與背景執行緒（calc-worker.mjs，超過 2 萬筆）
    執行的是這同一份程式，所以兩邊的結果逐位元相同（健檢 M10，tests/calc-worker.test.mjs）。 */
-import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
+import { fmtNowUtc8, overallVerdict, scopeBoardLabel, scopeIsNarrow, scopeLabel, FACT, S, scopeParts, adVerdict, buildDiagnosticModel, clsOf, crossEvidenceKind, scatterSample, advAnalyze, analyze, boardSeriesOf, calcAcfPacf, calcCaCpQuadrant, calcNonNormalCapability, calcRollingCpkByGroup, compKeyOf, compareRuns, computeSidedPpmBlock, fmtPpm, formatSidedPpmBlock, hotellingT2, inScopeS, invPhi, minMax, padPosOf, quant, RESP, aoiCorr, calcPrinterCorrection, dfmTable, doeAnalyze, fmtSpecSpan, grrAnalyze, hasTwoSpec, analyzePauseDecay, buildStatsData, calcApertureOrientation, orientationWithinGroups, calcBoardProfileXY, calcOffsetEllipse, hasLsl, hasSpatialXY, hasUsl, hasValidSpatialXY, mean, metricUnit, passFailMatrix, realXY, sd, spatialChartUnavailableText, specOfGroup, detectIssues, updatePadCoverageState, MORPH_BRIDGE_GAP_MIN, MORPH_BRIDGE_MARGIN_MIN, MORPH_PEAKING_MAX } from "../core/core.mjs";
 import { currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { arGroupVerdict, arPadLevel, getT2BoardsData, relChartData } from "../render/advanced-data.mjs";
 import { buildOverview } from "../app/overview.mts";
@@ -9,8 +9,10 @@ import { binMembers, buildItem } from "../app/item.mts";
 import { buildDetail } from "../app/detail.mts";
 import { buildRelations } from "../app/relations.mts";
 import { buildCompare } from "../app/compare.mts";
+import { tCrit95 } from "../../lib/special-fns.mjs";
+import { bridgeSeverity, hasBridge, isBridgeRisk } from "../core/detect-features.mjs";
 import { calcCpkVal, specTgtFallback } from "../domain/scope.mjs";
-import { compSpotKey, padSpotKey, worstSpotKey } from "../app/spot.mts";
+import { compSpotKey, padSpotKey, spotLabel, worstSpotKey } from "../app/spot.mts";
 
 /** 盒鬚圖的排列：Ppk 由低到高（最差的在前），算不出 Ppk 的排最後、保持資料順序 */
 const worstFirst = (a) => { const v = (b) => (Number.isFinite(b.ppk) ? b.ppk : Infinity); return [...a].sort((x, y) => { const p = v(x), q = v(y); return p === q ? 0 : p - q; }); };
@@ -207,7 +209,7 @@ function computeCompareRaw(runA, runB, metric) {
 function computeControlExtRaw(run, scope, pick) {
   setScope(run, scope, { metric: pick.metric });
   const A = analyze(S);
-  const acf = A.xs && A.xs.pts ? calcAcfPacf(A.xs.pts.map((p) => p.v)) : { insufficient: true, reason: "沒有板序資料", n: 0, acf: [], pacf: [], sigLags: [] };
+  const acf = A.xs && A.xs.pts ? calcAcfPacf(boardSeriesOf(S, A)) : { insufficient: true, reason: "沒有板序資料", n: 0, acf: [], pacf: [], sigLags: [] };
   const dims = pick.dims && pick.dims.length ? pick.dims : ["area", "height"];
   const t2 = hotellingT2(getT2BoardsData(S.rows, dims), { dims });
   return { acf, t2, dims };
@@ -351,7 +353,7 @@ function computeDeepExtRaw(run, scope, pick) {
   const bins = Math.max(4, Math.min(20, Number(pick.bins) || 10));
   const prof = calcBoardProfileXY(rows, m, { bins });
   // 刮刀前／後：平均與 95% 信賴區間（與現行版相同算法）
-  const sk = V.stroke, ci = (arr) => (arr && arr.length ? 1.96 * sd(arr) / Math.sqrt(arr.length) : NaN);
+  const sk = V.stroke, ci = (arr) => (arr && arr.length > 1 ? tCrit95(arr.length - 1) * sd(arr) / Math.sqrt(arr.length) : NaN);
   const stroke = sk ? { labels: V.strokeLabel, fromField: !!V.strokeFromField, ma: sk.ma, mb: sk.mb, ea: ci(V.odd), eb: ci(V.even), t: sk.t, df: sk.df, p: sk.p, d: sk.d, why: "" } : { labels: V.strokeLabel || [], fromField: !!V.strokeFromField, why: V.strokeWhy || "", ma: NaN, mb: NaN, ea: NaN, eb: NaN, t: NaN, df: NaN, p: NaN, d: NaN };
   const W = V.wipe;
   const wipe = { N: W.N, p: W.p, first: W.first, rows: W.rows.map((w) => ({ k: w.k, mean: w.mean, p: w.p })) };
@@ -363,11 +365,11 @@ function computeDeepExtRaw(run, scope, pick) {
   const offLim = Math.min(lim(S.specs.offx), lim(S.specs.offy));
   const vec = ab && !ab.noCoords ? S.rows.filter((r) => r.board === ab.board && inScopeS(r) && r.offx != null && r.offy != null && realXY(r)).map((r) => ({ x: r.x, y: r.y, dx: r.offx, dy: r.offy, bad: Math.hypot(r.offx, r.offy) > offLim })) : [];
   const align = { rows: alignRows, board: ab ? ab.board : null, vec };
-  // LISA 空間群聚。同名焊墊在多個子板時核心只留一點，畫在最先出現的座標；選取鍵取座標相同的那個子板
+  // LISA 空間群聚。點名稱含子板（spotLabel），選取鍵取同一個子板
   const lisaPts = (pts, comp) => {
     const at = new Map();
-    if (hasSubBoards(run)) for (const r of rows) { const [x, y, name] = comp ? [r.componentX, r.componentY, r.comp || r.pad] : [r.x, r.y, r.pad], k = `${name}\0${x}\0${y}`; if (!at.has(k)) at.set(k, comp ? compSpotKey(r) : padSpotKey(r)); }
-    return pts.map((p) => { const pad = String(p.pad ?? ""), key = at.get(`${pad}\0${p.x}\0${p.y}`); return { x: p.x, y: p.y, quad: p.quad, pad, ...(key ? { key } : {}) }; });
+    if (hasSubBoards(run)) for (const r of rows) { const k = spotLabel(r, comp ? r.comp || r.pad : r.pad); if (!at.has(k)) at.set(k, comp ? compSpotKey(r) : padSpotKey(r)); }
+    return pts.map((p) => { const pad = String(p.pad ?? ""), key = at.get(pad); return { x: p.x, y: p.y, quad: p.quad, pad, ...(key ? { key } : {}) }; });
   };
   let lisa;
   if (!hasValidSpatialXY(rows, hasSpatialXY)) lisa = { valid: false, reason: spatialChartUnavailableText().long };
@@ -378,14 +380,14 @@ function computeDeepExtRaw(run, scope, pick) {
   // 形貌指標（與現行版相同：範圍內全部量測列）
   const R = S.rows;
   const col = (k) => R.filter((r) => r[k] != null && isFinite(r[k])).map((r) => r[k]);
-  const bm = col("bridgemargin"), pk = col("peaking"), cp = col("coplanarity"), cv = col("coverage");
+  const bm = col("bridgemargin"), bg = col("bridgegap"), pk = col("peaking"), cp = col("coplanarity"), cv = col("coverage");
   const morph = {
-    has: bm.length + pk.length + cp.length + cv.length > 0, nBm: bm.length, nPk: pk.length,
-    minBm: bm.length ? Math.min(...bm) : NaN, maxPk: pk.length ? Math.max(...pk) : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
-    thr: { bm: MORPH_BRIDGE_MARGIN_MIN, pk: MORPH_PEAKING_MAX },
-    bad: R.filter((r) => (r.bridgemargin != null && r.bridgemargin < MORPH_BRIDGE_MARGIN_MIN) || (r.peaking != null && r.peaking > MORPH_PEAKING_MAX))
-      .sort((a, b) => (a.bridgemargin ?? 100) - (b.bridgemargin ?? 100) || (b.peaking ?? 0) - (a.peaking ?? 0)).slice(0, 15)
-      .map((r) => ({ board: r.board, pad: r.pad, group: r.group, bm: r.bridgemargin ?? null, pk: r.peaking ?? null, cp: r.coplanarity ?? null, cv: r.coverage ?? null })),
+    has: bm.length + bg.length + pk.length + cp.length + cv.length > 0, nBm: R.filter(hasBridge).length, nPk: pk.length,
+    minBm: bm.length ? minMax(bm, (v) => v)[0] : NaN, minGap: bg.length ? minMax(bg, (v) => v)[0] : NaN, maxPk: pk.length ? minMax(pk, (v) => v)[1] : NaN, avgCp: cp.length ? mean(cp) : NaN, avgCv: cv.length ? mean(cv) : NaN,
+    thr: { bm: MORPH_BRIDGE_MARGIN_MIN, gap: MORPH_BRIDGE_GAP_MIN, pk: MORPH_PEAKING_MAX },
+    bad: R.filter((r) => isBridgeRisk(r) || (r.peaking != null && r.peaking > MORPH_PEAKING_MAX))
+      .sort((a, b) => bridgeSeverity(a) - bridgeSeverity(b) || (b.peaking ?? 0) - (a.peaking ?? 0)).slice(0, 15)
+      .map((r) => ({ board: r.board, pad: r.pad, group: r.group, bm: r.bridgemargin ?? null, gap: r.bridgegap ?? null, pk: r.peaking ?? null, cp: r.coplanarity ?? null, cv: r.coverage ?? null })),
   };
   // 停線時效
   const pr = A.pauseDecay || analyzePauseDecay(S.rows, S.pauseThreshold || 15);

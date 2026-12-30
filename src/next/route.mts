@@ -36,6 +36,28 @@ export function parseRoute(hash: string): RouteState | null {
   return { layer: m[1] as Layer, metric, group, comp: comp || null, from, to };
 }
 
+/**
+ * 路由套到目前這批資料：群組、元件、板序與項目不在這批資料裡時退回有效值（換過資料後按上一頁／下一頁，
+ * 或重新整理後開始分析）。直接套用會變成空範圍，畫面整頁沒有數字。
+ */
+export function fitRoute(
+  r: Omit<RouteState, "layer">,
+  facts: { groups: readonly string[]; boards: readonly string[]; metrics: readonly string[] },
+  rows: readonly { comp?: unknown; figure?: unknown }[],
+): { metric: string; scope: Omit<RouteState, "layer" | "metric"> } {
+  const group = r.group === "ALL" || facts.groups.includes(r.group) ? r.group : "ALL";
+  let comp = group === r.group ? r.comp : null;
+  if (comp) {
+    try {
+      const a = JSON.parse(comp) as unknown[];
+      if (!Array.isArray(a) || a[1] !== "comp" || !rows.some((x) => String(x.comp ?? "") === String(a[2]) && String(x.figure ?? "") === String(a[0] ?? ""))) comp = null;
+    } catch { comp = null; }
+  }
+  const from = Math.min(Math.max(1, r.from), Math.max(1, facts.boards.length));
+  const to = r.to > 0 ? Math.min(Math.max(from, r.to), facts.boards.length) : 0;
+  return { metric: facts.metrics.includes(r.metric) ? r.metric : (facts.metrics[0] ?? "volume"), scope: { group, comp, from, to } };
+}
+
 /** 檢視狀態 → hash；預設值省略，網址保持短 */
 export function formatRoute(s: RouteState): string {
   const q = new URLSearchParams();

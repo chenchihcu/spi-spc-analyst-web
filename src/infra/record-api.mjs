@@ -36,6 +36,13 @@ function apiError(res, j) {
 }
 const bodyOf = (res) => res.json().catch(() => ({})); // 伺服器或中間的閘道回了不是 JSON 的內容：用狀態碼說明
 
+/** 直接讀回應的請求（AI 服務）：回應原樣交回，登入過期（401）時同樣通知畫面顯示「重新登入」 */
+export async function authFetch(url, init) {
+  const res = await fetch(url, init);
+  if (res.status === 401) notifyAuthExpired();
+  return res;
+}
+
 /** 送出請求並取回 JSON；失敗時拋出帶有 status／code 等欄位的錯誤 */
 export async function apiJson(fetchFn, url, init) {
   const res = await fetchFn(url, { cache: "no-store", ...init });

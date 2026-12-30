@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 驗證閘門落地檢查（AGENTS.md「驗證閘門」節）：
 // 1. 無參數：檢查閘門文件、PR 模板必填欄位與既有驗證入口齊全。
-// 2. --pr-body <檔案>：檢查 PR 描述必填節與欄位，缺項 exit 1（BLOCKED）。
+// 2. --pr-body <檔案>：檢查 PR 描述必填節與欄位，缺項、空白或留著範本提示文字 exit 1（BLOCKED）。
+//    --pr-event：同上，描述取自 GitHub Actions 的事件檔（.github/workflows/pr-description.yml）。
 // 本工具只查「證據欄位是否齊全」，不取代各驗證入口本身的執行證據。
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,15 +24,55 @@ export const PR_REQUIRED = [
   "## 未驗證／待實測",
 ];
 
-export function checkPrBody(body) {
-  const missing = PR_REQUIRED.filter((s) => !body.includes(s));
-  const empty = [];
-  for (const field of ["執行者／工具：", "Base／Head：", "環境：", "核准："]) {
-    const line = body.split("\n").find((l) => l.includes(field));
-    if (line && line.trim().endsWith(field)) empty.push(field);
+const FIELDS = ["執行者／工具：", "Base／Head：", "環境：", "核准："];
+
+/** 去掉註解與換行差異後切成行；fenced 標記程式碼區塊內的行（裡面的 # 不是標題） */
+function readLines(text) {
+  let fence = "";
+  return String(text ?? "").replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "").split("\n").map((raw) => {
+    const line = raw.trim(), mark = /^(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] || ""; // ```x``` 寫在同一行是行內程式碼，不是區塊開頭
+    const fenced = !!fence || !!mark;
+    if (!fence) fence = mark;
+    else if (mark && mark[0] === fence[0] && mark.length >= fence.length && line === mark) fence = "";
+    return { line, fenced, mark: !!mark };
+  });
+}
+const isHeading = (l) => !l.fenced && /^#{1,6}\s/.test(l.line);
+/** 表頭、分隔線與空白列不算內容 */
+const isBlankRow = (s) => s.startsWith("|") && /^\d*$/.test(s.replace(/[\s|:-]/g, ""));
+
+/** PR 描述檢查。template 有給時，範本的提示文字原封不動留著也算沒有填寫 */
+export function checkPrBody(body, template = "") {
+  const lines = readLines(body), tpl = readLines(template);
+  const hints = new Set(tpl.filter((l) => l.line && !isHeading(l)).map((l) => l.line));
+  const missing = [], empty = [];
+  for (const s of PR_REQUIRED) {
+    const at = lines.findIndex((l) => isHeading(l) && l.line.startsWith(s));
+    if (at < 0) { missing.push(s); continue; }
+    // 這一節自己的內容，加上底下的小節；大標題要到下一個同級標題才結束
+    const level = /^#+/.exec(s)[0].length;
+    let end = lines.findIndex((l, i) => i > at && isHeading(l) && /^#+/.exec(l.line)[0].length <= level);
+    if (end < 0) end = lines.length;
+    const filled = lines.slice(at + 1, end).some((l) => l.line && !isHeading(l) && !l.mark && !isBlankRow(l.line) && !hints.has(l.line));
+    if (!filled) empty.push(s);
+  }
+  for (const field of FIELDS) {
+    const l = lines.find((x) => !x.fenced && x.line.replace(/^[-*]\s*/, "").startsWith(field));
+    if (!l) missing.push(field);
+    else if (l.line.endsWith(field) || hints.has(l.line)) empty.push(field);
+  }
+  // 有提示文字的欄位（CI、正式審核等）留著範本原文也算沒填
+  for (const l of tpl) {
+    const label = !isHeading(l) && /^-\s*([^：]+：)/.exec(l.line)?.[1];
+    if (label && !FIELDS.includes(label) && lines.some((x) => !x.fenced && x.line === l.line)) empty.push(label);
   }
   return { ok: missing.length === 0 && empty.length === 0, missing, empty };
 }
+
+const readTemplate = (root = ROOT) => {
+  const p = path.join(root, ".github/pull_request_template.md");
+  return existsSync(p) ? readFileSync(p, "utf8") : "";
+};
 
 export function checkRepo(root = ROOT) {
   const problems = [];
@@ -56,14 +97,17 @@ export function checkRepo(root = ROOT) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const i = process.argv.indexOf("--pr-body");
-  if (i >= 0) {
-    const file = process.argv[i + 1];
-    if (!file || !existsSync(file)) { console.error("用法：node tools/verify-gate.mjs --pr-body <檔案>"); process.exit(2); }
-    const r = checkPrBody(readFileSync(file, "utf8"));
+  const i = process.argv.indexOf("--pr-body"), event = process.argv.includes("--pr-event");
+  if (i >= 0 || event) {
+    const file = event ? process.env.GITHUB_EVENT_PATH : process.argv[i + 1];
+    if (!file || !existsSync(file)) { console.error("用法：node tools/verify-gate.mjs --pr-body <檔案>，或在 GitHub Actions 的 pull_request 事件用 --pr-event"); process.exit(2); }
+    const text = readFileSync(file, "utf8");
+    // 只印固定的節名與欄位名，不印描述內容（描述是任何人都能寫的文字，可能夾帶 Actions 指令）
+    const r = checkPrBody(event ? JSON.parse(text).pull_request?.body : text, readTemplate());
     if (!r.ok) {
-      if (r.missing.length) console.error(`BLOCKED 缺節：${r.missing.join("、")}`);
-      if (r.empty.length) console.error(`BLOCKED 欄位留空：${r.empty.join("、")}`);
+      if (r.missing.length) console.error(`BLOCKED 缺少：${r.missing.join("、")}`);
+      if (r.empty.length) console.error(`BLOCKED 沒有填寫：${r.empty.join("、")}`);
+      console.error("請照 .github/pull_request_template.md 補齊 PR 說明；不適用的項目寫「無」或原因。改完說明會自動重新檢查。");
       process.exit(1);
     }
     console.log("verify-gate: PR 描述欄位齊全");

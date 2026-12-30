@@ -6,7 +6,8 @@ import { betaInc, lgamma, quantSorted } from "../../lib/special-fns.mjs";
 /* ============ 統計核心 ============ */
 function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
-const mean=a=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i];return s/a.length}; /* 迴圈累加（與 reduce 同為由左至右，結果相同）：大量資料時快數倍 */
+/* 全部是同一個值時直接回那個值：逐一累加再除會讓 98.7 變成 98.70000000000536，標準差因此不是 0，零變異的防護全部失效 */
+const mean=a=>{const n=a.length,c=a[0];if(typeof c==="number"){let k=1;while(k<n&&a[k]===c)k++;if(k===n)return c}let s=0;for(let i=0;i<a.length;i++)s+=a[i];return s/a.length}; /* 迴圈累加（與 reduce 同為由左至右，結果相同）：大量資料時快數倍 */
 /* 每個焊墊取第一筆量測當代表（設計值計算用）；不假設每個焊墊在第一片板都有量測 */
 function padReps(R){const m=new Map();for(const r of R){const k=JSON.stringify([r.figure??"",r.pad??""]);if(!m.has(k))m.set(k,r)}return[...m.values()]} // D1：連板同名焊墊在不同子板是不同身分
 /* 焊墊位置的身分：連板同名焊墊在不同子板是不同開孔，跨板統計要分開算。回傳的 of(列) 就是畫面顯示的名稱。

@@ -196,13 +196,15 @@ test("D1：空間群聚的點開到畫在那個位置的子板；含子板的鍵
   const E = await loadEngine(), { compSpotKey, spotName } = await import("../src/app/spot.mts");
   for (const compOnly of [false, true]) {
     const run = await panelRun(E, compOnly);
-    // 把子板 2 的列排到前面：核心會留子板 2 的座標，選取鍵也要是子板 2
+    // 補審 #408：同名位置依子板分開，不再只留先出現的子板；把子板 2 排到前面，順序也不得影響結果
     const rows = [...run.rows].sort((a, b) => b.figure.localeCompare(a.figure));
     const r2 = { ...run, rows: compOnly ? rows.flatMap((r) => (r.pad.endsWith("-1") ? [r, { ...r, comp: r.comp + "b", pad: r.comp + "b-1", componentY: r.componentY + 30 }] : [r])) : rows };
     const { lisa } = E.computeDeepExt(r2, FULL, { metric: "volume", bins: 10, alignBoard: null, rel: "radar" });
     assert.ok(lisa.valid, lisa.reason);
     const map = new Map(E.computeDetail(r2, FULL, { metric: "volume", board: null, pad: null }).map.points.map((p) => [p.key, p]));
-    for (const p of lisa.pts) { const at = map.get(p.key); assert.ok(at, p.pad); assert.deepEqual([at.x, at.y, at.figure], [p.x, p.y, "2"]); }
+    for (const p of lisa.pts) { const at = map.get(p.key); assert.ok(at, p.pad); assert.deepEqual([at.x, at.y, at.figure], [p.x, p.y, p.pad.split(" · 子板 ")[1]]); }
+    assert.deepEqual([...new Set(lisa.pts.map((p) => map.get(p.key).figure))].sort(), ["1", "2"], "兩個子板都有點");
+    assert.equal(new Set(lisa.pts.map((p) => p.key)).size, lisa.pts.length, "一點一個位置");
     assert.equal(spotName(compSpotKey(run.rows[0])), run.rows[0].comp);
   }
 });

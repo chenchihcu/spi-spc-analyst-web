@@ -1,0 +1,58 @@
+name: Deploy check
+
+# 合併到 main 後，確認這次部署成功、正式站正常而且是新版本；失敗時 GitHub 寄信給合併的帳號（使用者本人）。說明見 docs/site-health.md
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+  # 改到檢查本身時先試跑：核對目前的 main，不影響正式站
+  pull_request:
+    paths:
+      - .github/workflows/deploy-check.yml
+      - tools/deploy-check.mjs
+      - tools/site-health.mjs
+
+permissions:
+  contents: read
+  checks: read # 讀 Cloudflare 對這個 commit 的部署結果
+
+# 連續合併時只核對最後一次，前一次的版本已經被取代，不誤報
+concurrency:
+  group: deploy-check-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  deploy-check:
+    if: github.repository == 'chenchihcu/spi-spc-analyst-web' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HAS_KEY: ${{ secrets.GOLDEN_DATA_TOKEN != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # 網址含個人名稱，放在私人 repo；只取這一個檔案
+      - name: Read site address (private repository, read only)
+        if: env.HAS_KEY == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: chenchihcu/spi-spc-golden-data
+          token: ${{ secrets.GOLDEN_DATA_TOKEN }}
+          path: .site-config
+          sparse-checkout: site-url.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check deployment and production version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/deploy-check.mjs .site-config/site-url.txt

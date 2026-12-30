@@ -1,6 +1,7 @@
 /* ui/ai.mjs */
 import AI_PROVIDERS_META from "virtual:ai-providers-meta";
-import { DEFECTS, FACT, METRICS, RESP, S, advAnalyze, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, scopeLabel, specOfGroup, specSrcText, stabilityText } from "../core/core.mjs";
+import { DEFECTS, FACT, METRICS, RESP, S, advAnalyze, boardSeriesOf, calcAcfPacf, calcApertureOrientation, calcCaCpQuadrant, calcGChart, calcOffsetEllipse, calcVarianceComponents, classify, doeAnalyze, f, fmtNowUtc8, fmtPpm, fmtSpecSpan, isAllGrp, orientationWithinGroups, scopeLabel, specOfGroup, specSrcText, stabilityText } from "../core/core.mjs";
+import { authFetch } from "../infra/record-api.mjs";
 import { caCpScopeSpec } from "../render/capability.mjs";
 import { LVL, currentAnalysisResult, scopedFindings } from "../render/issues.mjs";
 import { chartName } from "../render/overview.mjs";
@@ -39,13 +40,13 @@ function aiPayload(runName=""){const A=S.A,notes=[],findings=scopedFindings();
   進階:adv,進階統計診斷:ext}}
 function extDiagnosticsSummary(A,notes){
   if(!A||!A.rows||!A.rows.length)return null;
-  const acf=getExtStats("acf",()=>calcAcfPacf(A.xs.pts.map(p=>p.v)));
+  const acf=getExtStats("acf",()=>calcAcfPacf(boardSeriesOf(S,A)));
   const gc=getExtStats("gchart",()=>calcGChart(A.rows,r=>classify(r,S.specs,S),A.boards));
   const{keyFn,unitLbl}=caCpScopeSpec();
   const cacp=getExtStats("cacp",()=>calcCaCpQuadrant(A.rows,A.m,A.sp,keyFn,r=>specOfGroup(S,r.group,A.m)),unitLbl);
   const vc=getExtStats("variance",()=>calcVarianceComponents(A.rows,A.m));
   const offE=getExtStats("offsetEllipse",()=>calcOffsetEllipse(A.rows,S.specs));
-  const ori=getExtStats("orient",()=>calcApertureOrientation(A.rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
+  const ori=getExtStats("orient",()=>calcApertureOrientation(orientationWithinGroups(A.rows,A.m).rows,A.m,S.sqDir==="X"?"X":"Y",{stencilUm:S.stencil||120}));
   const doeD=getExtStats("doeInter",()=>doeAnalyze({...S,rows:A.rows},S.doeResp||"vol"),S.doeResp||"vol");
   const zMap={healthy:"健康",offCenter:"偏心可調",highVar:"變異大",both:"雙失控"};
   if(acf&&!acf.insufficient)truncNote(notes,"板序自相關顯著落後期",acf.sigLags.length,5);
@@ -318,7 +319,7 @@ async function saveAiLimitsToServer(cfg){
       limits:{dailyReqLimit:pCfg.dailyReqLimit,monthlyTokenLimit:pCfg.monthlyTokenLimit,monthlyUsdLimit:pCfg.monthlyUsdLimit},
       providers:Object.fromEntries(Object.keys(AI_PROVIDERS_META).map(p=>[p,{limits:cfg.providers[p]}]))
     };
-    const r=await fetch("/api/analyze",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const r=await authFetch("/api/analyze",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.error)return{error:j.error||("HTTP "+r.status)}; // 清單外高 #12：失敗不假成功
     if(j.providers){
@@ -335,7 +336,7 @@ const AI_EFFORT_OPTION_TEXT={high:"高 — 深度工程根因推理",medium:"中
 /* 讀伺服器的 AI 服務狀態（各服務商是否有伺服器金鑰、用量與上限），更新 AI_SERVER_META；回傳伺服器的回應 */
 async function aiServerInfo(){
   const cfg=loadAiCfg();
-  const j=await (await fetch("/api/analyze?provider="+encodeURIComponent(cfg.activeProvider))).json();
+  const j=await (await authFetch("/api/analyze?provider="+encodeURIComponent(cfg.activeProvider))).json();
   if(!j.ok&&j.error)return j;
   if(j.providers&&typeof j.providers==="object"){
     const hasLocal=Boolean(localStorage.getItem(AI_CFG_KEY));
@@ -467,7 +468,7 @@ async function probeAiModels(act,headers,sig){
   if(!cands.length)return"沒有可驗證的對話模型";
   let j={};
   try{
-    const r=await fetch("/api/analyze?probe=1&provider="+encodeURIComponent(act),{headers:{...headers,"X-AI-Probe-Models":cands.join(",")}});
+    const r=await authFetch("/api/analyze?probe=1&provider="+encodeURIComponent(act),{headers:{...headers,"X-AI-Probe-Models":cands.join(",")}});
     j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok)return`模型驗證失敗：${j.error||"伺服器回應 "+r.status}`;
   }catch(e){return`模型驗證失敗：${e&&e.message||e}`}
@@ -496,7 +497,7 @@ async function checkAiModels(onStep=()=>{}){
   if(pCfg.endpoint)headers["X-AI-Endpoint"]=pCfg.endpoint;
   const live=Boolean(meta.liveModels),verb="模型檢查";
   try{
-    const r=await fetch("/api/analyze?models=1&provider="+encodeURIComponent(act),{headers});
+    const r=await authFetch("/api/analyze?models=1&provider="+encodeURIComponent(act),{headers});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok){
       return `${meta.label} ${verb}失敗：${j.error||"伺服器回應 "+r.status}`+(live&&loadAiLiveModels(act)?"；沿用上次的清單":"");
@@ -607,7 +608,7 @@ async function aiAnalyzeStream(o){
   say("分析中…"+stBase);
   /* 等待上游時顯示經過秒數；收到正文後停止 */
   const tick=setInterval(()=>{if(!text)say(`分析中… ${Math.round((Date.now()-t0)/1000)} 秒`+stBase)},1000);
-  try{const res=await fetch("/api/analyze",{method:"POST",headers,body,signal:o.signal});
+  try{const res=await authFetch("/api/analyze",{method:"POST",headers,body,signal:o.signal});
     if(!res.ok){let msg=res.status===404?"此網站沒有啟用 AI 分析服務":`伺服器回應 ${res.status}`;try{const j=await res.json();if(j.error)msg=j.error;if(j.usage){if(AI_SERVER_META[usedProv])AI_SERVER_META[usedProv].usage=j.usage;useU(j.usage,pCfg,usedProv)}}catch(e){/* 不是 JSON：用上面的狀態碼說明 */}say("AI 分析無法使用："+msg);return{text:S.ai||""}}
     const rd=res.body.getReader(),dec=new TextDecoder();
     for(;;){const{done,value}=await rd.read();if(done)break;text+=dec.decode(value,{stream:true});show(deAnonymizeText(text))}

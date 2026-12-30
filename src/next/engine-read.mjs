@@ -107,6 +107,7 @@ function readNotesOf(info, head) {
   if (info.dupNoPadRows) out.push(`覆蓋：沒有焊墊編號，同一元件的多個焊墊分不開，只留最後一筆，${n(info.dupNoPadRows)} 筆沒有使用`);
   if (info.dupPadRows) out.push(`覆蓋：同一片板的同一焊墊重複，只留最後一筆，${n(info.dupPadRows)} 筆沒有使用`);
   if (info.badDates) out.push(`略過：${n(info.badDates)} 筆日期／時刻無效（例如 2 月 30 日、13 月、25 時），該筆不採用時間、先後排序不含它`);
+  if (info.badDateFmt) out.push(`略過：${n(info.badDateFmt)} 筆日期／時刻的格式不支援，請改成 2026-12-01 或 1-Dec-2026 這類寫法；該筆不採用時間、先後排序不含它`);
   if (info.midnight) out.push("推定：只有時間沒有日期，依最長的停頓判斷跨過午夜，之後的板排在後面");
   if (info.noBoardCol) out.push(`推定：沒有板號欄，依焊墊重複的順序推定為 ${n(info.boards)} 片板，板間比較與趨勢只能參考`);
   if (info.renamedGroups && info.renamedGroups.length) out.push(`改名：${info.renamedGroups.map((x) => `群組「${x.from}」與全部元件哨兵同名，改為「${x.to}」`).join("；")}，不與原有群組合併`);

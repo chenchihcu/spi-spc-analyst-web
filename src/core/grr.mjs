@@ -1,5 +1,6 @@
 /* core/grr.mjs：由 src/core/core.mjs 依主題拆出（P1-2 階段 2），內容未改動。 */
 import { FIELDS, normH, safeId } from "../../lib/import-schema.mjs";
+import { FLAT_REL } from "../../lib/special-fns.mjs";
 import { ibeta } from "./advanced.mjs";
 import { gauss, mean, rng } from "./stats-base.mjs";
 import { csvTable } from "../domain/import.mjs";
@@ -23,8 +24,11 @@ function grrAnalyze(rows,m,tol,opts={}){const R=rows.filter(r=>r[m]!=null),parts
   parts.forEach(p=>ops.forEach(o=>{const l=(cell[p+"§"+o]||[]).length;if(l>n){truncated+=l-n;truncCells.push({part:p,op:o,dropped:l-n})}}));
   const y=parts.map(p=>ops.map(o=>cell[p+"§"+o].slice(0,n))),gm=mean(y.flat(2));
   const pm=y.map(row=>mean(row.flat())),om=ops.map((_,j)=>mean(y.map(row=>row[j]).flat())),cm=y.map(row=>row.map(c=>mean(c)));
-  const SSP=b*n*pm.reduce((s,v)=>s+(v-gm)**2,0),SSO=a*n*om.reduce((s,v)=>s+(v-gm)**2,0);
+  // 平方和小到只剩浮點捨入（標準差不到量測值的 1e-10 倍）就當成 0：小數的重複量測完全相同時 SSE 是 1e-28 而不是 0，退化判定會漏掉
+  const all=y.flat(2),floor=all.length*(FLAT_REL*all.reduce((s,v)=>Math.max(s,Math.abs(v)),0))**2,ss=v=>v<=floor?0:v;
+  const SSP=ss(b*n*pm.reduce((s,v)=>s+(v-gm)**2,0)),SSO=ss(a*n*om.reduce((s,v)=>s+(v-gm)**2,0));
   let SSPO=0,SSE=0;y.forEach((row,i)=>row.forEach((c,j)=>{SSPO+=n*(cm[i][j]-pm[i]-om[j]+gm)**2;c.forEach(v=>SSE+=(v-cm[i][j])**2)}));
+  SSPO=ss(SSPO);SSE=ss(SSE);
   let vRep,vOp=0,vInt=0,vPart,pInt=NaN,pooled=false,model="含交互作用模型";
   const alphaPool=opts.alphaPool!=null?opts.alphaPool:0.25;
   if(b>=2){
