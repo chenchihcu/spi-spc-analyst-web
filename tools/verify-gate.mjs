@@ -34,7 +34,7 @@ function readLines(text) {
     const fenced = !!fence || !!mark;
     if (!fence) fence = mark;
     else if (mark && mark[0] === fence[0] && mark.length >= fence.length && line === mark) fence = "";
-    return { line, fenced };
+    return { line, fenced, mark: !!mark };
   });
 }
 const isHeading = (l) => !l.fenced && /^#{1,6}\s/.test(l.line);
@@ -53,7 +53,7 @@ export function checkPrBody(body, template = "") {
     const level = /^#+/.exec(s)[0].length;
     let end = lines.findIndex((l, i) => i > at && isHeading(l) && /^#+/.exec(l.line)[0].length <= level);
     if (end < 0) end = lines.length;
-    const filled = lines.slice(at + 1, end).some((l) => l.line && !isHeading(l) && !/^(`{3,}|~{3,})/.test(l.line) && !isBlankRow(l.line) && !hints.has(l.line));
+    const filled = lines.slice(at + 1, end).some((l) => l.line && !isHeading(l) && !l.mark && !isBlankRow(l.line) && !hints.has(l.line));
     if (!filled) empty.push(s);
   }
   for (const field of FIELDS) {
