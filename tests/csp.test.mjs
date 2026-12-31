@@ -1,5 +1,5 @@
-// 健檢 Low「CSP 允許 'unsafe-inline'」：先上只回報版（Content-Security-Policy-Report-Only），
-// script-src 改列 build 時算出的內嵌 script 雜湊；正式擋的 CSP 暫不變。
+// 健檢 Low「CSP 允許 'unsafe-inline'」：正式 CSP 的 script-src 只允許本站檔案與 build 時算出的內嵌 script 雜湊，
+// 其他內嵌 script 一律擋下並回報。真實瀏覽器裡的阻擋行為見 tests/flows/login.flow.spec.mjs。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,10 +8,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { inlineScriptHashes, reportOnlyCsp } from '../lib/csp.mjs';
+import { enforcedCsp, inlineScriptHashes } from '../lib/csp.mjs';
 import { handleCspReport, resetCspReportRateLimit, summarizeCspReports } from '../lib/csp-report.mjs';
 import { CSP } from '../lib/security-headers.mjs';
-import { build } from '../tools/build-cloudflare.mjs';
+import { build, cspScriptHashes } from '../tools/build-cloudflare.mjs';
 import { loginPage, logoutPage } from '../lib/auth-handler.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,19 +24,19 @@ test('內嵌 script 雜湊：只算沒有 src 的 script，依內容逐字計算
   assert.deepEqual(inlineScriptHashes('<p>沒有 script</p>'), []);
 });
 
-test('只回報版 CSP：script-src 不含 unsafe-inline，其他指令與正式 CSP 相同', () => {
-  const p = reportOnlyCsp([sha('x')]);
-  assert.equal(scriptSrc(p), `script-src 'self' ${sha('x')}`);
-  assert.ok(!scriptSrc(p).includes('unsafe-inline'));
-  const others = (s) => s.split(';').map((d) => d.trim())
-    .filter((d) => !d.startsWith('script-src ') && !d.startsWith('report-uri ') && !d.startsWith('report-to ')).join('; ');
-  assert.equal(others(p), others(CSP), '除了 script-src 與回報指令以外與正式 CSP 一致');
-  assert.ok(p.includes('report-uri /api/csp-report'), '違規 POST 到同站蒐集端點（舊格式）');
-  assert.ok(p.includes('report-to csp-report'), '違規 POST 到同站蒐集端點（Reporting API）');
-  assert.match(scriptSrc(CSP), /'unsafe-inline'/, '正式擋的 CSP 這一版仍保留，等只回報版確認沒有違規再換');
+test('內嵌 script 雜湊：CRLF 先換成 LF 再算（瀏覽器解析 HTML 時會先換行正規化）', () => {
+  assert.deepEqual(inlineScriptHashes('<script>\r\na()\r\nb()\r</script>'), [sha('\na()\nb()\n')]);
 });
 
-test('build 產物：首頁、登入頁、登出頁的每段內嵌 script 都有對應雜湊，Worker 送出只回報標頭', async () => {
+test('正式 CSP：script-src 不含 unsafe-inline，只列本站與雜湊；其餘指令不變；違規照樣回報', () => {
+  const p = enforcedCsp([sha('x')]);
+  assert.equal(scriptSrc(p), `script-src 'self' ${sha('x')}`);
+  assert.equal(scriptSrc(CSP), "script-src 'self'", '沒有雜湊的基底不放行任何內嵌 script');
+  const others = p.split(';').map((d) => d.trim()).filter((d) => !d.startsWith('script-src ')).join('; ');
+  assert.equal(others, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; report-uri /api/csp-report; report-to csp-report");
+});
+
+test('build 產物：首頁、登入頁、登出頁的每段內嵌 script 都有對應雜湊，Worker 送出會擋的標頭', async () => {
   const infoPath = path.join(ROOT, '.build', 'build-info.mjs');
   const previous = fs.existsSync(infoPath) ? fs.readFileSync(infoPath) : null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spi-csp-'));
@@ -47,26 +47,42 @@ test('build 產物：首頁、登入頁、登出頁的每段內嵌 script 都有
     for (const h of pages.flatMap(inlineScriptHashes)) assert.ok(scriptHashes.includes(h), `缺少雜湊 ${h}`);
     assert.ok(inlineScriptHashes(home).length >= 1 && inlineScriptHashes(pages[1]).length >= 1, '首頁與登入頁確實有內嵌 script');
 
-    // Worker（workerd 條件讀 .build/build-info.mjs）：每個回應都帶只回報標頭，正式 CSP 不變
+    // Worker（workerd 條件讀 .build/build-info.mjs）：每個回應都帶會擋的標頭，不再送只回報標頭
     const script = `const { handleRequest } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'cloudflare', 'worker.mjs')).href)});
 const r = await handleRequest(new Request('https://example.test/'), {});
-process.stdout.write(JSON.stringify({ ro: r.headers.get('content-security-policy-report-only'), csp: r.headers.get('content-security-policy') }));`;
+process.stdout.write(JSON.stringify(Object.fromEntries(r.headers)));`;
     const r = spawnSync(process.execPath, ['--conditions=workerd', '--input-type=module', '-e', script], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const got = JSON.parse(r.stdout);
-    assert.equal(got.ro, reportOnlyCsp(scriptHashes));
-    assert.equal(got.csp, CSP);
+    assert.equal(got['content-security-policy'], enforcedCsp(scriptHashes));
+    assert.equal(got['content-security-policy-report-only'], undefined);
+    assert.equal(got['reporting-endpoints'], 'csp-report="/api/csp-report"', 'report-to 要有對應的端點');
   } finally {
     if (previous) fs.writeFileSync(infoPath, previous); else fs.rmSync(infoPath, { force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('Node 測試環境（lib/version.mjs 沒有雜湊）不送只回報標頭', async () => {
+test('build：任何一頁算不出內嵌 script 雜湊就停止，不部署打不開的首頁', async () => {
+  await assert.rejects(cspScriptHashes('<html><body>沒有內嵌程式</body></html>'), /首頁.*雜湊/);
+});
+
+test('沒有雜湊時（Node 測試環境）內嵌 script 一律不放行，不退回 unsafe-inline', async () => {
   const { handleRequest } = await import('../cloudflare/worker.mjs');
   const r = await handleRequest(new Request('https://example.test/'), {});
+  assert.equal(r.headers.get('content-security-policy'), enforcedCsp([]));
+  assert.doesNotMatch(scriptSrc(r.headers.get('content-security-policy')), /unsafe-inline/);
   assert.equal(r.headers.get('content-security-policy-report-only'), null);
-  assert.equal(r.headers.get('content-security-policy'), CSP);
+});
+
+test('畫面原始碼不用行內事件屬性或 javascript: 網址（正式 CSP 會擋，按了沒反應）', () => {
+  const files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(m?[jt]sx?|mts|html)$/.test(e.name)) files.push(f); } };
+  walk(path.join(ROOT, 'src'));
+  files.push(path.join(ROOT, 'lib', 'auth-handler.mjs'), path.join(ROOT, 'vendor', 'login-auth.js'));
+  assert.ok(files.length > 50);
+  const bad = files.filter((f) => /<[a-z][^<>]*\son[a-z]+\s*=\s*\\?["']|["'`=]javascript:/i.test(fs.readFileSync(f, 'utf8')));
+  assert.deepEqual(bad.map((f) => path.relative(ROOT, f)), []);
 });
 
 test('違規摘要去敏：blocked 去 query、document 只留路徑、雜訊丟棄', () => {
@@ -79,6 +95,7 @@ test('違規摘要去敏：blocked 去 query、document 只留路徑、雜訊丟
   assert.deepEqual(summarizeCspReports(modern), [
     { directive: 'script-src-elem', blocked: 'inline', document: '/login', disposition: 'report' },
   ]);
+  assert.equal(summarizeCspReports({ 'csp-report': { ...legacy['csp-report'], disposition: 'enforce' } })[0].disposition, 'enforce', '擋下的違規記為 enforce');
   assert.deepEqual(summarizeCspReports({ nope: 1 }), []);
   assert.deepEqual(summarizeCspReports([{ type: 'csp-violation', body: { effectiveDirective: '!!bad' } }]), []);
 });
@@ -126,7 +143,7 @@ test('Worker 路由：/api/csp-report 未登入、未設定儲存也收（登入
     body: JSON.stringify({ 'csp-report': { 'document-uri': 'https://example.test/login', 'effective-directive': 'script-src', 'blocked-uri': 'inline' } }),
   }), {});
   assert.equal(r.status, 204);
-  assert.equal(r.headers.get('content-security-policy'), CSP, '正式 CSP 不變');
+  assert.equal(r.headers.get('content-security-policy'), enforcedCsp([]));
 });
 
 test('違規摘要去敏：路徑 token/長 hex/UUID 段落遮罩，非 http/https 只記 scheme', () => {

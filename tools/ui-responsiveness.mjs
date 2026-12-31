@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { renderNextHtml } from "./build-next.mjs";
-import { CSP } from "../lib/security-headers.mjs";
+import { enforcedCsp, inlineScriptHashes } from "../lib/csp.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
@@ -37,8 +37,9 @@ const PROBE = () => {
 };
 
 export async function measure({ html, boards = 50, pads = 2365, log = console.log }) {
+  const csp = enforcedCsp(inlineScriptHashes(html)); // 與正式站相同的規則，背景計算也在同樣的限制下執行
   const server = createServer((req, res) => {
-    if (req.url === "/") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP }); res.end(html); return; }
+    if (req.url === "/") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp }); res.end(html); return; }
     if (req.url === "/vendor/spi-process-kb-rules.json") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(readFileSync(join(root, "vendor", "spi-process-kb-rules.json"))); return; }
     res.writeHead(404); res.end();
   });
