@@ -29,7 +29,7 @@ export async function build({ out = join(root, 'dist'), info = join(root, '.buil
   const next = nextSrc.replace(marker, `$1${built}$2`);
   await writeFile(join(out, 'index.html'), next);
   await mkdir(dirname(info), { recursive: true });
-  // CSP 只回報版：首頁與登入／登出頁的內嵌 script 雜湊（Worker 的 Content-Security-Policy-Report-Only 用）
+  // 正式 CSP 用：首頁與登入／登出頁的內嵌 script 雜湊（不在清單內的內嵌 script 會被瀏覽器擋下）
   const scriptHashes = await cspScriptHashes(next);
   await writeFile(info, `// 由 tools/build-cloudflare.mjs 產生，勿手改\nexport const APP_VERSION = ${JSON.stringify(APP_VERSION)};\nexport const APP_BUILT = ${JSON.stringify(built)};\nexport const CSP_SCRIPT_HASHES = ${JSON.stringify(scriptHashes)};\n`);
   await cp(join(root, 'vendor'), join(out, 'vendor'), { recursive: true, force: true });
@@ -45,8 +45,12 @@ export async function build({ out = join(root, 'dist'), info = join(root, '.buil
 /** 部署頁面的內嵌 script 雜湊：首頁（含本次注入的更新時間）＋登入頁＋登出確認頁 */
 export async function cspScriptHashes(homeHtml) {
   const { loginPage, logoutPage } = await import('../lib/auth-handler.mjs');
-  const pages = [homeHtml, await loginPage('/').text(), await loginPage('/', 600000, true).text(), await logoutPage().text()];
-  return [...new Set(pages.flatMap(inlineScriptHashes))];
+  const home = inlineScriptHashes(homeHtml), login = inlineScriptHashes(await loginPage('/').text());
+  // 首頁與登入頁都靠內嵌 script 運作；算不出雜湊就部署，正式站會打不開
+  if (!home.length) throw new Error('首頁找不到內嵌 script，算不出 CSP 雜湊');
+  if (!login.length) throw new Error('登入頁找不到內嵌 script，算不出 CSP 雜湊');
+  const others = [await loginPage('/', 600000, true).text(), await logoutPage().text()].flatMap(inlineScriptHashes);
+  return [...new Set([...home, ...login, ...others])];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
