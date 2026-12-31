@@ -11,7 +11,7 @@ import { basename, join } from "node:path";
 /** 不能和其他測試同時跑的檔案與原因；新增會改 src／.build 或斷言耗時的測試時加進來 */
 export const SERIAL = {
   "build-info.test.mjs": "改寫 .build/build-info.mjs",
-  "csp-report-only.test.mjs": "改寫 .build/build-info.mjs",
+  "csp.test.mjs": "改寫 .build/build-info.mjs",
   "mutation-restore.test.mjs": "暫時改寫 src/",
   "core.test.js": "斷言 5 萬筆的計算時間",
   "perf-cache.test.mjs": "斷言計算時間",

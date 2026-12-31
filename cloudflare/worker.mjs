@@ -1,7 +1,7 @@
 import { configured, crossOrigin, CROSS_ORIGIN_ERROR, handle as handleAuth, users } from '../lib/auth-handler.mjs';
 import { SEC } from '../lib/security-headers.mjs';
 import * as buildInfo from '#build-info';
-import { reportOnlyCsp } from '../lib/csp.mjs';
+import { enforcedCsp } from '../lib/csp.mjs';
 import { CSP_REPORT_GROUP, CSP_REPORT_PATH, handleCspReport } from '../lib/csp-report.mjs';
 import { handleHealth, HEALTH_PATH, markServerError } from '../lib/health.mjs';
 import { maskRef, Repo, RESTORED_NOTE, TRASH_DAYS } from '../lib/repo.mjs';
@@ -19,8 +19,8 @@ import { quickCheckGerber, GERBER_LIMITS } from '../lib/gerber-pads.mjs';
 const sourceTable = (bytes, name) => /\.xlsx$/i.test(name || '') ? parseXlsx(bytes) : parseCsv(bytes);
 
 const { APP_VERSION } = buildInfo;
-// CSP 只回報版（健檢 Low）：build 時算出的內嵌 script 雜湊；Node 測試讀 lib/version.mjs，沒有雜湊就不送
-const CSP_REPORT_ONLY = buildInfo.CSP_SCRIPT_HASHES?.length ? reportOnlyCsp(buildInfo.CSP_SCRIPT_HASHES) : '';
+// 內嵌 script 雜湊由 build 算出（tools/build-cloudflare.mjs）；Node 測試讀 lib/version.mjs，沒有雜湊，內嵌 script 一律不放行
+const ENFORCED_CSP = enforcedCsp(buildInfo.CSP_SCRIPT_HASHES);
 
 const plain = (message, status) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 const json = (obj, status = 200) => Response.json(obj, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -32,10 +32,8 @@ const secure = (response, path = '') => {
   const h = new Headers(response.headers);
   for (const [k, v] of Object.entries(SEC)) h.set(k, v);
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-  if (CSP_REPORT_ONLY) {
-    h.set('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
-    h.set('Reporting-Endpoints', `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`);
-  }
+  h.set('Content-Security-Policy', ENFORCED_CSP);
+  h.set('Reporting-Endpoints', `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`);
   if (path.startsWith('/vendor/')) h.set('Cache-Control', 'public, max-age=604800');
   else if (!h.has('Cache-Control')) h.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
