@@ -3,6 +3,8 @@
     "src/**",
     "vendor/**",
     "lib/auth-handler.mjs",
+    "lib/csp.mjs",
+    "lib/security-headers.mjs",
     "tests/ui-baseline/**",
     ".ui-gate.json"
   ],
@@ -52,7 +54,7 @@
   "features": [
     {
       "name": "app-shell",
-      "paths": ["src/**", "vendor/**", "tests/ui-baseline/**", ".ui-gate.json"],
+      "paths": ["src/**", "vendor/**", "lib/csp.mjs", "lib/security-headers.mjs", "tests/ui-baseline/**", ".ui-gate.json"],
       "pages": ["home"],
       "flows": [
         "tests/flows/app-tabs.flow.spec.mjs",
@@ -67,7 +69,7 @@
     },
     {
       "name": "login-page",
-      "paths": ["lib/auth-handler.mjs", "tests/ui-baseline/**", ".ui-gate.json"],
+      "paths": ["lib/auth-handler.mjs", "lib/csp.mjs", "lib/security-headers.mjs", "tests/ui-baseline/**", ".ui-gate.json"],
       "pages": ["login"],
       "flows": ["tests/flows/login.flow.spec.mjs"],
       "persists": false
