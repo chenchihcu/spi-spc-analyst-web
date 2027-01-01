@@ -84,7 +84,7 @@ const HIGH_RISK_PATH = [
   /^tools\//, /^\.github\//, /^\.claude\//, /^(AGENTS|CLAUDE)\.md$/,
   /^package(-lock)?\.json$/, /^(lib|src\/lib|functions\/_lib)\//,
   /^migrations\//, /\.sql$/, /^wrangler\.(toml|jsonc?)$/, /(^|\/)\.?env(\.|$)/,
-  /(^|[\/_-])(auth|permission|security|quota|billing|payment|migration|deploy|config|settings)([\/_.-]|$)/i,
+  /(^|[/_-])(auth|permission|security|quota|billing|payment|migration|deploy|config|settings)([/_.-]|$)/i,
 ];
 /** 風險判定：自報高、未自報、檔案清單讀不到（null）或 diff 命中高風險路徑皆為高；僅自報非高且清單已知無命中才是非高 */
 export function classifyRisk({ declared, files } = {}) {
