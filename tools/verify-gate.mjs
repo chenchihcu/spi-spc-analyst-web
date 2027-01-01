@@ -28,38 +28,49 @@ const FIELDS = ["執行者／工具：", "Base／Head：", "環境：", "核准�
 
 /** 正式審核留言檢查（AGENTS.md 第 6 道）：高風險需 Claude Code＋醫電都正式通過，非高風險一位即可；
  * 作者自審不算，正式通過綁 exact head，同一審核者以最新結論為準。留言讀不到（null）回 BLOCKED 不假綠。 */
-export function checkFormalReviews({ comments, author, head, risk } = {}) {
+export function checkFormalReviews({ comments, author, head, risk, reviewers } = {}) {
   const problems = [];
   if (!Array.isArray(comments)) return { ok: false, problems: ["正式審核留言未驗證（讀不到 GitHub 留言）"] };
   if (!/^[0-9a-f]{40}$/i.test(head ?? "")) problems.push("exact head SHA 未驗證");
+  const bound = (who) => reviewers?.[who]?.toLowerCase() || null;
+  const needed = risk === "高" ? ["Claude Code", "醫電"] : ["Claude Code", "醫電"].filter((w) => bound(w));
+  if (risk !== "高" && needed.length === 0) problems.push("審核者 login 未綁定（VERIFY_GATE_REVIEWER_LOGINS）");
+  for (const who of risk === "高" ? needed : []) if (!bound(who)) problems.push(`${who} login 未綁定（VERIFY_GATE_REVIEWER_LOGINS）`);
   const latest = new Map();
   for (const c of comments) {
-    const body = String(c?.body ?? "");
-    const verdict = /^審查結果：(通過|需修正)/m.exec(body)?.[1];
-    const who = /審查者：\s*(Claude Code|醫電)/.exec(body)?.[1];
-    if (!verdict || !who) continue;
-    if (c.user && author && c.user === author) continue; // 作者自審不算正式通過
-    const sha = /\b[0-9a-f]{40}\b/i.exec(body)?.[0]?.toLowerCase();
+    // 嚴格格式：第一行結論、審查者行、head 行，引用/程式碼區塊/內文提及/有條件通過都不算
+    const lines = String(c?.body ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim());
+    const verdict = /^審查結果：(通過|需修正)$/.exec(lines[0] ?? "")?.[1];
+    const who = lines.map((l) => /^審查者：(Claude Code|醫電)$/.exec(l)?.[1]).find(Boolean);
+    const sha = lines.map((l) => /^head：([0-9a-f]{40})$/i.exec(l)?.[1]?.toLowerCase()).find(Boolean);
+    if (!verdict || !who || !sha) continue;
+    if (!bound(who) || String(c.user ?? "").toLowerCase() !== bound(who)) continue; // login 未綁定或不符不算
+    if (author && String(c.user).toLowerCase() === String(author).toLowerCase()) continue;
     latest.set(who, { verdict, sha });
   }
-  const need = risk === "高" ? ["Claude Code", "醫電"] : ["Claude Code|醫電"];
   if (risk === "高") {
-    for (const who of need) {
+    for (const who of needed) {
       const r = latest.get(who);
       if (!r) problems.push(`缺 ${who} 正式通過留言`);
       else if (r.verdict !== "通過") problems.push(`${who} 最新結論為需修正`);
       else if (r.sha !== String(head).toLowerCase()) problems.push(`${who} 正式通過未綁 exact head`);
     }
   } else {
-    const okOne = ["Claude Code", "醫電"].some((who) => {
-      const r = latest.get(who);
-      return r?.verdict === "通過" && r.sha === String(head).toLowerCase();
-    });
-    const anyFix = ["Claude Code", "醫電"].some((who) => latest.get(who)?.verdict === "需修正");
-    if (!okOne) problems.push("缺一位正式通過留言（Claude Code 或醫電，綁 exact head、非作者）");
-    if (anyFix) problems.push("有審核者最新結論為需修正");
+    const okOne = needed.some((who) => { const r = latest.get(who); return r?.verdict === "通過" && r.sha === String(head).toLowerCase(); });
+    if (!okOne) problems.push("缺一位正式通過留言（Claude Code 或醫電，綁 exact head、login 綁定、非作者）");
+    if (needed.some((who) => latest.get(who)?.verdict === "需修正")) problems.push("有審核者最新結論為需修正");
   }
   return { ok: problems.length === 0, problems };
+}
+
+/** 解析 VERIFY_GATE_REVIEWER_LOGINS="Claude Code=<login>,醫電=<login>"；未設定回 {}（fail-closed） */
+export function parseReviewerLogins(text) {
+  const out = {};
+  for (const part of String(text ?? "").split(",")) {
+    const m = /^\s*(Claude Code|醫電)\s*=\s*([A-Za-z0-9-]+)\s*$/.exec(part);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
 }
 
 /** 從 PR 描述讀風險等級；讀不到回 null（視同高風險 fail-closed 由呼叫端決定） */
@@ -138,6 +149,19 @@ export function checkRepo(root = ROOT) {
   return { ok: problems.length === 0, problems };
 }
 
+/** 分頁抓全部留言（跟隨 Link rel=next）；任一頁失敗回 null，不漏審核留言也不假綠 */
+export async function fetchAllComments(fetchFn, url, headers) {
+  const all = [];
+  for (let next = url, guard = 0; next; guard++) {
+    if (guard > 100) return null;
+    const res = await fetchFn(next, { headers });
+    if (!res?.ok) return null;
+    all.push(...(await res.json()).map((c) => ({ user: c.user?.login ?? c.user, body: c.body })));
+    next = /<([^>]+)>;\s*rel="next"/.exec(res.headers?.get?.("link") ?? "")?.[1] ?? null;
+  }
+  return all;
+}
+
 /** 讀 PR 留言：VERIFY_GATE_COMMENTS_FILE（JSON 陣列）優先，否則 GitHub API；讀不到回 null（BLOCKED 不假綠） */
 async function fetchComments(ev) {
   const f = process.env.VERIFY_GATE_COMMENTS_FILE;
@@ -149,9 +173,7 @@ async function fetchComments(ev) {
   try {
     const headers = { accept: "application/vnd.github+json" };
     if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const res = await fetch(`https://api.github.com/repos/${repo}/issues/${num}/comments?per_page=100`, { headers });
-    if (!res.ok) return null;
-    return (await res.json()).map((c) => ({ user: c.user?.login, body: c.body }));
+    return await fetchAllComments(fetch, `https://api.github.com/repos/${repo}/issues/${num}/comments?per_page=100`, headers);
   } catch { return null; }
 }
 
@@ -173,7 +195,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     if (event) {
       const risk = parseRisk(body) ?? "高"; // 未標風險 fail-closed 視同高
-      const fr = checkFormalReviews({ comments: await fetchComments(ev), author: ev.pull_request?.user?.login, head: ev.pull_request?.head?.sha, risk });
+      const fr = checkFormalReviews({ comments: await fetchComments(ev), author: ev.pull_request?.user?.login, head: ev.pull_request?.head?.sha, risk, reviewers: parseReviewerLogins(process.env.VERIFY_GATE_REVIEWER_LOGINS) });
       if (!fr.ok) { console.error("BLOCKED 正式審核：" + fr.problems.join("、")); process.exit(1); }
     }
     console.log("verify-gate: PR 描述欄位齊全" + (event ? "，正式審核留言通過" : ""));
