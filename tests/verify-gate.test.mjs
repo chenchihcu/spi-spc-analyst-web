@@ -18,7 +18,7 @@ test("verify-gate: PR 模板本身通過欄位檢查（欄位待填除外）", (
 });
 
 const tpl = readFileSync(new URL("../.github/pull_request_template.md", import.meta.url), "utf8");
-const FIELDS = "- 執行者／工具：Claude Code\n- Base／Head：main a → head b\n- 環境：Linux\n- 核准：無\n";
+const FIELDS = "- 執行者／工具：Claude Code\n- Base／Head：main a → head b\n- 環境：Linux\n- 核准：無\n- 風險等級：非高（測試夾具）\n";
 /** 每一節都有內容的描述；over 可改掉某一節 */
 const full = (over = {}) => PR_REQUIRED.map((s) => `${s}\n${over[s] ?? (s === "## 執行揭露" ? FIELDS : "無")}`).join("\n");
 
@@ -31,7 +31,7 @@ test("verify-gate: 缺節、欄位留空或整行刪掉都判定 BLOCKED", () =>
   const blank = checkPrBody(full({ "## 執行揭露": FIELDS.replace("Claude Code", "") }), tpl);
   assert.deepEqual([blank.ok, blank.empty], [false, ["執行者／工具："]]);
   const gone = checkPrBody(full({ "## 執行揭露": "- 環境：Linux" }), tpl);
-  assert.deepEqual(gone.missing, ["執行者／工具：", "Base／Head：", "核准："]);
+  assert.deepEqual(gone.missing, ["執行者／工具：", "Base／Head：", "核准：", "風險等級："]);
   assert.ok(checkPrBody("只有結論", tpl).missing.length > 0);
   for (const none of ["", null, undefined]) assert.equal(checkPrBody(none, tpl).ok, false);
 });
@@ -58,8 +58,9 @@ test("verify-gate: 標題寫在程式碼區塊裡不算有這一節", () => {
 test("verify-gate --pr-event: 從事件檔讀描述，紀錄不印描述內容（可能夾帶 Actions 指令）", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "gate-")), file = path.join(dir, "event.json");
   const cli = (body) => {
-    writeFileSync(file, JSON.stringify({ pull_request: { body } }));
-    return spawnSync(process.execPath, ["tools/verify-gate.mjs", "--pr-event"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: file } });
+    writeFileSync(file, JSON.stringify({ repository: { full_name: "chenchihcu/spi-spc-analyst-web" }, pull_request: { body, number: 1, user: { login: "chenchihcu" }, head: { sha: "a".repeat(40) } } }));
+    writeFileSync(file + ".comments", JSON.stringify([{ user: "yidian", body: "審查結果：通過\n審查者：醫電\nhead：" + "a".repeat(40) }]));
+    return spawnSync(process.execPath, ["tools/verify-gate.mjs", "--pr-event"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: file, VERIFY_GATE_COMMENTS_FILE: file + ".comments" } });
   };
   try {
     assert.equal(cli(full()).status, 0);
@@ -75,4 +76,20 @@ test("PR 說明檢查的排程檔：只讀權限、改說明會重跑、描述�
   const yml = readFileSync(new URL("../.github/workflows/pr-description.yml", import.meta.url), "utf8");
   assert.match(yml, /types: \[[^\]]*\bedited\b/);
   assert.ok(!/:\s*write|pull_request_target|secrets\.|pull_request\.(?:body|title)/.test(yml));
+});
+
+import { checkFormalReviews } from "../tools/verify-gate.mjs";
+const HEAD = "a".repeat(40);
+const pass = (who, user, sha = HEAD) => ({ user, body: `審查結果：通過\n審查者：${who}\nhead：${sha}` });
+test("verify-gate 正式審核：高風險需 Claude Code＋醫電都通過且綁 exact head", () => {
+  assert.equal(checkFormalReviews({ comments: [pass("Claude Code", "claude"), pass("醫電", "yidian")], author: "chenchihcu", head: HEAD, risk: "高" }).ok, true);
+  assert.equal(checkFormalReviews({ comments: [pass("醫電", "yidian")], author: "chenchihcu", head: HEAD, risk: "高" }).ok, false);
+  assert.equal(checkFormalReviews({ comments: [pass("Claude Code", "claude", "b".repeat(40)), pass("醫電", "yidian")], author: "chenchihcu", head: HEAD, risk: "高" }).ok, false);
+});
+test("verify-gate 正式審核：非高風險一位即可，作者自審不算，最新需修正擋關", () => {
+  assert.equal(checkFormalReviews({ comments: [pass("醫電", "yidian")], author: "chenchihcu", head: HEAD, risk: "非高" }).ok, true);
+  assert.equal(checkFormalReviews({ comments: [pass("醫電", "chenchihcu")], author: "chenchihcu", head: HEAD, risk: "非高" }).ok, false);
+  const fix = { user: "yidian", body: `審查結果：需修正\n審查者：醫電\nhead：${HEAD}` };
+  assert.equal(checkFormalReviews({ comments: [pass("醫電", "yidian"), fix], author: "chenchihcu", head: HEAD, risk: "非高" }).ok, false);
+  assert.equal(checkFormalReviews({ comments: null, author: "chenchihcu", head: HEAD, risk: "非高" }).ok, false);
 });
