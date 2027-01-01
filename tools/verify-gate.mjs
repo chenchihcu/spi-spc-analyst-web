@@ -67,7 +67,7 @@ export function checkFormalReviews({ comments, author, head, risk, reviewers } =
 export function parseReviewerLogins(text) {
   const out = {};
   for (const part of String(text ?? "").split(",")) {
-    const m = /^\s*(Claude Code|醫電)\s*=\s*([A-Za-z0-9-]+)\s*$/.exec(part);
+    const m = /^\s*(Claude Code|醫電)\s*=\s*([A-Za-z0-9-]+(?:\[bot\])?)\s*$/.exec(part);
     if (m) out[m[1]] = m[2];
   }
   return out;
@@ -77,6 +77,19 @@ export function parseReviewerLogins(text) {
 export function parseRisk(body) {
   const m = /風險等級：\s*(高|非高)/.exec(String(body ?? ""));
   return m ? m[1] : null;
+}
+
+/** 高風險路徑（判定／權限／設定／共用模組／相依／遷移／部署）：命中即強制高風險，作者自報非高不得降級 */
+const HIGH_RISK_PATH = [
+  /^tools\//, /^\.github\//, /^\.claude\//, /^(AGENTS|CLAUDE)\.md$/,
+  /^package(-lock)?\.json$/, /^(lib|src\/lib|functions\/_lib)\//,
+  /^migrations\//, /\.sql$/, /^wrangler\.(toml|jsonc?)$/, /(^|\/)\.?env(\.|$)/,
+  /(^|[\/_-])(auth|permission|security|quota|billing|payment|migration|deploy|config|settings)([\/_.-]|$)/i,
+];
+/** 風險判定：自報高、未自報、檔案清單讀不到（null）或 diff 命中高風險路徑皆為高；僅自報非高且清單已知無命中才是非高 */
+export function classifyRisk({ declared, files } = {}) {
+  if (declared !== "非高" || !Array.isArray(files)) return "高";
+  return files.some((f) => HIGH_RISK_PATH.some((re) => re.test(String(f)))) ? "高" : "非高";
 }
 
 /** 去掉註解與換行差異後切成行；fenced 標記程式碼區塊內的行（裡面的 # 不是標題） */
@@ -177,6 +190,29 @@ async function fetchComments(ev) {
   } catch { return null; }
 }
 
+/** 讀 PR 變更檔案清單：VERIFY_GATE_FILES_FILE（JSON 陣列）優先，否則 GitHub API 分頁；讀不到回 null（視同高風險） */
+async function fetchChangedFiles(ev) {
+  const f = process.env.VERIFY_GATE_FILES_FILE;
+  if (f && existsSync(f)) {
+    try { return JSON.parse(readFileSync(f, "utf8")).map((x) => x?.filename ?? x); } catch { return null; }
+  }
+  const repo = ev?.repository?.full_name, num = ev?.pull_request?.number;
+  if (!repo || !num) return null;
+  try {
+    const headers = { accept: "application/vnd.github+json" };
+    if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const all = [];
+    for (let next = `https://api.github.com/repos/${repo}/pulls/${num}/files?per_page=100`, guard = 0; next; guard++) {
+      if (guard > 100) return null;
+      const res = await fetch(next, { headers });
+      if (!res?.ok) return null;
+      all.push(...(await res.json()).map((x) => x.filename));
+      next = /<([^>]+)>;\s*rel="next"/.exec(res.headers?.get?.("link") ?? "")?.[1] ?? null;
+    }
+    return all;
+  } catch { return null; }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf("--pr-body"), event = process.argv.includes("--pr-event");
   if (i >= 0 || event) {
@@ -194,7 +230,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1);
     }
     if (event) {
-      const risk = parseRisk(body) ?? "高"; // 未標風險 fail-closed 視同高
+      const risk = classifyRisk({ declared: parseRisk(body), files: await fetchChangedFiles(ev) }); // 自報非高但 diff 命中高風險路徑強制高，讀不到清單視同高
       const fr = checkFormalReviews({ comments: await fetchComments(ev), author: ev.pull_request?.user?.login, head: ev.pull_request?.head?.sha, risk, reviewers: parseReviewerLogins(process.env.VERIFY_GATE_REVIEWER_LOGINS) });
       if (!fr.ok) { console.error("BLOCKED 正式審核：" + fr.problems.join("、")); process.exit(1); }
     }

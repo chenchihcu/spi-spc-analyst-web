@@ -60,7 +60,8 @@ test("verify-gate --pr-event: 從事件檔讀描述，紀錄不印描述內容�
   const cli = (body) => {
     writeFileSync(file, JSON.stringify({ repository: { full_name: "chenchihcu/spi-spc-analyst-web" }, pull_request: { body, number: 1, user: { login: "chenchihcu" }, head: { sha: "a".repeat(40) } } }));
     writeFileSync(file + ".comments", JSON.stringify([{ user: "yidian-bot", body: "審查結果：通過\n審查者：醫電\nhead：" + "a".repeat(40) }]));
-    return spawnSync(process.execPath, ["tools/verify-gate.mjs", "--pr-event"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: file, VERIFY_GATE_COMMENTS_FILE: file + ".comments", VERIFY_GATE_REVIEWER_LOGINS: "醫電=yidian-bot" } });
+    writeFileSync(file + ".files", JSON.stringify(["docs/readme.md"]));
+    return spawnSync(process.execPath, ["tools/verify-gate.mjs", "--pr-event"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: file, VERIFY_GATE_COMMENTS_FILE: file + ".comments", VERIFY_GATE_FILES_FILE: file + ".files", VERIFY_GATE_REVIEWER_LOGINS: "醫電=yidian-bot" } });
   };
   try {
     assert.equal(cli(full()).status, 0);
@@ -69,6 +70,12 @@ test("verify-gate --pr-event: 從事件檔讀描述，紀錄不印描述內容�
     assert.match(bad.stderr, /BLOCKED 缺少/);
     assert.ok(!/HACK|touch/.test(bad.stdout + bad.stderr));
     assert.equal(cli(null).status, 1);
+    // 自報非高但 diff 命中 tools/ 判定路徑：強制高，一位通過不夠
+    writeFileSync(file, JSON.stringify({ repository: { full_name: "chenchihcu/spi-spc-analyst-web" }, pull_request: { body: full(), number: 1, user: { login: "chenchihcu" }, head: { sha: "a".repeat(40) } } }));
+    writeFileSync(file + ".files", JSON.stringify(["tools/verify-gate.mjs"]));
+    const downgrade = spawnSync(process.execPath, ["tools/verify-gate.mjs", "--pr-event"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: file, VERIFY_GATE_COMMENTS_FILE: file + ".comments", VERIFY_GATE_FILES_FILE: file + ".files", VERIFY_GATE_REVIEWER_LOGINS: "醫電=yidian-bot" } });
+    assert.equal(downgrade.status, 1);
+    assert.match(downgrade.stderr, /Claude Code/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -120,4 +127,19 @@ test("留言分頁：跟隨 Link next 抓全部，任一頁失敗回 null", asyn
   const all = await fetchAllComments(async (u) => pages[u], "u1", {});
   assert.deepEqual(all.map((c) => c.body), ["1", "2"]);
   assert.equal(await fetchAllComments(async () => ({ ok: false }), "u1", {}), null);
+});
+
+import { classifyRisk, parseReviewerLogins } from "../tools/verify-gate.mjs";
+test("風險自動判定：作者自報非高但 diff 命中判定／設定／共用模組路徑強制高，讀不到檔案清單視同高", () => {
+  for (const f of ["tools/verify-gate.mjs", ".github/workflows/pr-description.yml", "AGENTS.md", ".claude/rules/release.md", "package.json", "package-lock.json", "lib/version.mjs", "src/lib/auth.ts", "functions/_lib/quota.ts", "migrations/0001.sql", "wrangler.toml"]) {
+    assert.equal(classifyRisk({ declared: "非高", files: [f] }), "高", f);
+  }
+  assert.equal(classifyRisk({ declared: "非高", files: ["docs/readme.md", "CHANGELOG.md"] }), "非高");
+  assert.equal(classifyRisk({ declared: "高", files: ["docs/readme.md"] }), "高");
+  assert.equal(classifyRisk({ declared: "非高", files: null }), "高");
+  assert.equal(classifyRisk({ declared: null, files: ["docs/readme.md"] }), "高");
+});
+test("審核者 login 支援 bot 帳號形式 xxx[bot]", () => {
+  assert.deepEqual(parseReviewerLogins("Claude Code=claude[bot],醫電=yidian-bot"), { "Claude Code": "claude[bot]", "醫電": "yidian-bot" });
+  assert.equal(checkFormalReviews({ comments: [pass("Claude Code", "claude[bot]"), pass("醫電", "yidian-bot")], author: "chenchihcu", head: HEAD, risk: "高", reviewers: parseReviewerLogins("Claude Code=claude[bot],醫電=yidian-bot") }).ok, true);
 });
