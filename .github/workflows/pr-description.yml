@@ -34,3 +34,5 @@ jobs:
         env:
         
           VERIFY_GATE_REVIEWER_LOGINS: ${{ vars.VERIFY_GATE_REVIEWER_LOGINS }}
+
+GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
