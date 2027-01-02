@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: pr-description-${{ github.event.pull_request.number }}
@@ -31,3 +32,6 @@ jobs:
       # 說明是任何人都能寫的文字：由程式直接讀事件檔，不放進 shell 指令，紀錄也只印缺哪一節，不印說明內容
       - name: Check required parts of the description
         run: node tools/verify-gate.mjs --pr-event
+        env: 
+          VERIFY_GATE_REVIEWER_LOGINS: ${{ vars.VERIFY_GATE_REVIEWER_LOGINS }}
+          GITHUB_TOKEN: ${{ github.token }}
